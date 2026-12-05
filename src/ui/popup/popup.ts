@@ -68,10 +68,10 @@ function render() {
   const enabled = isEnabled(stored);
   master.checked = enabled;
   status.textContent = !enabled
-    ? 'Eleven is off. x.com looks the way X made it.'
+    ? 'Eleven is off. X.com looks the way X made it.'
     : client === 'new'
       ? UNSUPPORTED
-      : 'Settings live on x.com: open them from Eleven in X’s menu, or click this icon on an x.com tab.';
+      : 'Settings live on X.com: open them from Eleven in X’s menu, or click this icon on an X.com tab.';
 }
 
 onSettingsChanged((next) => {

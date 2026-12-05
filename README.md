@@ -16,9 +16,9 @@
   <a href="#faq">FAQ</a>
 </p>
 
-Eleven is a free browser extension for Firefox and Chrome that makes x.com a bit more enjoyable. Don't get me wrong, X is good, but this takes it to 11.
+Eleven is a free browser extension for Firefox and Chrome that makes X.com a bit more enjoyable. Don't get me wrong, X is good, but this takes it to 11.
 
-It's a pile of fixes and tweaks for x.com, with sane defaults so it's useful out of the box. Every one of them is a setting though, so you can set X up the way you like it.
+It's a pile of fixes and tweaks for X.com, with sane defaults so it's useful out of the box. Every one of them is a setting though, so you can set X up the way you like it.
 
 Think of it like Reddit Enhancement Suite (RES), but for X. That's the goal.
 
@@ -78,7 +78,7 @@ That writes the extension to `dist/`. The same folder loads in both browsers.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on", and pick `dist/manifest.json`. It stays until you restart Firefox.
 - **Chrome:** open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and pick the `dist` folder.
 
-After installing, Eleven opens x.com with a short welcome. From then on its settings live behind the **Eleven** link in X's left menu.
+After installing, Eleven opens X.com with a short welcome. From then on its settings live behind the **Eleven** link in X's left menu.
 
 ## What it does
 
@@ -181,9 +181,9 @@ The settings open over X's content and the feed underneath keeps its place. Ther
 
 - The **Eleven** link in X's left menu
 - The Eleven button in your browser's toolbar
-- `g` then `x` on x.com, next to X's own `g` shortcuts
+- `g` then `x` on X.com, next to X's own `g` shortcuts
 
-There's a search box at the top. Rows that are hard to picture have a small `?` mark, and pointing at it shows a sketch of the thing on x.com. Everything can be exported to a file and imported somewhere else.
+There's a search box at the top. Rows that are hard to picture have a small `?` mark, and pointing at it shows a sketch of the thing on X.com. Everything can be exported to a file and imported somewhere else.
 
 <details>
 <summary><strong>Every settings page, and what's on it</strong></summary>
@@ -209,7 +209,7 @@ There's a search box at the top. Rows that are hard to picture have a small `?` 
 
 In recent years some people had their X accounts suspended after using extensions that sent their own requests to X or acted on their behalf. Eleven does neither. Hard pass. Here's the full list of what it does, including the parts that go beyond reading.
 
-**It reads.** X's page asks X's servers for posts. Eleven sits in the page and reads those same responses as they arrive, which is how it knows an account's age or whether a post is a repost. It never asks X for anything itself. (It can open x.com in a tab: once after you install it, and when you click "Open settings" from another site. That's the same as you opening it.)
+**It reads.** X's page asks X's servers for posts. Eleven sits in the page and reads those same responses as they arrive, which is how it knows an account's age or whether a post is a repost. It never asks X for anything itself. (It can open X.com in a tab: once after you install it, and when you click "Open settings" from another site. That's the same as you opening it.)
 
 **It never acts on your account.** It never likes, follows, blocks, mutes, or posts. Eleven presses something of X's in only two places, and neither touches your account. Open Home on Following (off by default) selects X's Following tab when Home opens on For you, the same tab switch you would make. And after you pick one of Eleven's rows in the Share menu, it closes the menu with an Escape key event.
 
@@ -234,7 +234,7 @@ It asks for two permissions:
 | Permission | Why |
 | --- | --- |
 | `storage` | Saves your settings. |
-| `https://x.com/*` | Runs Eleven on x.com. It has no access to any other site. |
+| `https://x.com/*` | Runs Eleven on X.com. It has no access to any other site. |
 
 Those are the only two. Eleven can't see your tabs, your history or other websites.
 

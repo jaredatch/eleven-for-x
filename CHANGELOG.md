@@ -2,7 +2,7 @@
 
 What changed in each release of Eleven, written for people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-05
 
 The first public release, for Firefox 142+ and Chrome 123+ on desktop.
 
@@ -40,8 +40,8 @@ The first public release, for Firefox 142+ and Chrome 123+ on desktop.
 
 ### Settings
 
-- A settings view inside x.com, opened from the Eleven link in X's left menu, the toolbar button, or `g` then `x`.
-- Drawn previews on settings rows and on the two post-menu sections (the circled `?` after a label) showing where X's controls and Eleven's additions appear on x.com.
+- A settings view inside X.com, opened from the Eleven link in X's left menu, the toolbar button, or `g` then `x`.
+- Drawn previews on settings rows and on the two post-menu sections (the circled `?` after a label) showing where X's controls and Eleven's additions appear on X.com.
 - Export, import and reset. Settings sync through your browser account. Rules for single accounts, archive services and menu arrangements stay on the device.
 
 ### Good to know

@@ -44,7 +44,7 @@ A feature is one folder, `src/features/<id>/`, declared with `defineFeature`. Re
 
 Tests cover the pure logic: settings, routes, what Eleven extracts from X's responses, and each feature's helpers. Add one when you add logic like that.
 
-DOM work can't be tested that way, so check it on x.com yourself, signed in, in light and dark. Say in the pull request what you checked and in which browser.
+DOM work can't be tested that way, so check it on X.com yourself, signed in, in light and dark. Say in the pull request what you checked and in which browser.
 
 ## Commits
 

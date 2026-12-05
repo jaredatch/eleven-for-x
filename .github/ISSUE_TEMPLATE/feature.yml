@@ -1,5 +1,5 @@
 name: Feature request
-description: Something you wish x.com did, or something on it you'd like gone
+description: Something you wish X.com did, or something on it you'd like gone
 labels: [enhancement]
 body:
   - type: markdown
@@ -10,7 +10,7 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: What bothers you on x.com?
+      label: What bothers you on X.com?
       description: Start with the problem, not the fix. Where on X does it happen, and how often?
     validations:
       required: true

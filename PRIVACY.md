@@ -6,11 +6,11 @@ Eleven collects nothing. It has no server, no analytics and no account, and it s
 
 - **Your settings** are saved with the browser's extension storage (`storage.sync`). If you have sync turned on in Firefox or Chrome, the browser copies them to your other devices through your own browser account. Eleven's developer never sees them.
 - **Per-device data** is saved in `storage.local` and never synced: your rules for single accounts (an X account id and handle for each), your archive services, your arrangement of the post menus, where you left off in Following, how many posts each filter has caught, the downloaded bot list, and which of X's web clients the last page was on.
-- **A small cache on x.com.** So that settings apply before the page paints, Eleven keeps a copy of which options are on in x.com's own page storage in your browser, along with your X accent color and the shapes of X's menu icons, which it needs to draw its own menu link to match. X's scripts could read that copy, the same way they could notice any extension that changes the page. Eleven doesn't send it anywhere.
+- **A small cache on X.com.** So that settings apply before the page paints, Eleven keeps a copy of which options are on in X.com's own page storage in your browser, along with your X accent color and the shapes of X's menu icons, which it needs to draw its own menu link to match. X's scripts could read that copy, the same way they could notice any extension that changes the page. Eleven doesn't send it anywhere.
 
 What Eleven reads from X's responses (posts, authors, counts) is used in the page while it is open and is not saved. The exceptions are the ones listed above: the account ids in rules you make, and the position Catch-up remembers.
 
-On the Eleven page of the settings, Export and Import carry your settings, rules, services and menus in a file you keep, and Reset returns them to the defaults. Removing the extension erases its storage. The small cache on x.com stays until you clear x.com's site data.
+On the Eleven page of the settings, Export and Import carry your settings, rules, services and menus in a file you keep, and Reset returns them to the defaults. Removing the extension erases its storage. The small cache on X.com stays until you clear X.com's site data.
 
 ## The one download
 
@@ -24,7 +24,7 @@ Matching happens in your browser. Eleven never tells anyone which accounts you s
 
 ## X
 
-Eleven makes no requests of its own to X. It runs inside x.com, which you are already using under X's own privacy policy.
+Eleven makes no requests of its own to X. It runs inside X.com, which you are already using under X's own privacy policy.
 
 ## Changes
 

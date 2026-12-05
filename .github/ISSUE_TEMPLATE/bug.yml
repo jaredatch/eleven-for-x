@@ -1,5 +1,5 @@
 name: Bug report
-description: Something Eleven does wrong, or something on x.com it broke
+description: Something Eleven does wrong, or something on X.com it broke
 labels: [bug]
 body:
   - type: textarea
@@ -31,7 +31,7 @@ body:
       description: >-
         X is moving accounts to a rewritten web client, and Eleven only supports the current one.
         You're on the new one if Eleven's settings or toolbar popup say "Eleven doesn't support
-        the new version of X yet". To check by hand, view the page's source on x.com and search
+        the new version of X yet". To check by hand, view the page's source on X.com and search
         for "react-root": the current client has it, the new one doesn't.
       options:
         - Current client (Eleven works)
@@ -42,7 +42,7 @@ body:
   - type: input
     id: extensions
     attributes:
-      label: Other extensions on x.com
+      label: Other extensions on X.com
       description: Ad blockers and other X extensions especially. Does the bug still happen with them off?
       placeholder: uBlock Origin, Control Panel for Twitter. Still happens with both off.
   - type: textarea

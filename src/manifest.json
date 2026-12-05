@@ -3,7 +3,7 @@
   "name": "Eleven for X",
   "short_name": "Eleven",
   "version": "0.0.0",
-  "description": "Creative, clever customizations for x.com. Unofficial; not affiliated with X Corp.",
+  "description": "Fold away bot replies, quiet one person’s reposts and tidy X.com. Makes no requests of its own to X. Unofficial.",
   "homepage_url": "https://github.com/jaredatch/eleven-for-x",
   "icons": {
     "16": "icons/icon-16.png",
