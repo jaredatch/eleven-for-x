@@ -1,0 +1,7 @@
+html.eleven-following--hide-for-you[data-eleven-route="home"]
+  [data-testid="primaryColumn"]
+  nav
+  [role="tablist"]
+  > div:first-child {
+  display: none !important;
+}

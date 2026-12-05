@@ -1,0 +1,37 @@
+/* Under the focused post's action buttons X draws one row: the reply order menu on the left,
+   "View quotes" on the right. The row is the sibling right after the buttons' wrapper, and is
+   known by holding one of the two: an article has a second set of buttons under its title, and
+   what comes right after those is the article itself. */
+article[tabindex="-1"]
+  div:has(> [role="group"])
+  + div:not([data-testid]):has(button[aria-haspopup="menu"], a[href$="/quotes"]) {
+  html.eleven-post-page--sort & button[aria-haspopup="menu"],
+  html.eleven-post-page--quotes & a[href$="/quotes"] {
+    display: none !important;
+  }
+
+  /* "View quotes" stays on the right without the menu beside it. */
+  html.eleven-post-page--sort & {
+    justify-content: flex-end;
+  }
+
+  /* With nothing left in it, the row goes too, taking its bottom margin along. */
+  html.eleven-post-page--sort.eleven-post-page--quotes &,
+  html.eleven-post-page--sort &:not(:has(a[href$="/quotes"])),
+  html.eleven-post-page--quotes &:not(:has(button[aria-haspopup="menu"])) {
+    display: none !important;
+  }
+}
+
+/* The reply box under the focused post: the article's one sibling in its cell. The post's own
+   reply button opens X's composer as before. */
+html.eleven-post-page--reply [data-testid="inline_reply_offscreen"] {
+  display: none !important;
+}
+
+/* The box sat between two lines: one under the post's buttons (and the row below them), and the
+   cell's own. Without it they would double up, so the inner one goes. It belongs to the last
+   block of the post, which holds the buttons' wrapper. */
+html.eleven-post-page--reply article[tabindex="-1"] div:has(> div > [role="group"]):last-child {
+  border-bottom-width: 0 !important;
+}

@@ -1,0 +1,107 @@
+/**
+ * The page script (MAIN world) and content script (isolated world) share the DOM but not
+ * JavaScript objects. They talk with CustomEvents on `document` whose detail is a JSON string,
+ * which crosses Firefox's Xray boundary without cloneInto().
+ */
+
+/** Feeds whose infinite scroll Eleven paces (see page/pace.ts). */
+export type PacedSurface = 'replies' | 'timeline' | 'search';
+
+/** Settings the page script needs, mirrored to localStorage so it can read them synchronously. */
+export interface PageConfig {
+  /** Force the Following timeline to chronological (Recent) order. */
+  followingRecent: boolean;
+  /** Reply order on a post's page, as X names it; empty leaves X's choice alone. */
+  repliesRanking: '' | 'Relevance' | 'Recency' | 'Likes';
+  /**
+   * Feeds an enabled feature shrinks (collapsing or hiding posts), so X's infinite scroll there
+   * is paced. Features declare it from page(); the engine merges them.
+   */
+  pace: PacedSurface[];
+  /**
+   * On Home, show a long post in full when its whole text is at most this many times its
+   * preview (see page/expand.ts); 0 leaves every "Show more" alone.
+   */
+  expandPosts: number;
+  /** Keep posts in full for "Copy as Markdown" (see page/posts.ts). */
+  markdown: boolean;
+}
+
+export const defaultPageConfig: PageConfig = {
+  followingRecent: false,
+  repliesRanking: '',
+  pace: [],
+  expandPosts: 0,
+  markdown: false,
+};
+
+export const PAGE_CONFIG_KEY = 'eleven:page-config';
+
+export const events = {
+  /** content → page: PageConfig */
+  config: 'eleven:config',
+  /** page → content: TweetMeta[] */
+  tweets: 'eleven:tweets',
+  /** page → content: UserMeta[] */
+  users: 'eleven:users',
+  /** page → content: TimelineEntry[] */
+  entries: 'eleven:entries',
+  /** page → content: 'recent' | 'popular', the order X just requested Following in */
+  followingOrder: 'eleven:following-order',
+  /** page → content: no detail; fired after pushState/replaceState */
+  navigate: 'eleven:navigate',
+  /** page → content: PacedSurface; X's next page is held until the reader asks for it */
+  paceHeld: 'eleven:pace-held',
+  /** content → page: no detail; send the held request(s) */
+  paceRelease: 'eleven:pace-release',
+  /** page → content: no detail; nothing is held any more (released, or the reader moved on) */
+  paceCleared: 'eleven:pace-cleared',
+  /** content → page: MarkdownAsk; answered at once with `markdownAnswer` */
+  markdownAsk: 'eleven:markdown-ask',
+  /** page → content: MarkdownAnswer, or nothing when the post isn't known */
+  markdownAnswer: 'eleven:markdown-answer',
+} as const;
+
+/** A post to describe or write out as Markdown (see page/posts.ts). */
+export interface MarkdownAsk {
+  id: string;
+  /** The post the page is about, when on a post's page: from it, the whole thread is meant. */
+  focal?: string;
+  /** Write the Markdown, not only say what it would be. */
+  build: boolean;
+}
+
+export function send(name: string, detail?: unknown) {
+  document.dispatchEvent(
+    new CustomEvent(name, { detail: detail === undefined ? '' : JSON.stringify(detail) }),
+  );
+}
+
+export function receive<T>(name: string, callback: (detail: T) => void, signal?: AbortSignal) {
+  document.addEventListener(
+    name,
+    (event) => {
+      const raw = (event as CustomEvent<unknown>).detail;
+      if (typeof raw !== 'string') return;
+      try {
+        callback((raw ? JSON.parse(raw) : undefined) as T);
+      } catch (error) {
+        console.error('[eleven]', error);
+      }
+    },
+    { signal },
+  );
+}
+
+/**
+ * Asks the other world a question and returns its answer. Events are delivered before
+ * dispatchEvent returns, so a listener that answers straight away has answered by then.
+ */
+export function ask<T>(question: string, answer: string, detail: unknown): T | undefined {
+  let result: T | undefined;
+  const controller = new AbortController();
+  receive<T>(answer, (reply) => (result = reply), controller.signal);
+  send(question, detail);
+  controller.abort();
+  return result;
+}

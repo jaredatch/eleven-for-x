@@ -1,0 +1,1291 @@
+/* The settings view. One column per pane, one row shape (label left, one control right), and a
+   control chosen by the kind of question: eye for shown/hidden, switch for on/off, pills for up
+   to three choices, a menu for more, a table for many items with the same choices. */
+
+.frame {
+  --field: light-dark(rgb(207, 217, 222), rgb(51, 54, 57));
+  --row-hover: light-dark(rgb(247, 249, 249), rgb(22, 24, 28));
+  --warn: light-dark(rgb(150, 92, 0), rgb(255, 184, 77));
+  --danger: rgb(244, 33, 46);
+
+  position: fixed;
+  z-index: 2147483000;
+  inset: 0 0 0 0;
+  container: frame / inline-size;
+  background: var(--bg);
+  outline: none;
+}
+
+.panes {
+  display: flex;
+  height: 100%;
+  max-width: 920px;
+  border-left: 1px solid var(--border);
+}
+
+/* No X menu to sit beside: the middle of the window. */
+.frame.whole .panes {
+  margin: 0 auto;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Type follows X's own pages, measured live: page titles 20/24 bold, section headings 20/24
+   heavy, setting names 15/20 regular over a 13/16 grey line of explanation (all Settings), and
+   group headings 15/20 bold (Premium's "Quick access"). */
+h1 {
+  margin: 0 auto 0 0;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+/* The list of pages. */
+.listpane {
+  flex: 0 0 320px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.lhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px 8px;
+}
+
+.round {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 16px;
+}
+
+.round:hover {
+  background: var(--hover);
+}
+
+.searchwrap {
+  padding: 4px 12px 8px;
+}
+
+.search {
+  box-sizing: border-box;
+  width: 100%;
+  height: 40px;
+  padding: 0 16px 0 40px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371767b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 20 20'/%3E%3C/svg%3E")
+    no-repeat 14px center / 17px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.search::placeholder {
+  color: var(--muted);
+}
+
+.search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Where scroll bars are always drawn (Windows, or a mouse on a Mac) three in a row is too
+     many: the list scrolls without one, and the open page keeps a thin one. */
+  scrollbar-width: none;
+  padding-bottom: 12px;
+}
+
+.group {
+  padding: 14px 16px 6px;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.page {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 14px 8px 16px;
+  border: 0;
+  border-right: 2px solid transparent;
+  background: none;
+  text-align: left;
+}
+
+.page:hover,
+.page[aria-current] {
+  background: var(--row-hover);
+}
+
+.page[aria-current] {
+  border-right-color: var(--accent);
+}
+
+.page .text {
+  flex: 1;
+  min-width: 0;
+}
+
+.page .title,
+.page .status {
+  display: block;
+}
+
+.page .status {
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The size, weight and color of X's own chevron. */
+.chevron {
+  display: flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.chevron svg {
+  width: 18.75px;
+  height: 18.75px;
+}
+
+.empty {
+  padding: 24px 16px;
+  color: var(--muted);
+}
+
+/* The open page: as wide as X's own middle column, so a control is never far from its label. */
+.detail {
+  flex: 0 1 600px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--field) transparent;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.disabled .detail .block {
+  opacity: 0.55;
+}
+
+.dhead {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px 8px;
+}
+
+.dhead h2 {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.dhead p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.back {
+  display: none;
+  margin: -5px 0 0 -8px;
+}
+
+.banner {
+  margin: 4px 16px 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.banner.welcome {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.banner.welcome p {
+  margin-top: 4px;
+}
+
+.banner.welcome p + p {
+  color: var(--muted);
+}
+
+.block {
+  padding: 4px 0 8px;
+  border-top: 1px solid var(--border);
+}
+
+.bhead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 16px 4px;
+}
+
+.bhead .text {
+  flex: 1;
+  min-width: 0;
+}
+
+.bhead h3 {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 800;
+}
+
+.bhead p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fine {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.fine {
+  padding: 6px 16px 4px;
+}
+
+.more {
+  padding: 6px 16px 4px;
+}
+
+/* A row: label (and a line of explanation where the label can't carry it), then one control. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 12px 16px;
+}
+
+/* Options of the row above, tied to it by a rule down the left. */
+.row.sub {
+  margin-left: 16px;
+  padding-left: 18px;
+  border-left: 2px solid var(--border);
+}
+
+.row .text {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.row .text,
+.row .lbl,
+.row .desc,
+.row .note {
+  display: block;
+}
+
+.row.dim .text {
+  opacity: 0.5;
+}
+
+.row .desc {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+/* A source credited in a description: X's own inline link, accent and underlined on hover. */
+.row .desc a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.row .desc a:hover {
+  text-decoration: underline;
+}
+
+.row .desc a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+
+/* A filter's running count. */
+.row .note {
+  margin-top: 4px;
+  color: var(--accent);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.row .warn {
+  margin-top: 4px;
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.row.flash {
+  animation: flash 1.6s ease-out;
+}
+
+@keyframes flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
+}
+
+.row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.row.stacked .text {
+  flex: none;
+}
+
+/* Shown or hidden: the whole row toggles, and a hidden item reads as hidden. Regular eye rows
+   use a full-row sibling button (.eye-hit) so a preview ? button in the label is never nested
+   inside a button; menu-editor rows keep <button class="row eye">. */
+.row.eye {
+  position: relative;
+  flex-wrap: nowrap;
+  text-align: left;
+}
+
+button.row.eye {
+  width: 100%;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: none;
+}
+
+button.row.eye:not(.sub) {
+  border-left: 0;
+}
+
+button.row.eye.sub {
+  width: calc(100% - 16px);
+}
+
+.eye-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+
+.eye-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.row.eye > .text,
+.row.eye > .vis {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.row.eye .q,
+.row.eye .desc a {
+  pointer-events: auto;
+}
+
+.row.eye:hover {
+  background: var(--row-hover);
+}
+
+.row.eye[aria-pressed="true"] .vis,
+.eye-hit[aria-pressed="true"] ~ .vis {
+  color: var(--muted);
+}
+
+/* Setting preview mark and its floating popover. */
+.q {
+  /* Pale at rest so a column of them stays behind the labels; its row brings it forward. */
+  --q: light-dark(rgb(160, 172, 182), rgb(78, 83, 88));
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  padding: 0;
+  border: 1px solid var(--q);
+  border-radius: 50%;
+  background: none;
+  color: var(--q);
+  font:
+    600 9px / 1 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    sans-serif;
+  /* Its baseline is the "?" inside it; this centres the circle on the label's capitals. */
+  vertical-align: 1.5px;
+  transition:
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.row:hover .q,
+.row:focus-within .q {
+  --q: var(--muted);
+}
+
+/* Pointing at the mark is also pointing at its row, so this has to outrank the rule above. */
+.row .q:hover,
+.row .q.open,
+.row .q:focus-visible {
+  --q: var(--accent);
+}
+
+/* Beside a block's heading: the same mark, centred on the heading's larger capitals. */
+.bhead h3 .q {
+  margin-left: 8px;
+  vertical-align: 4px;
+}
+
+.bhead:hover .q {
+  --q: var(--muted);
+}
+
+.bhead .q:hover,
+.bhead .q.open,
+.bhead .q:focus-visible {
+  --q: var(--accent);
+}
+
+.q:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.preview-pop {
+  --pv-bar: light-dark(#d5dde2, #3a3f44);
+  --pv-bar2: light-dark(#e8edf0, #25282c);
+  --pv-soft: light-dark(
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    color-mix(in srgb, var(--accent) 20%, transparent)
+  );
+  --pv-tip: light-dark(rgba(0, 0, 0, 0.8), rgba(70, 70, 70, 0.9));
+  --pv-card: light-dark(#fff, rgb(20, 20, 20));
+
+  position: absolute;
+  z-index: 5;
+  width: 300px;
+  max-width: calc(100% - 16px);
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow:
+    light-dark(rgba(101, 119, 134, 0.2), rgba(255, 255, 255, 0.2)) 0 0 15px,
+    light-dark(rgba(101, 119, 134, 0.15), rgba(255, 255, 255, 0.15)) 0 0 3px 1px;
+  overflow: hidden;
+}
+
+.preview-pop svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 300 / 170;
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-pop p {
+  padding: 9px 12px 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.preview-pop .bgf {
+  fill: var(--bg);
+}
+
+.preview-pop .b {
+  fill: var(--pv-bar);
+}
+
+.preview-pop .b2 {
+  fill: var(--pv-bar2);
+}
+
+.preview-pop .ln {
+  stroke: var(--border);
+  stroke-width: 1;
+  fill: none;
+}
+
+.preview-pop .cardf {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.preview-pop .cardbg {
+  fill: var(--pv-card);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.preview-pop .hl {
+  fill: var(--pv-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.preview-pop .hlf {
+  fill: var(--pv-soft);
+}
+
+.preview-pop .acc {
+  fill: var(--accent);
+}
+
+.preview-pop .accln {
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: none;
+}
+
+.preview-pop .ab {
+  fill: var(--accent);
+  opacity: 0.6;
+}
+
+.preview-pop .ab2 {
+  fill: var(--accent);
+  opacity: 0.32;
+}
+
+.preview-pop .as {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
+.preview-pop .ms {
+  stroke: var(--pv-bar);
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.preview-pop .ai {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.preview-pop .mi {
+  stroke: var(--pv-bar);
+  stroke-width: 1.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.preview-pop .av {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.preview-pop .ink {
+  fill: var(--fg);
+}
+
+.preview-pop .ink.half {
+  opacity: 0.5;
+}
+
+.preview-pop .tipbg {
+  fill: var(--pv-tip);
+}
+
+.preview-pop text {
+  font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.preview-pop .tx {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.preview-pop .t {
+  fill: var(--fg);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.preview-pop .th {
+  fill: var(--fg);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.preview-pop .t2 {
+  fill: var(--fg);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.preview-pop .t3 {
+  fill: var(--fg);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.preview-pop .tp {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.preview-pop .tb {
+  fill: var(--bg);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.preview-pop .tc-acc {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.preview-pop .ttip {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.preview-pop .tsm {
+  fill: var(--accent);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.vis {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.vis svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Switch: a checkbox styled like X's toggles. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch span {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--track);
+  transition: background 0.15s;
+}
+
+.switch span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: rgba(0, 0, 0, 0.2) 0 1px 3px;
+  transition: transform 0.15s;
+}
+
+.switch input:checked + span {
+  background: var(--accent);
+}
+
+.switch input:checked + span::after {
+  transform: translateX(16px);
+}
+
+.switch input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Four or more choices: a menu. */
+.select {
+  flex: none;
+  height: 32px;
+  padding: 0 32px 0 14px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  appearance: none;
+  background:
+    var(--bg)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%238899a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E")
+    no-repeat right 12px center / 12px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.select.act {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.range {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 12px;
+}
+
+/* A number: a slider drawn like X's own (the text size slider in its Display settings, read from
+   its computed style in light and in Lights out): a 4px line in the accent color lightened by
+   half, filled in the accent color up to a 16px knob, with a 32px halo around the knob while the
+   pointer is on it (10% accent) or it is pressed (20%), and with a 2px ring and a larger knob
+   on keyboard focus. --fill (0 to 1, from view.ts) is how far along the value is; the filled
+   part stops under the knob's center. The same rules are written twice because a browser drops
+   a rule that names the other's pseudo-elements. */
+.range input {
+  --range-line: color-mix(in srgb, var(--accent) 50%, white);
+  --range-halo: transparent;
+  --range-knob: 16px;
+  --range-shadow:
+    light-dark(rgba(101, 119, 134, 0.2), rgba(255, 255, 255, 0.2)) 0 0 7px,
+    light-dark(rgba(101, 119, 134, 0.15), rgba(255, 255, 255, 0.15)) 0 1px 3px 1px;
+
+  flex: 1;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: none;
+  outline: none;
+  cursor: pointer;
+}
+
+.range input:focus-visible {
+  --range-halo: color-mix(in srgb, var(--accent) 10%, transparent);
+  --range-knob: 19.2px;
+  --range-shadow:
+    light-dark(rgba(101, 119, 134, 0.2), rgba(255, 255, 255, 0.2)) 0 0 8.4px,
+    light-dark(rgba(101, 119, 134, 0.15), rgba(255, 255, 255, 0.15)) 0 1.2px 3.6px 1.2px;
+}
+
+.range input::-moz-range-track {
+  height: 4px;
+  border-radius: 8px;
+  background: linear-gradient(
+    to right,
+    var(--accent) calc(8px + var(--fill, 0) * (100% - 16px)),
+    var(--range-line) 0
+  );
+}
+
+.range input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 8px;
+  background: linear-gradient(
+    to right,
+    var(--accent) calc(8px + var(--fill, 0) * (100% - 16px)),
+    var(--range-line) 0
+  );
+}
+
+.range input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--range-knob);
+  height: var(--range-knob);
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow:
+    var(--range-shadow),
+    0 0 0 calc(16px - var(--range-knob) / 2) var(--range-halo);
+  transition: box-shadow 0.2s;
+}
+
+.range input::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: var(--range-knob);
+  height: var(--range-knob);
+  margin-top: calc(2px - var(--range-knob) / 2);
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+  background: var(--accent);
+  box-shadow:
+    var(--range-shadow),
+    0 0 0 calc(16px - var(--range-knob) / 2) var(--range-halo);
+  transition: box-shadow 0.2s;
+}
+
+.range input::-moz-range-thumb:hover {
+  --range-halo: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.range input::-webkit-slider-thumb:hover {
+  --range-halo: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.range input:active::-moz-range-thumb {
+  --range-halo: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.range input:active::-webkit-slider-thumb {
+  --range-halo: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.range input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--range-line);
+  outline-offset: calc(16px - var(--range-knob) / 2);
+}
+
+.range input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--range-line);
+  outline-offset: calc(16px - var(--range-knob) / 2);
+}
+
+.range output {
+  flex: none;
+  min-width: 110px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Many items, the same choices: one table. */
+.table {
+  display: grid;
+  grid-template-columns: 1fr repeat(var(--columns), 84px);
+  align-items: center;
+  padding: 2px 16px 8px;
+}
+
+.th {
+  padding: 6px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tl {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.tl.all {
+  font-weight: 700;
+}
+
+.tl small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.tl .icon {
+  display: flex;
+  flex: none;
+  color: var(--muted);
+}
+
+.tl svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tc {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.tc input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pill {
+  flex: none;
+  padding: 6px 14px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  background: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.pill:hover {
+  background: var(--row-hover);
+}
+
+.pill.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.keys {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--field);
+  border-radius: 6px;
+  color: var(--fg);
+  font:
+    12px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.muted,
+.none {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.foot {
+  margin-top: auto;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Changes that wait for X's next load, with the way to get them now. */
+.pending {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.pending span {
+  flex: 1;
+}
+
+/* Filtered posts: how many, and each with its reason and a way back. */
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 16px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.card > .text {
+  flex: 1 1 200px;
+}
+
+.card b,
+.card small {
+  display: block;
+}
+
+.card small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.filtered {
+  display: flex;
+  flex: 1 1 100%;
+  align-items: center;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.filtered .text {
+  flex: 1;
+  min-width: 0;
+}
+
+.filtered b {
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.filtered p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+/* Rules for one person's reposts: handle, treatment, remove. */
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.person .handle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.remove:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.remove:disabled {
+  opacity: 0.3;
+  pointer-events: none;
+}
+
+/* Archive services: name, address, move up/down, remove; the last row adds one. */
+.services {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.service {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.service input {
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.service input:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.service input[aria-invalid="true"] {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+
+.service-name {
+  flex: 0 0 120px;
+}
+
+.service-url {
+  flex: 1;
+}
+
+.service .link {
+  flex: none;
+  margin-left: 8px;
+}
+
+/* A narrow window: one pane at a time, the list first. */
+@container frame (max-width: 700px) {
+  .listpane {
+    flex: 1;
+  }
+
+  .frame[data-pane="list"] .detail,
+  .frame[data-pane="detail"] .listpane {
+    display: none;
+  }
+
+  .detail {
+    flex: 1;
+    border-left: 0;
+    border-right: 0;
+  }
+
+  .back {
+    display: inline-flex;
+  }
+}
+
+/* A post menu as the reader arranges it: each row is an eye row with a handle to move it. */
+.menu-editor {
+  padding: 0 0 4px;
+}
+
+.menu-editor.dim .menu-rows {
+  opacity: 0.5;
+}
+
+.menu-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.menu-row .row.eye {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.menu-row.dragging {
+  background: var(--row-hover);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.18);
+  position: relative;
+  z-index: 1;
+}
+
+.grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  padding: 0 0 0 16px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.grip svg {
+  width: 18px;
+  height: 18px;
+}
+
+.grip:hover,
+.menu-row.dragging .grip {
+  color: var(--fg);
+}
+
+.menu-row.dragging .grip {
+  cursor: grabbing;
+}

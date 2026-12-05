@@ -1,0 +1,18 @@
+/* A small mark after the timestamp of a post X suggested, in the post's own header line. The
+   reason shows in a tooltip on the mark (tip.ts). It is the ::after of X's name row, a flex row,
+   so it lands at the row's end with nothing inserted; a quoted post's row is left alone. */
+html.eleven-why [data-eleven-why] [data-testid="User-Name"]:not([role="link"] *)::after {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 4px;
+  /* X's secondary text color, as on the handle and timestamp beside it, dimmed: a filled shape
+     reads heavier than text strokes in the same color. */
+  background-color: var(--eleven-secondary);
+  opacity: 0.6;
+  /* A question mark in a circle. */
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M9.3 9.4a2.8 2.8 0 1 1 4.2 2.5c-.9.5-1.5 1.1-1.5 2.1'/%3E%3Cpath d='M12 17.2v.1'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}

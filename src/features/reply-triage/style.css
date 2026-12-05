@@ -1,0 +1,22 @@
+html.eleven-reply-triage--highlight [data-eleven-highlight] article {
+  box-shadow: inset 3px 0 0 rgb(29, 155, 240);
+  background: rgba(29, 155, 240, 0.06);
+}
+
+/* Hide mode: "N replies hidden · show" under the focused post. Clicking it (the cell itself)
+   reveals them as collapsed lines. */
+html.eleven-reply-triage [data-eleven-summary]::after {
+  content: attr(data-eleven-summary);
+  display: block;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--eleven-border);
+  color: var(--eleven-secondary);
+  font:
+    14px / 20px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  cursor: pointer;
+}

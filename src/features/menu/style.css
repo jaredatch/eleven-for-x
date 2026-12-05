@@ -1,0 +1,109 @@
+/* Menu items are matched by where they link, which doesn't change with language. Covers both
+   the main menu and the "More" dropdown. */
+:is(header nav, [role="menu"]) {
+  html.eleven-menu--explore & a[href="/explore"],
+  html.eleven-menu--chat & a:is([href="/i/chat"], [href="/messages"]),
+  html.eleven-menu--calls & a[href="/i/calls"],
+  html.eleven-menu--premium
+    &
+    a:is([href="/i/premium"], [href^="/i/premium_sign_up"], [href^="/i/verified-orgs"]),
+  html.eleven-menu--money & a[href="/i/money"],
+  html.eleven-menu--creator-studio & a[href^="/i/jf/creators/studio"],
+  html.eleven-menu--articles & a[href="/compose/articles"],
+  html.eleven-menu--history & a[href="/i/history"] {
+    display: none !important;
+  }
+}
+
+html.eleven-menu--chat-drawer :is([data-testid="chat-drawer-root"], [data-testid="DMDrawer"]) {
+  display: none !important;
+}
+
+/* Condensed column. Only when X shows the full menu: below a window width X decides in JS, it
+   switches to icons only, and the links lose their label ([dir]) — that's the test here. An
+   unread badge is a [dir] too (with aria-live), and X keeps it in the icons-only menu, so it
+   doesn't count.
+   The left column is a placeholder (header > div) holding space for the menu, which is
+   position: fixed (> div > div). The menu shrinks to fit; JS sizes the placeholder. The account
+   button (name + handle) would otherwise set the width, so it fits the menu instead and long
+   names truncate with X's own ellipsis. */
+html.eleven-menu--column-condensed header[role="banner"]:has(nav a [dir]:not([aria-live])) {
+  > div {
+    width: var(--eleven-menu-width, auto) !important;
+  }
+
+  > div > div,
+  > div > div > div {
+    width: auto !important;
+  }
+
+  [data-testid="SideNav_AccountSwitcher_Button"] {
+    contain: inline-size;
+  }
+
+  /* Condensed: tighter rows (X pads each link's hover pill 12px all round). */
+  nav :is(a, button) > div {
+    padding-block: 7px !important;
+  }
+
+  /* Post button: line its left edge up with the menu icons, inside the pills' 12px padding. */
+  [data-testid="SideNav_NewTweet_Button"] {
+    margin-inline-start: 12px;
+  }
+}
+
+/* Icons column: X's own icons-only menu (which it only uses in narrow windows), recreated on the
+   full menu. Same :has() test, so nothing changes when X is already showing icons. */
+html.eleven-menu--column-icons header[role="banner"]:has(nav a [dir]:not([aria-live])) {
+  > div,
+  > div > div,
+  > div > div > div {
+    width: 88px !important;
+  }
+
+  /* Center everything in the column. */
+  > div > div > div,
+  > div > div > div > div,
+  > div > div > div > div > div {
+    align-items: center !important;
+  }
+
+  nav :is(a, button) > div {
+    margin-inline: auto;
+  }
+
+  nav [dir]:not([aria-live]) {
+    display: none !important;
+  }
+
+  /* Account button: just the avatar. */
+  [data-testid="SideNav_AccountSwitcher_Button"] > :not(:first-child) {
+    display: none !important;
+  }
+
+  /* Post button: a round button with a pencil icon (our own drawing) in place of the label. */
+  [data-testid="SideNav_NewTweet_Button"] {
+    width: 52px !important;
+    min-width: 0 !important;
+    min-height: 52px !important;
+    padding: 0 !important;
+    justify-content: center;
+    align-items: center;
+  }
+
+  /* The label's wrapper carries X's text color (white on the dark button, dark on the light
+     one); keep it for the icon and hide only the text. */
+  [data-testid="SideNav_NewTweet_Button"] > div > * {
+    display: none !important;
+  }
+
+  [data-testid="SideNav_NewTweet_Button"] > div::before {
+    content: "";
+    width: 24px;
+    height: 24px;
+    background-color: currentColor;
+    mask:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z'/%3E%3Cpath d='M13.5 6.5l4 4'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+  }
+}

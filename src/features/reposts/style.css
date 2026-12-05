@@ -1,0 +1,45 @@
+/* "Reposts from @x": the way to a rule for one person, at the right end of X's "reposted"
+   line. It is the article's ::after, so nothing is inserted into X's markup; shown while the
+   pointer is over the post. It takes up to 220px, which fits a handle of the full 15 characters
+   unless they are all wide ones (measured: 201px for @ClementDelangue), and ends in an ellipsis
+   past that. */
+html.eleven-reposts article[data-eleven-reposts]:hover::after {
+  content: attr(data-eleven-reposts);
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--eleven-secondary);
+  font:
+    13px / 16px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  cursor: pointer;
+}
+
+/* X's line runs the width of the post, so a long display name would run under the link. While
+   the link shows, X's line stops 12px short of the room kept for it and ends in X's own
+   ellipsis (the line already has one, for a width it never reaches). Two of X's boxes hold the
+   line: the outer one is narrowed, and the inner one, which X sizes to the text, is kept
+   inside it. */
+html.eleven-reposts
+  article[data-eleven-reposts]:hover
+  div:has(> div > a > [data-testid="socialContext"]) {
+  max-width: calc(100% - 232px);
+}
+
+html.eleven-reposts
+  article[data-eleven-reposts]:hover
+  div:has(> a > [data-testid="socialContext"]) {
+  max-width: 100%;
+}
+
+html.eleven-reposts article[data-eleven-reposts]:hover [data-testid="socialContext"] {
+  white-space: nowrap;
+}

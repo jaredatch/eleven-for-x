@@ -1,0 +1,59 @@
+/* Counts are hidden with visibility so buttons keep their size and stay clickable.
+   "On hover" reveals a post's numbers while the pointer is over that post. */
+
+html:is(.eleven-metrics--replies-hide, .eleven-metrics--replies-hover)
+  [role="group"]
+  [data-testid="reply"]
+  span,
+html:is(.eleven-metrics--reposts-hide, .eleven-metrics--reposts-hover)
+  [role="group"]
+  [data-testid$="retweet"]
+  span,
+html:is(.eleven-metrics--likes-hide, .eleven-metrics--likes-hover)
+  [role="group"]
+  [data-testid$="like"]
+  span,
+html:is(.eleven-metrics--bookmarks-hide, .eleven-metrics--bookmarks-hover)
+  [role="group"]
+  :is([data-testid$="bookmark"], [data-testid$="removeBookmark"])
+  span,
+html:is(.eleven-metrics--views-hide, .eleven-metrics--views-hover)
+  [role="group"]
+  a[href$="/analytics"]
+  span,
+html:is(.eleven-metrics--followers-hide, .eleven-metrics--followers-hover)
+  a:is([href$="/following"], [href$="/verified_followers"], [href$="/followers"])
+  > span:first-child {
+  visibility: hidden;
+}
+
+html.eleven-metrics--replies-hover
+  [data-testid="tweet"]:hover
+  [role="group"]
+  [data-testid="reply"]
+  span,
+html.eleven-metrics--reposts-hover
+  [data-testid="tweet"]:hover
+  [role="group"]
+  [data-testid$="retweet"]
+  span,
+html.eleven-metrics--likes-hover
+  [data-testid="tweet"]:hover
+  [role="group"]
+  [data-testid$="like"]
+  span,
+html.eleven-metrics--bookmarks-hover
+  [data-testid="tweet"]:hover
+  [role="group"]
+  :is([data-testid$="bookmark"], [data-testid$="removeBookmark"])
+  span,
+html.eleven-metrics--views-hover
+  [data-testid="tweet"]:hover
+  [role="group"]
+  a[href$="/analytics"]
+  span,
+html.eleven-metrics--followers-hover
+  a:is([href$="/following"], [href$="/verified_followers"], [href$="/followers"]):hover
+  > span:first-child {
+  visibility: visible;
+}

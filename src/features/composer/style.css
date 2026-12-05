@@ -1,0 +1,13 @@
+/* Home's column is a flat stack: tabs, the composer, a 1px divider, the timeline. The composer
+   is the only child holding a post editor outside the timeline's cells (a post page's reply box
+   lives in a cell, and the compose modal is outside the column). The divider goes with it, or it
+   doubles the border under the tabs. */
+html.eleven-composer[data-eleven-route="home"]
+  [data-testid="primaryColumn"]
+  > div
+  > div:has([data-testid="tweetTextarea_0"]):not(:has([data-testid="cellInnerDiv"])) {
+  &,
+  & + div:empty {
+    display: none !important;
+  }
+}

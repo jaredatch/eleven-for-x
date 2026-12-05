@@ -1,0 +1,21 @@
+name: Feature request
+description: Something you wish x.com did, or something on it you'd like gone
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Three things Eleven won't do, so you can skip the form: hide ads, act for you
+        (auto-like, auto-follow, mass block), or send its own requests to X.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What bothers you on x.com?
+      description: Start with the problem, not the fix. Where on X does it happen, and how often?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Eleven to do about it?
+      description: A screenshot of the spot on X is worth more than a description.

@@ -1,0 +1,23 @@
+/* Timeline modules. Cells stay in place so X's virtualized list keeps its bookkeeping; only
+   their content is hidden. */
+html.eleven-suggestions--timeline [data-eleven-suggestion="module"] > *,
+html.eleven-suggestions--timeline
+  [data-testid="cellInnerDiv"]:has([data-testid="inlinePrompt"])
+  > *,
+html.eleven-suggestions--discover [data-eleven-suggestion="discover"] > * {
+  display: none !important;
+}
+
+/* Right sidebar sections, recognized by what they contain. */
+[data-testid="sidebarColumn"] > div > div > div > div > div > div {
+  html.eleven-suggestions--news &:has([data-testid="news_sidebar"]),
+  html.eleven-suggestions--trends &:has([data-testid="trend"]),
+  html.eleven-suggestions--live &:has([data-testid$="_scores_sidebar"]),
+  /* "Live on X" has no testid; it's the only section with its heading right at div > h2. */
+    html.eleven-suggestions--live &:has(> div > h2),
+  /* On a post's page this box is "Relevant people" (the author), so it stays. */
+    html.eleven-suggestions--who-to-follow:not([data-eleven-route="status"])
+    &:has(aside [data-testid="UserCell"]) {
+    display: none !important;
+  }
+}

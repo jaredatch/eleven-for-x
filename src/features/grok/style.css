@@ -1,0 +1,36 @@
+html.eleven-grok--nav
+  :is(
+    header nav a[href$="/i/grok"],
+    [role="menu"] a[href$="/i/grok"],
+    [aria-labelledby="modal-header"] a[href$="/i/grok"],
+    [data-testid="GrokDrawer"]
+  ),
+/* The Grok logo's SVG path identifies Grok buttons without relying on localized labels. */
+  html.eleven-grok--posts
+  [data-testid="tweet"]
+  button:has(path[d^="M12.745 20.54l10.97-8.19"]),
+html.eleven-grok--posts
+  [data-testid="tweet"]
+  :is(
+    a[href="/i/grok"],
+    a[href^="/i/grok/share/"],
+    a[href^="/i/imagine"],
+    a[href^="https://grok.com/imagine"],
+    a[href^="/i/grok-redirect"],
+    [data-testid^="followups_"],
+    [data-testid^="followups_"] + nav
+  ),
+/* The hover card's last row, which holds only the Profile Summary button; the row goes so its
+   top margin goes with it. */
+  html.eleven-grok--cards
+  [data-testid="HoverCard"]
+  > div
+  > div
+  > div:has(button path[d^="M12.745 20.54l10.97-8.19"]),
+html.eleven-grok--compose button[data-testid="grokImgGen"],
+html.eleven-grok--search
+  [data-testid="primaryColumn"]
+  > div
+  > div:has(> [data-testid="followups_search"]) {
+  display: none !important;
+}

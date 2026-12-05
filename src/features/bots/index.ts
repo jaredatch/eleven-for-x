@@ -1,0 +1,130 @@
+import { release, releaseAll, treat } from '../../core/collapse.ts';
+import { tweetIdOf } from '../../core/dom.ts';
+import { defineFeature } from '../../core/feature.ts';
+import { accountsIn, type Feed, LISTS_KEY } from '../../core/lists.ts';
+import type { Route } from '../../core/route.ts';
+import { loadStats, monthOf, statsLine } from '../../core/stats.ts';
+import { getTweet, type TweetMeta } from '../../core/tweets.ts';
+import { sel, viewerHandle } from '../../x/selectors.ts';
+
+/** The stored feed, kept across restarts so changing an option doesn't wait on storage. */
+let feed: Feed | undefined;
+
+/**
+ * How the collapsed line words each reason code in the feed. A code this version doesn't know
+ * (from a newer feed) reads as plain "flagged".
+ */
+const reasons: Record<string, string> = {
+  spam: 'flagged as spam',
+  ai: 'flagged as AI slop',
+};
+
+/** Posts the reader went looking for, and people they chose to follow, are never filtered. */
+function exempt(tweet: TweetMeta, route: Route | undefined): boolean {
+  const handle = tweet.handle.toLowerCase();
+  return (
+    tweet.following ||
+    handle === viewerHandle() ||
+    route?.name === 'bookmarks' ||
+    (route?.name === 'status' && route.id === tweet.id) ||
+    (route?.name === 'profile' && route.user?.toLowerCase() === handle)
+  );
+}
+
+export default defineFeature({
+  id: 'bots',
+  name: 'Bots and AI slop',
+  description: 'Posts from accounts flagged for spam or AI-written replies.',
+  default: true,
+  keywords: [
+    'spam',
+    'bot',
+    'ai',
+    'slop',
+    'block list',
+    'blocklist',
+    'clankwall',
+    'levelsio',
+    'filter',
+  ],
+  options: {
+    strictness: {
+      type: 'choice',
+      default: 'standard',
+      label: 'Accounts to filter',
+      description:
+        'Compiled from Clankwall and Blocked for AI Reply. Standard takes accounts Clankwall flagged repeatedly and accounts Blocked for AI Reply lists as confirmed or likely. Everything adds accounts Clankwall flagged only once or twice.',
+      links: {
+        Clankwall: 'https://clankwall.vogel.dev',
+        'Blocked for AI Reply': 'https://blockedforaireply.levels.io',
+      },
+      choices: [
+        { value: 'standard', label: 'Standard' },
+        { value: 'everything', label: 'Everything' },
+      ],
+    },
+    filtered: {
+      type: 'choice',
+      default: 'collapse',
+      label: 'Flagged posts',
+      description: 'Collapse leaves a one-line “show” for each. Hide removes them.',
+      choices: [
+        { value: 'collapse', label: 'Collapse' },
+        { value: 'hide', label: 'Hide' },
+      ],
+    },
+  },
+  // Flagged accounts turn up everywhere, and a search can be nothing but them: collapsed or
+  // hidden posts shorten the page, so X's infinite scroll is paced on all three.
+  page: () => ({ pace: ['replies', 'timeline', 'search'] }),
+  async note() {
+    const data = await chrome.storage.local.get(LISTS_KEY);
+    if (!data[LISTS_KEY]) return 'The list hasn’t downloaded yet.';
+    const line = statsLine(await loadStats(), 'bots', ['post', 'posts'], monthOf(new Date()));
+    return line ?? 'No posts filtered yet.';
+  },
+  run(ctx) {
+    let route: Route | undefined;
+    let flagged = accountsIn(feed, ctx.options.strictness);
+
+    const check = (cell: HTMLElement) => {
+      const article = cell.querySelector(sel.tweet);
+      const id = article && tweetIdOf(article);
+      // A repost's cell carries the original post, so this is the account whose words they are:
+      // reposts of a flagged account are filtered, a real person quoting one is not.
+      const tweet = id ? getTweet(id) : undefined;
+      const reason = tweet && flagged.get(tweet.authorId);
+      if (!id || !tweet || !reason || exempt(tweet, route)) return release(cell, 'bots');
+      const label = `@${tweet.handle} · ${reasons[reason] ?? 'flagged'} · show`;
+      treat(cell, 'bots', ctx.options.filtered, label, id);
+    };
+    const checkAll = () => {
+      for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) check(cell);
+    };
+
+    const use = (next: Feed | undefined) => {
+      if (ctx.signal.aborted) return;
+      feed = next;
+      flagged = accountsIn(feed, ctx.options.strictness);
+      checkAll();
+    };
+    chrome.storage.local.get(LISTS_KEY).then((data) => use(data[LISTS_KEY] as Feed | undefined));
+    const stored = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && LISTS_KEY in changes) use(changes[LISTS_KEY]?.newValue as Feed);
+    };
+    chrome.storage.onChanged.addListener(stored);
+    // The background downloads the list if its copy is over a day old.
+    chrome.runtime.sendMessage({ type: 'lists-check' }).catch(() => {});
+
+    ctx.onRoute((next) => {
+      route = next;
+      checkAll();
+    });
+    ctx.onData(checkAll);
+    ctx.watch(sel.cell, check);
+    return () => {
+      chrome.storage.onChanged.removeListener(stored);
+      releaseAll('bots');
+    };
+  },
+});
