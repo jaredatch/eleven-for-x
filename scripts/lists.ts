@@ -53,8 +53,11 @@ export function clankwall(ndjson: string): AccountList[] {
  * guessed to be AI repliers because the account was created in 2023 or later. Nobody reviewed
  * the likely ones. Removals go through the site's own appeals and reach the feed the next day.
  *
- * Left out: "blocked" (older silent blocks: anyone he ever blocked, for any reason), and
- * accounts the site copies from Clankwall, which Eleven reads at the source.
+ * Left out: "unreviewed" (older silent blocks: anyone he ever blocked, for any reason), and
+ * "flagged" (AI-style writing found by an outside check, with no block behind it).
+ *
+ * The kind is each account's `status`. The site has renamed that field before (it was
+ * `levelsio`), which reads here as no accounts at all and stops the publish (MIN_ACCOUNTS).
  */
 export function levelsio(json: string): AccountList[] {
   const source = 'https://blockedforaireply.levels.io';
@@ -67,7 +70,7 @@ export function levelsio(json: string): AccountList[] {
     if (typeof id !== 'string' || !/^\d+$/.test(id)) {
       throw new Error(`levelsio: unexpected account ${JSON.stringify(account)}`);
     }
-    if (account.levelsio !== 'confirmed' && account.levelsio !== 'likely') continue;
+    if (account.status !== 'confirmed' && account.status !== 'likely') continue;
     const list = account.reason === 'spam' ? spam : ai;
     list.strict += `${list.strict && '\n'}${id}`;
   }

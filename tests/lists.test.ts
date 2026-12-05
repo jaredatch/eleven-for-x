@@ -40,12 +40,13 @@ describe('clankwall', () => {
 });
 
 describe('levelsio', () => {
-  const account = (id: string, levelsio: string | null, reason: string | null = null) => ({
+  const account = (id: string, status: string, reason: string | null = null) => ({
     id,
     username: `u${id}`,
-    sources: levelsio ? ['levelsio'] : ['ryanvogel'],
-    levelsio,
+    status,
     reason,
+    blocked_at: null,
+    evidence: [],
   });
   const file = (accounts: unknown) => JSON.stringify({ total: 0, accounts });
 
@@ -53,9 +54,9 @@ describe('levelsio', () => {
     const [ai, spam] = levelsio(
       file([
         account('1', 'confirmed', 'ai_reply'),
-        account('2', 'blocked'), // an older silent block: could be for anything
+        account('2', 'unreviewed'), // an older silent block: could be for anything
         account('3', 'likely'), // a silent block, guessed from the account's age
-        account('4', null), // copied from Clankwall
+        account('4', 'flagged'), // an outside check's guess, no block behind it
         account('5', 'confirmed', 'spam'),
         account('6', 'confirmed', 'ai_reply'),
       ]),
@@ -65,7 +66,7 @@ describe('levelsio', () => {
   });
 
   it('refuses a file that is not the account list', () => {
-    expect(() => levelsio(file([{ username: 'someone', levelsio: 'confirmed' }]))).toThrow();
+    expect(() => levelsio(file([{ username: 'someone', status: 'confirmed' }]))).toThrow();
     expect(() => levelsio('{"error":"rate limited"}')).toThrow();
     expect(() => levelsio('<html>Service unavailable</html>')).toThrow();
   });
