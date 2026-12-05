@@ -1,0 +1,53 @@
+name: Bug report
+description: Something Eleven does wrong, or something on x.com it broke
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw. A screenshot helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Firefox 145, Chrome 154, Zen 1.17
+    validations:
+      required: true
+  - type: input
+    id: eleven
+    attributes:
+      label: Eleven version
+      description: At the bottom of Eleven's settings, or on the Eleven page under Manage.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Which X client are you on?
+      description: >-
+        X is moving accounts to a rewritten web client, and Eleven only supports the current one.
+        You're on the new one if Eleven's settings or toolbar popup say "Eleven doesn't support
+        the new version of X yet". To check by hand, view the page's source on x.com and search
+        for "react-root": the current client has it, the new one doesn't.
+      options:
+        - Current client (Eleven works)
+        - New client (Eleven says it is switched off)
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: extensions
+    attributes:
+      label: Other extensions on x.com
+      description: Ad blockers and other X extensions especially. Does the bug still happen with them off?
+      placeholder: uBlock Origin, Control Panel for Twitter. Still happens with both off.
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings (optional)
+      description: If it might depend on your settings, export them under Eleven → Backup and paste the file here. It includes the handles of any accounts you made rules for, so delete those lines if you'd rather not share them.
+      render: json

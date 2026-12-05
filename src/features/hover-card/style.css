@@ -1,0 +1,15 @@
+/* A line under the hover card's Following / Followers counts. Their row wraps, so the line is
+   that row's ::after at full width: nothing is inserted into X's markup. */
+html.eleven-hover-card [data-eleven-account]::after {
+  content: attr(data-eleven-account);
+  flex-basis: 100%;
+  margin-top: 4px;
+  color: var(--eleven-secondary);
+  font:
+    14px / 20px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}

@@ -1,0 +1,21 @@
+/* X's own tooltip (the label under a post's buttons), read from its computed style in light and
+   in Lights out (tip.ts sets color-scheme from X's theme). */
+.tip {
+  position: fixed;
+  z-index: 2147483647;
+  padding: 4px 8px;
+  border-radius: 16px;
+  background: light-dark(rgba(0, 0, 0, 0.8), rgba(70, 70, 70, 0.9));
+  color: #fff;
+  font:
+    11px / 12px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}

@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import { extractEntries, extractTweets, extractUsers, operationOf } from '../src/page/extract.ts';
+
+// Shaped like X's 2026 GraphQL: User.legacy is gone; identity lives in core and
+// relationship_perspectives.
+const user = (id: string, extra: object = {}) => ({
+  __typename: 'User',
+  rest_id: id,
+  is_blue_verified: false,
+  core: { screen_name: `user${id}`, created_at: 'Mon Jan 01 00:00:00 +0000 2024' },
+  relationship_perspectives: { following: true, followed_by: false },
+  ...extra,
+});
+
+const tweet = (id: string, author: object, legacy: object = {}, extra: object = {}) => ({
+  __typename: 'Tweet',
+  rest_id: id,
+  core: { user_results: { result: author } },
+  legacy: {
+    full_text: `tweet ${id}`,
+    created_at: 'Tue Sep 22 12:00:00 +0000 2026',
+    conversation_id_str: id,
+    ...legacy,
+  },
+  ...extra,
+});
+
+describe('extractTweets', () => {
+  it('reads tweets from anywhere in a timeline response', () => {
+    const response = {
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                type: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entryId: 'tweet-1',
+                    content: { itemContent: { tweet_results: { result: tweet('1', user('10')) } } },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+    expect(extractTweets(response)).toEqual([
+      {
+        id: '1',
+        authorId: '10',
+        handle: 'user10',
+        blueVerified: false,
+        orgVerified: false,
+        following: true,
+        followedBy: false,
+        text: 'tweet 1',
+        authorCreatedAt: Date.parse('2024-01-01T00:00:00Z'),
+        createdAt: Date.parse('2026-09-22T12:00:00Z'),
+        conversationId: '1',
+      },
+    ]);
+  });
+
+  it('reads a link card, with where its t.co link really goes', () => {
+    const card = (name: string) => ({
+      legacy: {
+        name,
+        url: 'https://t.co/abc',
+        binding_values: [
+          { key: 'title', value: { string_value: 'A headline', type: 'STRING' } },
+          { key: 'domain', value: { string_value: 'www.nytimes.com', type: 'STRING' } },
+        ],
+      },
+    });
+    const urls = [
+      { url: 'https://t.co/other', expanded_url: 'https://example.com/' },
+      { url: 'https://t.co/abc', expanded_url: 'https://nyti.ms/3UTZXLJ' },
+    ];
+    const [linked] = extractTweets(
+      tweet('1', user('10'), { entities: { urls } }, { card: card('summary_large_image') }),
+    );
+    expect(linked?.card).toEqual({
+      tco: 'https://t.co/abc',
+      url: 'https://nyti.ms/3UTZXLJ',
+      domain: 'www.nytimes.com',
+    });
+
+    // Polls, players and the like are cards too, but not links to an article.
+    const [poll] = extractTweets(
+      tweet('2', user('10'), { entities: { urls } }, { card: card('poll2choice_text_only') }),
+    );
+    expect(poll?.card).toBeUndefined();
+    // A card whose link the post doesn't account for can't be resolved.
+    const [bare] = extractTweets(tweet('3', user('10'), {}, { card: card('summary') }));
+    expect(bare?.card).toBeUndefined();
+  });
+
+  it('unwraps visibility wrappers and finds reposted and quoted tweets', () => {
+    const original = tweet('2', user('20', { is_blue_verified: true }));
+    const quoted = tweet('3', user('30'));
+    const repost = tweet('4', user('40'), { retweeted_status_result: { result: original } });
+    const quote = {
+      __typename: 'TweetWithVisibilityResults',
+      tweet: tweet('5', user('50'), {}, { quoted_status_result: { result: quoted } }),
+    };
+    const byId = Object.fromEntries(extractTweets([repost, quote]).map((t) => [t.id, t]));
+
+    expect(Object.keys(byId).sort()).toEqual(['2', '3', '4', '5']);
+    expect(byId['4']?.repostOf).toBe('2');
+    expect(byId['5']?.quoteOf).toBe('3');
+    expect(byId['2']?.blueVerified).toBe(true);
+  });
+
+  it('reads how many accounts the author follows and is followed by', () => {
+    const author = user('80', { relationship_counts: { following: 4200, followers: 31 } });
+    expect(extractTweets(tweet('8', author))[0]).toMatchObject({
+      authorFollowing: 4200,
+      authorFollowers: 31,
+    });
+  });
+
+  it('falls back to the pre-2026 user shape', () => {
+    const oldUser = {
+      __typename: 'User',
+      rest_id: '60',
+      legacy: {
+        screen_name: 'old',
+        following: false,
+        followed_by: true,
+        verified_type: 'Business',
+        friends_count: 12,
+        followers_count: 3400,
+      },
+    };
+    const [meta] = extractTweets(tweet('6', oldUser, { in_reply_to_status_id_str: '1' }));
+    expect(meta).toMatchObject({
+      handle: 'old',
+      following: false,
+      followedBy: true,
+      orgVerified: true,
+      authorFollowing: 12,
+      authorFollowers: 3400,
+      replyToId: '1',
+    });
+  });
+
+  it('prefers the full text of long posts', () => {
+    const long = tweet(
+      '7',
+      user('70'),
+      {},
+      {
+        note_tweet: { note_tweet_results: { result: { text: 'the whole thing' } } },
+      },
+    );
+    expect(extractTweets(long)[0]?.text).toBe('the whole thing');
+  });
+});
+
+describe('mentions', () => {
+  it('keeps the accounts named in the text, not the ones a reply is addressed to', () => {
+    // As captured live: a reply under an @bot post that also summons it.
+    const summon = tweet('2', user('20'), {
+      full_text: '@bot @mattyp @bot install this, I want it',
+      display_text_range: [13, 41],
+      entities: {
+        user_mentions: [
+          { id_str: '99', screen_name: 'bot', indices: [0, 4] },
+          { id_str: '30', screen_name: 'mattyp', indices: [5, 12] },
+          { id_str: '99', screen_name: 'bot', indices: [13, 17] },
+        ],
+      },
+    });
+    const plain = tweet('3', user('20'), {
+      full_text: '@bot thanks',
+      display_text_range: [5, 11],
+      entities: { user_mentions: [{ id_str: '99', screen_name: 'bot', indices: [0, 4] }] },
+    });
+    expect(extractTweets([summon])[0]?.mentions).toEqual(['99']);
+    expect(extractTweets([plain])[0]?.mentions).toBeUndefined();
+  });
+});
+
+describe('extractUsers', () => {
+  it('reads the account X looks up for a hover card', () => {
+    // As captured live from UserByScreenName, 2026-11-11.
+    const response = {
+      data: {
+        user: {
+          result: {
+            __typename: 'User',
+            rest_id: '1720665183188922368',
+            core: { created_at: 'Sat Nov 04 04:52:34 +0000 2023', screen_name: 'grok' },
+            relationship_counts: { followers: 9372988, following: 4 },
+            relationship_perspectives: { followed_by: false, following: true },
+          },
+        },
+      },
+    };
+    expect(extractUsers(response)).toEqual([
+      {
+        id: '1720665183188922368',
+        handle: 'grok',
+        createdAt: Date.parse('2023-11-04T04:52:34Z'),
+        following: 4,
+        followers: 9372988,
+        followedBy: false,
+      },
+    ]);
+  });
+
+  it('finds post authors, keeping what a thinner copy of the same account leaves out', () => {
+    const full = user('10', { relationship_counts: { following: 5, followers: 9 } });
+    const thin = { __typename: 'User', rest_id: '10', core: { screen_name: 'user10' } };
+    expect(extractUsers([tweet('1', full), tweet('2', thin)])).toEqual([
+      {
+        id: '10',
+        handle: 'user10',
+        createdAt: Date.parse('2024-01-01T00:00:00Z'),
+        following: 5,
+        followers: 9,
+        followedBy: false,
+      },
+    ]);
+  });
+});
+
+describe('extractEntries', () => {
+  it('reads what put each entry in the timeline', () => {
+    // For you names the recommender on the entry; a repost stands for the original too.
+    const entry = (id: string, component: string | undefined, result: object) => ({
+      entryId: `tweet-${id}`,
+      content: {
+        ...(component && { clientEventInfo: { component } }),
+        itemContent: { tweet_results: { result } },
+      },
+    });
+    const repost = tweet('4', user('40'), {
+      retweeted_status_result: { result: tweet('3', user('30')) },
+    });
+    const entries = extractEntries([
+      entry('1', 'for_you_simclusters', tweet('1', user('10'))),
+      entry('2', undefined, tweet('2', user('20'))),
+      entry('4', 'for_you_in_network', repost),
+    ]);
+    const sources = Object.fromEntries(entries.flatMap((e) => e.ids.map((id) => [id, e.source])));
+    expect(sources).toEqual({
+      '1': 'for_you_simclusters',
+      '2': undefined,
+      '3': 'for_you_in_network',
+      '4': 'for_you_in_network',
+    });
+  });
+});
+
+describe('operationOf', () => {
+  it('reads the operation name from a GraphQL URL', () => {
+    expect(
+      operationOf('https://x.com/i/api/graphql/abc123/HomeLatestTimeline?variables=%7B%7D'),
+    ).toBe('HomeLatestTimeline');
+    expect(operationOf('https://x.com/home')).toBeUndefined();
+  });
+});

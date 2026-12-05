@@ -1,0 +1,217 @@
+/* Shared styles for things features put on X's nodes. Everything is gated on html.eleven, so
+   the master switch turns it all off, except the Eleven link in X's menu, which stays so the
+   settings can still be opened. */
+
+/* X's own colors, so what Eleven draws on and between posts matches. Registered as <color>
+   properties set on <html>: when X flips themes live it updates color-scheme on <html> while
+   <body> can keep a stale data-theme (and color-scheme), so unregistered properties or inline
+   light-dark() under <body> resolve against the old theme. Registered properties resolve on
+   <html> and inherit the resolved color down. Browsers without light-dark() keep neutral grey. */
+@property --eleven-border {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(128, 128, 128, 0.25);
+}
+
+@property --eleven-post-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(128, 128, 128, 0.06);
+}
+
+@property --eleven-secondary {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(113, 118, 123);
+}
+
+@property --eleven-menu-text {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgb(113, 118, 123);
+}
+
+@property --eleven-menu-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(128, 128, 128, 0.15);
+}
+
+/* Menu colors are not gated on html.eleven: with Eleven switched off the link is still the way
+   back into the settings. */
+html {
+  --eleven-menu-text: rgb(113, 118, 123);
+  --eleven-menu-hover: rgba(128, 128, 128, 0.15);
+}
+
+html.eleven {
+  --eleven-border: rgba(128, 128, 128, 0.25);
+  --eleven-post-hover: rgba(128, 128, 128, 0.06);
+  --eleven-secondary: rgb(113, 118, 123);
+}
+
+@supports (color: light-dark(#000, #fff)) {
+  html {
+    --eleven-menu-text: light-dark(rgb(15, 20, 25), rgb(231, 233, 234));
+    --eleven-menu-hover: light-dark(rgba(15, 20, 25, 0.1), rgba(231, 233, 234, 0.1));
+  }
+
+  html.eleven {
+    --eleven-border: light-dark(rgb(239, 243, 244), rgb(47, 51, 54));
+    --eleven-post-hover: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.03));
+    --eleven-secondary: light-dark(rgb(83, 100, 113), rgb(113, 118, 123));
+  }
+}
+
+html.eleven [data-eleven-hidden] > *,
+html.eleven [data-eleven-collapsed]:not([data-eleven-open]) > * {
+  display: none !important;
+}
+
+html.eleven [data-eleven-collapsed]:not([data-eleven-open])::before {
+  content: attr(data-eleven-label);
+  display: block;
+  padding: 10px 16px 10px 72px;
+  border-bottom: 1px solid var(--eleven-border);
+  color: var(--eleven-secondary);
+  font:
+    14px / 20px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+/* A run of collapsed replies: the first cell draws one line for all of them. */
+html.eleven [data-eleven-collapsed][data-eleven-group]:not([data-eleven-open])::before {
+  content: attr(data-eleven-group);
+}
+
+html.eleven [data-eleven-collapsed][data-eleven-grouped]:not([data-eleven-open])::before {
+  display: none;
+}
+
+/* Under the pointer the line takes X's own post hover, at X's pace. */
+html.eleven [data-eleven-collapsed]:not([data-eleven-open]):hover::before {
+  background: var(--eleven-post-hover);
+}
+
+/* "Eleven" in X's left menu, after X's own items: the way into the settings (content/nav.ts
+   handles the click). It is the menu's ::after, with its icon as ::before, so nothing is
+   inserted into X's markup, and it is sized like X's items: 12px padding around a 26.25px
+   icon, 20px to a 20px label. Not gated on html.eleven: with Eleven switched off this is
+   still the way back in. Hidden with the "Eleven" row under Menu and sidebar. */
+html:not(.eleven-menu--eleven) header[role="banner"] nav::after {
+  content: "Eleven";
+  box-sizing: border-box;
+  margin: 4px 0;
+  padding: 12px 28px 12px 58.25px;
+  border-radius: 9999px;
+  color: var(--eleven-menu-text);
+  font:
+    400 20px / 26.25px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+html:not(.eleven-menu--eleven) header[role="banner"] nav::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  bottom: 16px;
+  width: 26.25px;
+  height: 26.25px;
+  background-color: var(--eleven-menu-text);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M3 8h3.6M12.4 8H21M3 16h8.6M17.4 16H21'/%3E%3Ccircle cx='9.5' cy='8' r='2.9'/%3E%3Ccircle cx='14.5' cy='16' r='2.9'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  pointer-events: none;
+}
+
+/* X's new client, where Eleven is switched off (x/client.ts): no link, whatever its menu is. */
+html[data-eleven-client="new"] header[role="banner"] nav::after,
+html[data-eleven-client="new"] header[role="banner"] nav::before {
+  content: none !important;
+}
+
+header[role="banner"] nav[data-eleven-hover]::after {
+  background-color: var(--eleven-menu-hover);
+}
+
+/* While the settings cover X's content, the window's own scroll bar would be a third one beside
+   the settings' and would scroll a page nobody can see. It keeps its room (nothing shifts) and
+   is drawn clear. */
+html[data-eleven-settings] {
+  scrollbar-color: transparent transparent;
+}
+
+/* While the settings are open: a bold label and a filled icon, as X does for the page you
+   are on. */
+html[data-eleven-settings] header[role="banner"] nav::after {
+  font-weight: 700;
+}
+
+html[data-eleven-settings]:not(.eleven-menu--eleven) header[role="banner"] nav::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black' stroke='black' stroke-width='2.6' stroke-linecap='round'%3E%3Cpath d='M3 8h3.6M12.4 8H21M3 16h8.6M17.4 16H21'/%3E%3Ccircle cx='9.5' cy='8' r='2.9'/%3E%3Ccircle cx='14.5' cy='16' r='2.9'/%3E%3C/svg%3E");
+}
+
+/* Icons only (X's own narrow menu, where the links have no label, or Eleven's Icons width):
+   a round button around the icon. */
+header[role="banner"]:not(:has(nav a [dir]:not([aria-live]))) nav::after,
+html.eleven-menu--column-icons header[role="banner"] nav::after {
+  width: 50.25px;
+  height: 50.25px;
+  padding: 0;
+  font-size: 0;
+}
+
+/* The icon sits in the middle of that button, wherever the menu puts its items (X centers them
+   in its narrow menu; Eleven's Icons width keeps them at the left of a column their own width). */
+header[role="banner"]:not(:has(nav a [dir]:not([aria-live]))) nav::before,
+html.eleven-menu--column-icons header[role="banner"] nav::before {
+  left: calc(50% - 13.125px);
+}
+
+/* Condensed: the tighter rows Eleven gives X's items there. */
+html.eleven-menu--column-condensed
+  header[role="banner"]:has(nav a [dir]:not([aria-live]))
+  nav::after {
+  padding-block: 7px;
+}
+
+html.eleven-menu--column-condensed
+  header[role="banner"]:has(nav a [dir]:not([aria-live]))
+  nav::before {
+  bottom: 11px;
+}
+
+/* While the settings are open, the item X shows as current is drawn at rest (content/nav.ts
+   tags it and supplies its outline icon, which is X's own path): a regular label, and the
+   outline icon over the hidden filled one. */
+html[data-eleven-settings] header[role="banner"] nav a[data-eleven-current] [dir],
+html[data-eleven-settings] header[role="banner"] nav a[data-eleven-current] [dir] * {
+  font-weight: 400 !important;
+}
+
+html[data-eleven-settings] header[role="banner"] nav a[data-eleven-current] svg {
+  visibility: hidden;
+}
+
+html[data-eleven-settings] header[role="banner"] nav a[data-eleven-current] div:has(> svg)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--eleven-menu-text);
+  mask: var(--eleven-menu-icon) center / contain no-repeat;
+}

@@ -1,0 +1,5 @@
+/* A row the reader hid from a post's ⋯ or Share menu. It stays where X's code expects it and is
+   only not drawn; X's arrow keys skip it. */
+[data-eleven-menu-hidden] {
+  display: none !important;
+}

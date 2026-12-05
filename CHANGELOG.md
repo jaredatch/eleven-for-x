@@ -1,0 +1,53 @@
+# Changelog
+
+What changed in each release of Eleven, written for people who use it. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+
+## [1.0.0] - Unreleased
+
+The first public release, for Firefox 142+ and Chrome 123+ on desktop.
+
+### Feed
+
+- **Catch-up** marks where you left off in Following with a "You're caught up" divider, and can dim posts you've already seen.
+- **Following** in Popular or Recent order, with options to open Home on Following instead of For you and to hide the For you tab.
+- **Fewer "Show more" links** shows a long post in full on Home when it is only a little over X's cut-off.
+- **Why this post?** marks posts X suggested in For you and says why when you point at the mark.
+
+### Filters
+
+- **Bots and AI slop** collapses or hides posts from accounts flagged for spam or AI-written replies, using a list compiled daily from Clankwall and Blocked for AI Reply.
+- **Reply triage** highlights replies from people you follow and filters replies from unverified accounts, new accounts, inhumanly fast repliers, mass followers and @bot requests.
+- **Reposts and quotes** collapses or hides them in Home and lists, with a rule for any one person set from one of their reposts.
+- **Replies to strangers** filters replies to people you don't follow that X adds to Home.
+- Every filtered post leaves a line that says why, with "show". The Filters page lists what was caught and can restore any of it.
+- When filters shorten the page, Eleven paces X's loading: after a few automatic loads, more posts wait for a "Show more" button.
+
+### Interface
+
+- **Grok**: its menu item and floating button, buttons on posts, Profile Summary on profile cards, image generation in the composer, and search summaries.
+- **Menu and sidebar**: any item in X's left menu, a condensed or icons-only menu, and each module of the right sidebar or the whole sidebar.
+- **Posts and post pages**: the post box on Home, suggestions in timelines and under replies, the reply box, the reply order menu and "View quotes" on post pages, and a reply order (Relevant, Recent or Likes) for every post.
+- **Counts**: replies, reposts, likes, bookmarks, views and followers, each shown, shown on hover, or hidden.
+- **Post menus**: hide and reorder the rows of a post's ⋯ and Share menus.
+
+### Read and share
+
+- **Copy as Markdown** and **Save as Markdown** in a post's Share menu, for a post, an author's whole thread, or an article.
+- **Archived links** adds "View Archived" under link cards, opening a saved copy on Archive.ph, Archive.org, or a service you add.
+- **Clean copy link** removes X's tracking codes from copied post links.
+- **Layout**: a content column up to 1000px wide, with media at normal size or filling the width.
+- **Full timestamps**, **account age on hover cards**, and a default **video speed**.
+
+### Settings
+
+- A settings view inside x.com, opened from the Eleven link in X's left menu, the toolbar button, or `g` then `x`.
+- Drawn previews on settings rows and on the two post-menu sections (the circled `?` after a label) showing where X's controls and Eleven's additions appear on x.com.
+- Export, import and reset. Settings sync through your browser account. Rules for single accounts, archive services and menu arrangements stay on the device.
+
+### Good to know
+
+- Eleven makes no requests of its own to X and never likes, follows or blocks for you. The README lists everything it does.
+- Eleven supports X's current web client. On the rewritten client X is rolling out, it switches itself off and says so.
+- Eleven does not hide or filter ads.
+
+[1.0.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.0.0

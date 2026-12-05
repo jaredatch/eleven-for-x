@@ -1,0 +1,6 @@
+/* The rows Eleven adds to X's Share menu are copies of X's own rows, so they already look the
+   part; only the highlight X gives a row under the pointer has to be supplied. */
+[data-eleven-markdown]:hover,
+[data-eleven-markdown]:focus-visible {
+  background-color: var(--eleven-post-hover);
+}

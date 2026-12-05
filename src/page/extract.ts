@@ -1,0 +1,217 @@
+import {
+  snowflakeTime,
+  type TimelineEntry,
+  type TweetCard,
+  type TweetMeta,
+} from '../core/tweets.ts';
+import type { UserMeta } from '../core/users.ts';
+
+// X's GraphQL shapes drift, so everything here is read defensively and fields are looked up in
+// both their current and former locations.
+
+type Json = Record<string, unknown>;
+
+const obj = (v: unknown): Json | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined;
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const bool = (v: unknown): boolean => v === true;
+const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
+const time = (v: unknown): number | undefined => {
+  const ms = typeof v === 'string' ? Date.parse(v) : Number.NaN;
+  return Number.isNaN(ms) ? undefined : ms;
+};
+
+/** Tweets hidden behind visibility wrappers keep the real tweet one level down. */
+function unwrap(result: unknown): Json | undefined {
+  const o = obj(result);
+  if (o?.__typename === 'TweetWithVisibilityResults') return obj(o.tweet);
+  return o;
+}
+
+/**
+ * Accounts the author @mentioned in the text. A reply's text starts with the handles of everyone
+ * it replies to, which X adds itself; display_text_range starts after them.
+ */
+function mentionsIn(legacy: Json): string[] | undefined {
+  const mentions = obj(legacy.entities)?.user_mentions;
+  if (!Array.isArray(mentions)) return undefined;
+  const range = legacy.display_text_range;
+  const start = (Array.isArray(range) ? num(range[0]) : undefined) ?? 0;
+  const ids = new Set<string>();
+  for (const mention of mentions) {
+    const { id_str, indices } = obj(mention) ?? {};
+    const at = Array.isArray(indices) ? num(indices[0]) : undefined;
+    if (typeof id_str === 'string' && (at ?? start) >= start) ids.add(id_str);
+  }
+  return ids.size ? [...ids] : undefined;
+}
+
+/**
+ * The post's link card (X's `summary` and `summary_large_image` cards). The card only carries
+ * its t.co link; the post's own link entities say where that goes.
+ */
+function cardFrom(tweet: Json, legacy: Json): TweetCard | undefined {
+  const card = obj(obj(tweet.card)?.legacy);
+  const tco = str(card?.url);
+  if (!card || !tco || !str(card.name)?.startsWith('summary')) return undefined;
+
+  const note = obj(obj(obj(tweet.note_tweet)?.note_tweet_results)?.result);
+  const links = [obj(legacy.entities)?.urls, obj(note?.entity_set)?.urls].flatMap((urls) =>
+    Array.isArray(urls) ? urls : [],
+  );
+  const url = str(links.map(obj).find((link) => link?.url === tco)?.expanded_url);
+  if (!url) return undefined;
+
+  const values = Array.isArray(card.binding_values) ? card.binding_values.map(obj) : [];
+  const domain = str(obj(values.find((v) => v?.key === 'domain')?.value)?.string_value);
+  return known<TweetCard>({ tco, url }, { domain });
+}
+
+/** Copies the optional facts that are known onto `meta`, leaving the rest unset. */
+function known<T extends object>(meta: T, optional: Partial<T>): T {
+  for (const [key, value] of Object.entries(optional)) {
+    if (value !== undefined) (meta as Json)[key] = value;
+  }
+  return meta;
+}
+
+function userFrom(user: Json): UserMeta {
+  const core = obj(user.core);
+  const legacy = obj(user.legacy);
+  const counts = obj(user.relationship_counts);
+  const followedBy = obj(user.relationship_perspectives)?.followed_by ?? legacy?.followed_by;
+  return known<UserMeta>(
+    {
+      id: str(user.rest_id) ?? '',
+      handle: str(core?.screen_name) ?? str(legacy?.screen_name) ?? '',
+    },
+    {
+      createdAt: time(core?.created_at ?? legacy?.created_at),
+      following: num(counts?.following ?? legacy?.friends_count),
+      followers: num(counts?.followers ?? legacy?.followers_count),
+      followedBy: typeof followedBy === 'boolean' ? followedBy : undefined,
+    },
+  );
+}
+
+function tweetFrom(tweet: Json): TweetMeta | undefined {
+  const id = str(tweet.rest_id);
+  const legacy = obj(tweet.legacy);
+  const user = obj(obj(obj(tweet.core)?.user_results)?.result);
+  if (!id || !legacy || !user) return undefined;
+
+  const author = userFrom(user);
+  const userLegacy = obj(user.legacy);
+  const verifiedType = str(obj(user.verification)?.verified_type) ?? str(userLegacy?.verified_type);
+
+  return known<TweetMeta>(
+    {
+      id,
+      authorId: author.id,
+      handle: author.handle,
+      blueVerified: bool(user.is_blue_verified),
+      orgVerified: verifiedType === 'Business' || verifiedType === 'Government',
+      following: bool(obj(user.relationship_perspectives)?.following ?? userLegacy?.following),
+      followedBy: author.followedBy === true,
+      // Long posts keep their full text in note_tweet; legacy.full_text is truncated.
+      text:
+        str(obj(obj(obj(tweet.note_tweet)?.note_tweet_results)?.result)?.text) ??
+        str(legacy.full_text) ??
+        '',
+    },
+    {
+      authorCreatedAt: author.createdAt,
+      authorFollowing: author.following,
+      authorFollowers: author.followers,
+      createdAt: time(legacy.created_at),
+      conversationId: str(legacy.conversation_id_str),
+      replyToId: str(legacy.in_reply_to_status_id_str),
+      replyToUserId: str(legacy.in_reply_to_user_id_str),
+      repostOf: str(unwrap(obj(legacy.retweeted_status_result)?.result)?.rest_id),
+      quoteOf:
+        str(unwrap(obj(tweet.quoted_status_result)?.result)?.rest_id) ??
+        str(legacy.quoted_status_id_str),
+      mentions: mentionsIn(legacy),
+      card: cardFrom(tweet, legacy),
+    },
+  );
+}
+
+/** Visits every object anywhere in a GraphQL response. */
+function walk(response: unknown, visit: (o: Json) => void) {
+  const stack: unknown[] = [response];
+  while (stack.length) {
+    const value = stack.pop();
+    if (Array.isArray(value)) {
+      stack.push(...value);
+      continue;
+    }
+    const o = obj(value);
+    if (!o) continue;
+    visit(o);
+    for (const child of Object.values(o)) if (child && typeof child === 'object') stack.push(child);
+  }
+}
+
+/** Finds every tweet anywhere in a GraphQL response, including reposted and quoted ones. */
+export function extractTweets(response: unknown): TweetMeta[] {
+  const found = new Map<string, TweetMeta>();
+  walk(response, (o) => {
+    if (o.__typename !== 'Tweet') return;
+    const meta = tweetFrom(o);
+    if (meta && !found.has(meta.id)) found.set(meta.id, meta);
+  });
+  return [...found.values()];
+}
+
+/**
+ * Finds every account anywhere in a GraphQL response: post authors, the profile being viewed,
+ * people in lists, and the account X looks up when a hover card opens on someone not yet loaded.
+ */
+export function extractUsers(response: unknown): UserMeta[] {
+  const found = new Map<string, UserMeta>();
+  walk(response, (o) => {
+    if (o.__typename !== 'User') return;
+    const meta = userFrom(o);
+    // The same account can appear in fuller and thinner shapes: keep whatever is known.
+    if (meta.id && meta.handle) found.set(meta.id, { ...found.get(meta.id), ...meta });
+  });
+  return [...found.values()];
+}
+
+/** GraphQL operation name from a URL like /i/api/graphql/<queryId>/<Operation>?variables=… */
+export function operationOf(url: string): string | undefined {
+  return url.match(/\/graphql\/[^/]+\/([A-Za-z]+)/)?.[1];
+}
+
+/**
+ * Timeline entries carry their position in their id: `tweet-<id>` for a post or repost,
+ * `home-conversation-<newest id>` for a thread. That keeps a thread's older parent with its
+ * new reply, and places a repost by when it was reposted. For you entries also name the
+ * recommender that picked them (`clientEventInfo.component`).
+ */
+export function extractEntries(response: unknown): TimelineEntry[] {
+  const entries: TimelineEntry[] = [];
+  const stack: unknown[] = [response];
+  while (stack.length) {
+    const value = stack.pop();
+    if (Array.isArray(value)) {
+      stack.push(...value);
+      continue;
+    }
+    const o = obj(value);
+    if (!o) continue;
+    const match = str(o.entryId)?.match(/^(?:tweet|[a-z-]*conversation)-(\d+)$/);
+    if (match?.[1] && o.content) {
+      const ids = extractTweets(o.content).flatMap((t) =>
+        t.repostOf ? [t.id, t.repostOf] : [t.id],
+      );
+      const source = str(obj(obj(o.content)?.clientEventInfo)?.component);
+      if (ids.length)
+        entries.push(known<TimelineEntry>({ time: snowflakeTime(match[1]), ids }, { source }));
+      continue;
+    }
+    for (const child of Object.values(o)) if (child && typeof child === 'object') stack.push(child);
+  }
+  return entries;
+}

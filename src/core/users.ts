@@ -1,0 +1,51 @@
+/**
+ * Facts about an account, read from X's own API responses by the page script: authors of loaded
+ * posts, the profile being viewed, and whoever X looked up for a hover card. Eleven never
+ * requests this data itself.
+ */
+export interface UserMeta {
+  id: string;
+  handle: string;
+  /** Account creation time (ms since epoch), when known. */
+  createdAt?: number;
+  /** How many accounts they follow, and how many follow them, when known. */
+  following?: number;
+  followers?: number;
+  /** They follow the logged-in user. Missing when the response didn't say. */
+  followedBy?: boolean;
+}
+
+/** Lowercase handle → what X has told us. */
+const users = new Map<string, UserMeta>();
+
+export function addUsers(batch: UserMeta[]) {
+  for (const user of batch) {
+    const key = user.handle.toLowerCase();
+    // X sends the same account in fuller and thinner shapes: keep whatever is known.
+    users.set(key, { ...users.get(key), ...user });
+  }
+}
+
+export function getUser(handle: string): UserMeta | undefined {
+  return users.get(handle.toLowerCase());
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** How old an account is, in the unit that reads naturally: "5 days old", "3 weeks old"… */
+export function accountAge(createdAt: number, now = Date.now()): string {
+  const days = Math.max(0, Math.floor((now - createdAt) / DAY));
+  const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'} old`;
+  if (days < 14) return plural(days, 'day');
+  if (days < 60) return plural(Math.floor(days / 7), 'week');
+  if (days < 365) return plural(Math.floor(days / 30), 'month');
+  return plural(Math.floor(days / 365), 'year');
+}
+
+/**
+ * Follows far more accounts than follow back: the mark of follow-for-follow and engagement
+ * farming. The floor keeps new real users (40 following, 3 followers) out of it.
+ */
+export function lopsidedFollows(following = 0, followers = 0): boolean {
+  return following > 1000 && following > followers * 10;
+}

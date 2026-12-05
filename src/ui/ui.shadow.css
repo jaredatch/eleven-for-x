@@ -1,0 +1,88 @@
+/* Shared by every piece of Eleven's own UI (each in its own shadow root): the settings panel and
+   the small menus features open. The root element takes class "ui" and the theme() variables
+   (--bg, --accent, color-scheme). */
+:host {
+  all: initial;
+}
+
+.ui {
+  --fg: light-dark(rgb(15, 20, 25), rgb(231, 233, 234));
+  --muted: light-dark(rgb(83, 100, 113), rgb(113, 118, 123));
+  --border: light-dark(rgb(239, 243, 244), rgb(47, 51, 54));
+  --hover: light-dark(rgba(15, 20, 25, 0.04), rgba(231, 233, 234, 0.05));
+  --track: light-dark(rgb(207, 217, 222), rgb(62, 65, 68));
+
+  color: var(--fg);
+  font:
+    15px / 20px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* Segmented control: one joined pill. */
+.segmented {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.segmented button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.segmented button:hover {
+  color: var(--fg);
+}
+
+.segmented button[aria-checked="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.segmented button[aria-checked="true"][data-neutral] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow:
+    0 0 0 1px var(--track),
+    rgba(0, 0, 0, 0.08) 0 1px 2px;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.link:hover {
+  text-decoration: underline;
+}

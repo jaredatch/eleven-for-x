@@ -1,0 +1,112 @@
+/* The middle column may grow to the chosen width but shrinks before it would overflow. */
+html.eleven-layout [data-testid="primaryColumn"] {
+  width: var(--eleven-layout-width);
+  max-width: var(--eleven-layout-width) !important;
+  min-width: 0;
+  flex-shrink: 1 !important;
+}
+
+/* X also caps the timeline wrapper inside the column at 600px. */
+html.eleven-layout [data-testid="primaryColumn"] > div > div {
+  max-width: none !important;
+}
+
+html.eleven-layout :has(> [data-testid="primaryColumn"]) {
+  width: auto !important;
+  max-width: 100% !important;
+}
+
+/* Profiles cap their timeline at 600px one level deeper (above the section holding the cells). */
+html.eleven-layout
+  [data-testid="primaryColumn"]
+  div:has(> section > div > div > [data-testid="cellInnerDiv"]) {
+  max-width: none !important;
+}
+
+/* Media keeps X's usual size while text, quotes and carousels use the width. X's widths: 518px in
+   timelines and replies, 568px for the focused post on a post page. The embed under a post's
+   text is its div[aria-labelledby]; it holds a media block, a quoted post (the part with an
+   avatar), or both side by side. */
+html.eleven-layout--media-normal [data-testid="primaryColumn"] article {
+  --eleven-media-width: 518px;
+
+  &[tabindex="-1"] {
+    --eleven-media-width: 568px;
+  }
+
+  /* Media on its own. */
+  div[aria-labelledby]:has(
+    [data-testid="tweetPhoto"],
+    [data-testid="videoPlayer"],
+    [data-testid="card.wrapper"],
+    [data-testid="article-cover-image"]
+  ):not(:has([data-testid="Tweet-User-Avatar"], [data-testid="ScrollSnap-List"])),
+  /* Media next to a quote. */
+    div[aria-labelledby]:has([data-testid="Tweet-User-Avatar"])
+    > div:has(
+      [data-testid="tweetPhoto"],
+      [data-testid="videoPlayer"],
+      [data-testid="card.wrapper"],
+      [data-testid="article-cover-image"]
+    ):not(:has([data-testid="Tweet-User-Avatar"], [data-testid="ScrollSnap-List"])),
+  /* Media inside a quote: the block after its header and text (a quote showing a small
+     thumbnail beside its text keeps that row whole). */
+    div[role="link"]
+    > div
+    > div:has(
+      [data-testid="tweetPhoto"],
+      [data-testid="videoPlayer"],
+      [data-testid="card.wrapper"],
+      [data-testid="article-cover-image"]
+    ):not(:has([data-testid="tweetText"], [data-testid="ScrollSnap-List"])) {
+    max-width: var(--eleven-media-width);
+  }
+
+  /* X runs quoted media edge to edge along the quote's bottom; narrower than the quote, it reads
+     better inset and rounded like a post's own media. */
+  div[role="link"]
+    > div
+    > div:has(
+      [data-testid="tweetPhoto"],
+      [data-testid="videoPlayer"],
+      [data-testid="card.wrapper"],
+      [data-testid="article-cover-image"]
+    ):not(:has([data-testid="tweetText"], [data-testid="ScrollSnap-List"])) {
+    margin: 0 12px 12px;
+    border-radius: 16px;
+    overflow: hidden;
+  }
+
+  /* Carousels fill the width, showing more photos, but keep their height (X sizes it as a
+     percentage of the width). */
+  [style*="padding-bottom"]:has([data-testid="ScrollSnap-List"]) {
+    padding-bottom: calc(var(--eleven-media-width) * 0.68) !important;
+  }
+}
+
+html.eleven-layout--sidebar-hide [data-testid="sidebarColumn"] {
+  display: none !important;
+}
+
+/* X fixes main's inner width at 990/1050px (both columns plus the gap), which capped the content
+   column at ~640px beside the sidebar. Let it fit its content instead, shrinking with the window.
+   X splits the page into two flex halves (menu pushed right, main pushed left) that share the
+   spare room equally, so the menu, column and sidebar stay centered together. */
+html.eleven-layout main[role="main"] {
+  min-width: 0;
+}
+
+html.eleven-layout main[role="main"] > div {
+  width: auto !important;
+  max-width: 100%;
+}
+
+/* X's 30px between the columns came from that fixed width; keep it. */
+html.eleven-layout [data-testid="sidebarColumn"] {
+  margin-left: 30px;
+}
+
+/* Without the sidebar, X's 60px margin before the menu would push the pair off center. */
+html.eleven-layout--sidebar-hide header[role="banner"] > div {
+  margin-left: 0 !important;
+}
