@@ -52,19 +52,19 @@ Eleven is unofficial. Not affiliated with, endorsed by, or sponsored by X Corp. 
 
 ## Install
 
-<!-- When a listing goes live, replace its "Coming soon" cell with the store link, and fold "Install from source" into a <details> block. -->
+<!-- When the Firefox listing goes live, replace its "Coming soon" cell with the store link, and fold "Install from source" into a <details> block. -->
 
 | Browser | Where |
 | --- | --- |
 | Firefox 142 or later | Coming soon to addons.mozilla.org |
-| Chrome 123 or later | Coming soon to the Chrome Web Store |
+| Chrome 123 or later | [Chrome Web Store](https://chromewebstore.google.com/detail/eleven-for-x/dgndddgdinikieokoidmgpdbcipolmka) |
 
 > [!NOTE]
 > Eleven is for desktop browsers, and it supports X's current web client. X is moving accounts to a rewritten one. If yours is already there, Eleven switches itself off and tells you so. There's more under [Browser support](#browser-support).
 
 ### Install from source
 
-Until the listings are up, this is how you install it. It takes about a minute, and you need Node 22.22.2 or later (24 recommended).
+Until the Firefox listing is up, this is how you install it there, and it works in Chrome too. It takes about a minute, and you need Node 22.22.2 or later (24 recommended).
 
 ```sh
 git clone https://github.com/jaredatch/eleven-for-x.git
