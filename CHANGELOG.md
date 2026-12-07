@@ -9,6 +9,10 @@ What changed in each release of Eleven, written for people who use it. The forma
 - **Condensed sidebar**: the right sidebar at 290px instead of 350px, with tighter spacing in its cards, smaller headings, avatars and buttons, and bios in smaller type. With a wider content width set, the posts get the room and the page stays as wide as it was.
 - **Footer links** in the right sidebar (Terms, Privacy, Cookies and the rest) can be hidden.
 
+### Read and share
+
+- **Article date at the top**: an article's date and age under its title ("Dec 3, 2026 · 4 days ago"). X only shows the date after the last line. On by default.
+
 ## [1.0.0] - 2026-12-05
 
 The first public release, for Firefox 142+ and Chrome 123+ on desktop.

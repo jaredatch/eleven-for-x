@@ -1,5 +1,6 @@
 import type { Feature } from '../core/feature.ts';
 import archive from './archive/index.ts';
+import articleDate from './article-date/index.ts';
 import bots from './bots/index.ts';
 import catchUp from './catch-up/index.ts';
 import cleanLinks from './clean-links/index.ts';
@@ -41,6 +42,7 @@ export const features: readonly Feature[] = [
   why,
   layout,
   timestamps,
+  articleDate,
   hoverCard,
   videoSpeed,
   cleanLinks,

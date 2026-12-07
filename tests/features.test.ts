@@ -4,6 +4,7 @@ import { snowflakeTime } from '../src/core/tweets.ts';
 import { accountAge, lopsidedFollows } from '../src/core/users.ts';
 import { archiveTarget } from '../src/features/archive/index.ts';
 import { isNewsSite } from '../src/features/archive/sites.ts';
+import { articleAge, articleDate } from '../src/features/article-date/index.ts';
 import { ago } from '../src/features/catch-up/index.ts';
 import { cleanLink } from '../src/features/clean-links/index.ts';
 import { accountLine } from '../src/features/hover-card/index.ts';
@@ -40,6 +41,26 @@ describe('formatTimestamp', () => {
   it('adds the date this year and the year before that', () => {
     expect(formatTimestamp(new Date(2026, 0, 5, 9, 0), now)).toMatch(/Jan/);
     expect(formatTimestamp(new Date(2024, 0, 5, 9, 0), now)).toMatch(/2024/);
+  });
+});
+
+describe('articleAge', () => {
+  const now = Date.UTC(2026, 11, 7, 12);
+  const HOUR = 3_600_000;
+  it.each([
+    [20_000, '1 minute ago'],
+    [45 * 60_000, '45 minutes ago'],
+    [5 * HOUR, '5 hours ago'],
+    [30 * HOUR, '1 day ago'],
+    [5 * 24 * HOUR, '5 days ago'],
+    [35 * 24 * HOUR, '5 weeks ago'],
+    [150 * 24 * HOUR, '5 months ago'],
+    [800 * 24 * HOUR, '2 years ago'],
+  ])('%s ms → %s', (passed, text) => {
+    expect(articleAge(now - passed, now)).toBe(text);
+  });
+  it('follows the date with the age', () => {
+    expect(articleDate(now - 4 * 24 * HOUR, now)).toMatch(/2026.* · 4 days ago$/);
   });
 });
 

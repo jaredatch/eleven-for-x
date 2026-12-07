@@ -369,6 +369,7 @@ export const pages: readonly Page[] = [
         items: [
           { feature: 'expand', option: 'limit', off: 'Off', next: true },
           row('timestamps'),
+          row('article-date'),
           row('hover-card'),
           { feature: 'video-speed', option: 'speed', off: 'Normal' },
         ],

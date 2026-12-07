@@ -172,6 +172,7 @@ Hide the rows you never use in a post's ⋯ and Share menus, and drag the rest i
 | Fewer "Show more" links | On Home, shows a long post in full when it's only a little over X's cut-off. You pick how much, from 1.5× to 4× the part X shows. | Off |
 | Reply order | Relevant, Recent or Likes for the replies under every post. | X's own |
 | Full timestamps | "Sep 23, 4:24 PM" instead of "2h". | Off |
+| Article date at the top | An article's date and age under its title ("Dec 3, 2026 · 4 days ago"). X only shows it at the very end. | On |
 | Content width | From 600 to 1000px, with photos and videos at normal size or filling the width. | 600px |
 | Video speed | Every video starts at the speed you pick, from 0.75× to 2×. You can still change it per video. | Off |
 
@@ -198,7 +199,7 @@ There's a search box at the top. Rows that are hard to picture have a small `?` 
 | Interface | Grok | Each place Grok shows up, hidden or shown. |
 | Feed | Home feed | Following in Popular or Recent order, an option to open Home on Following, and one to hide the For you tab. Catch-up (and dimming posts you've seen) and Why this post?. |
 | Feed | Filters | Bots and AI slop, Replies to strangers, Reposts and quotes, Reply triage and its filters, and the list of filtered posts. Each filter can collapse or hide. |
-| Read and share | Reading | Content width, media size, Fewer "Show more" links, full timestamps, account age on hover cards and video speed. |
+| Read and share | Reading | Content width, media size, Fewer "Show more" links, full timestamps, the article date at the top, account age on hover cards and video speed. |
 | Read and share | Links and sharing | Clean copy link, Copy as Markdown, and Archived links with your list of services. |
 | Manage | People | Your rules for single accounts. |
 | Manage | Eleven | The off switch, the shortcut, a settings file to export or import, and Reset. |

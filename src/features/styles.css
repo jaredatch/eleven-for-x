@@ -12,6 +12,7 @@
 @import "./reposts/style.css";
 @import "./why/style.css";
 @import "./layout/style.css";
+@import "./article-date/style.css";
 @import "./hover-card/style.css";
 @import "./archive/style.css";
 @import "./markdown/style.css";

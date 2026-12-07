@@ -1,0 +1,13 @@
+/* An article's date and age, under its title and above the counts row. It is the ::after of X's
+   title, so nothing is inserted. Sized and colored like X's own date line at the article's end
+   (15px / 20px in the secondary color), not like the 34px title it hangs from. */
+html.eleven-article-date [data-testid="twitter-article-title"][data-eleven-article-date]::after {
+  content: attr(data-eleven-article-date);
+  display: block;
+  margin-top: 8px;
+  color: var(--eleven-secondary);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: normal;
+}
