@@ -122,14 +122,21 @@ export const pages: readonly Page[] = [
     intro: 'X’s left menu and right sidebar.',
     status: (s) => {
       const sidebar =
-        value(s, 'layout', 'sidebar') === 'hide' ? 1 : count(s, 'suggestions', SIDEBAR);
+        value(s, 'layout', 'sidebar') === 'hide'
+          ? 1
+          : count(s, 'suggestions', SIDEBAR) + count(s, 'layout', ['footer']);
       const n = count(s, 'menu', MENU) + sidebar;
       const column = value(s, 'menu', 'column');
+      const narrow =
+        value(s, 'layout', 'sidebar') !== 'hide' &&
+        value(s, 'layout', 'sidebarWidth') === 'condensed';
       return join(
         [
           n ? `${n} hidden` : 'Nothing hidden',
-          column === 'condensed' && 'condensed menu',
+          // One phrase when both are condensed: the line has room for about forty characters.
+          column === 'condensed' && (narrow ? 'condensed menu and sidebar' : 'condensed menu'),
           column === 'icons' && 'icons-only menu',
+          narrow && column !== 'condensed' && 'condensed sidebar',
         ],
         '',
       );
@@ -143,10 +150,11 @@ export const pages: readonly Page[] = [
         items: [
           {
             ...eye('layout', 'sidebar'),
-            children: SIDEBAR.map((key) => eye('suggestions', key)),
+            children: [...SIDEBAR.map((key) => eye('suggestions', key)), eye('layout', 'footer')],
           },
         ],
       },
+      { items: [row('layout', 'sidebarWidth')] },
     ],
   },
   {
@@ -354,7 +362,7 @@ export const pages: readonly Page[] = [
       {
         title: 'Layout',
         items: [row('layout', 'width'), row('layout', 'media')],
-        link: { text: 'Hide the right sidebar for the most room', to: 'menu' },
+        link: { text: 'Condense or hide the right sidebar for more room', to: 'menu' },
       },
       {
         title: 'Posts',

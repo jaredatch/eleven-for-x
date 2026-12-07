@@ -87,6 +87,26 @@ describe('settings pages', () => {
     });
   });
 
+  it('says when the sidebar is condensed, in one phrase with the menu', () => {
+    const status = (opts: Record<string, string | boolean>, column: string) =>
+      pages
+        .find((page) => page.id === 'menu')
+        ?.status(
+          resolve({ features: { layout: { opts }, menu: { opts: { column } } } }, features),
+          { rules: 0, menus: {}, version: '1.0.0' },
+        );
+    expect(status({ sidebarWidth: 'condensed' }, 'condensed')).toBe(
+      '7 hidden · condensed menu and sidebar',
+    );
+    expect(status({ sidebarWidth: 'condensed' }, 'default')).toBe('7 hidden · condensed sidebar');
+    // The footer links count with the sidebar's modules.
+    expect(status({ footer: true }, 'default')).toBe('8 hidden');
+    // A hidden sidebar has no width to report.
+    expect(status({ sidebarWidth: 'condensed', sidebar: 'hide' }, 'condensed')).toBe(
+      '6 hidden · condensed menu',
+    );
+  });
+
   it('lets Following be in Recent order without opening Home on it', () => {
     // Catch-up needs Recent order; it must not take the option that clicks X's tab with it.
     const settings = resolve({ features: { following: { opts: { sort: 'recent' } } } }, features);

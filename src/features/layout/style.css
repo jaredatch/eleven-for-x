@@ -88,6 +88,18 @@ html.eleven-layout--sidebar-hide [data-testid="sidebarColumn"] {
   display: none !important;
 }
 
+/* The footer links: the one section of the sidebar that is a nav. */
+html.eleven-layout--footer
+  [data-testid="sidebarColumn"]
+  > div
+  > div
+  > div
+  > div
+  > div
+  > div:has(> nav) {
+  display: none !important;
+}
+
 /* X fixes main's inner width at 990/1050px (both columns plus the gap), which capped the content
    column at ~640px beside the sidebar. Let it fit its content instead, shrinking with the window.
    X splits the page into two flex halves (menu pushed right, main pushed left) that share the
@@ -109,4 +121,129 @@ html.eleven-layout [data-testid="sidebarColumn"] {
 /* Without the sidebar, X's 60px margin before the menu would push the pair off center. */
 html.eleven-layout--sidebar-hide header[role="banner"] > div {
   margin-left: 0 !important;
+}
+
+/* Condensed sidebar: X's own narrow-window width (290px, down from 350px) at any window width,
+   with the cards' spacing and headings tightened to suit. X keeps the 350px in a class on three
+   elements: the column, the wrapper in it that X sticks or fixes while the page scrolls, and the
+   search box, which is fixed on its own. X re-measures the column when its height changes, so
+   its scroll-with-the-page behavior carries on. */
+html.eleven-layout--sidebar-width-condensed [data-testid="sidebarColumn"] {
+  &,
+  > div > div,
+  div:has(> div > div > div > form[role="search"]) {
+    width: 290px !important;
+  }
+
+  /* The column's sections: the search box, the space held for it, then the cards. */
+  > div > div > div > div > div > div {
+    /* 16px between cards. */
+    &:not(:has(form[role="search"]), :has(form[role="search"]) + div) {
+      margin-bottom: 12px !important;
+    }
+
+    /* The space held for the search box leaves 17px under it; make it the cards' 12px. */
+    &:has(form[role="search"]) + div {
+      height: 48px !important;
+    }
+  }
+
+  /* Card headings: 20px type in 12px 16px of padding. 17px is X's next size down. */
+  div:has(> h2) {
+    padding: 8px 12px !important;
+  }
+
+  h2 [dir] {
+    font-size: 17px !important;
+    line-height: 20px !important;
+  }
+
+  /* A heading with a close button (32px) or a league's logo (28px) is taller than the others:
+     the button overhangs its row and the logo is drawn at the text's 20px, so every heading is
+     36px. */
+  div:has(> h2) button {
+    margin-block: -6px !important;
+  }
+
+  h2 > div:has(> img) {
+    width: 20px !important;
+    height: 20px !important;
+  }
+
+  /* Rows: trends, accounts and scores are padded 12px 16px. */
+  [data-testid="trend"],
+  [data-testid="UserCell"],
+  :has(> [data-testid$="_scores_sidebar"]) a {
+    padding: 8px 12px !important;
+  }
+
+  /* A news story keeps its side padding on the row and its 16px above and below one level in. */
+  [data-testid^="news_sidebar_article"] {
+    padding-inline: 12px !important;
+
+    > div {
+      padding-block: 8px !important;
+    }
+  }
+
+  /* The three overlapping avatars on a story's second line are 24px beside 16px text, and set
+     the line's height. At 16px (X sizes each, the row and the overlap inline) the line is the
+     text's. */
+  [data-testid^="news_sidebar_article"] {
+    div:has(> [data-testid^="UserAvatar-Container"]) {
+      height: 16px !important;
+    }
+
+    [data-testid^="UserAvatar-Container"] {
+      width: 16px !important;
+      height: 16px !important;
+
+      & + & {
+        margin-left: -8px !important;
+      }
+    }
+  }
+
+  /* An account: a 32px avatar (40px), and a 28px button with 12px at its sides (32px and 16px).
+     Where X holds the button's width for a label that changes on hover ("Following"), its inline
+     min-width still does. */
+  [data-testid="UserCell"] {
+    > div > div:first-child {
+      flex-basis: 32px !important;
+
+      [data-testid^="UserAvatar-Container"] {
+        width: 32px !important;
+        height: 32px !important;
+      }
+    }
+
+    button {
+      min-height: 28px !important;
+      padding-inline: 12px !important;
+    }
+
+    /* A bio ("Relevant people" on a post's page) is 15px type in the column beside the avatar.
+       Here it is 13px, the size of a trend's category line, and starts under the avatar: the
+       avatar and the 8px after it. */
+    > div > div > div[dir] {
+      margin-inline-start: -40px;
+      font-size: 13px !important;
+      line-height: 16px !important;
+    }
+  }
+
+  /* "Show more" under a card (16px all round): the only link here whose one child is its label. */
+  a:has(> div[dir]:only-child) {
+    padding: 10px 12px !important;
+  }
+
+  /* The filters on a search page (0 16px 16px), kept in line with their heading. */
+  div:has(> div > [role="radiogroup"]) {
+    padding: 0 12px 12px !important;
+  }
+
+  /* The footer links line up with the cards' text. */
+  nav {
+    padding-inline: 12px !important;
+  }
 }

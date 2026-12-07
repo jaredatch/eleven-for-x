@@ -3,9 +3,21 @@ import { defineFeature } from '../../core/feature.ts';
 export default defineFeature({
   id: 'layout',
   name: 'Layout',
-  description: 'A wider middle column, or no sidebar at all.',
+  description: 'A wider middle column, and a narrower sidebar or none at all.',
   default: 'options',
-  keywords: ['width', 'wide', 'sidebar', 'focus', 'column'],
+  keywords: [
+    'width',
+    'wide',
+    'sidebar',
+    'focus',
+    'column',
+    'narrow',
+    'condensed',
+    'compact',
+    'footer',
+    'terms',
+    'privacy',
+  ],
   options: {
     width: {
       type: 'range',
@@ -39,6 +51,23 @@ export default defineFeature({
         { value: 'hide', label: 'Hide' },
       ],
       neutral: 'show',
+    },
+    footer: {
+      type: 'toggle',
+      default: false,
+      label: 'Footer links',
+      description: 'Terms, Privacy, Cookies and the rest, under the sidebar.',
+    },
+    sidebarWidth: {
+      type: 'choice',
+      default: 'default',
+      label: 'Sidebar width',
+      description: 'Condensed narrows the column and tightens its cards.',
+      neutral: 'default',
+      choices: [
+        { value: 'default', label: 'Default' },
+        { value: 'condensed', label: 'Condensed' },
+      ],
     },
   },
 });

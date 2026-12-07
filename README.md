@@ -143,7 +143,7 @@ Each of these is its own switch, so you can hide one thing and keep the thing ne
 
 - **Grok:** its menu item and floating button, its buttons on posts, Profile Summary on profile cards, image generation in the composer, and summaries at the top of search.
 - **X's left menu:** any item in it, and the menu itself at its default width, condensed, or icons only.
-- **The right sidebar:** Who to follow, What's happening, Today's News, Live on X and sports scores, or the whole sidebar.
+- **The right sidebar:** Who to follow, What's happening, Today's News, Live on X and sports scores, the footer links, or the whole sidebar. Whatever you keep can be condensed too: a narrower column with tighter cards, which leaves more room for posts.
 - **Timelines and post pages:** the post box above Home, Who to follow and other prompts in timelines, and under a post the reply box, the reply order menu, "View quotes" and "Discover more".
 
 <p align="center"><img src="assets/screenshots/menu-and-sidebar.png" width="820" alt="The Menu and sidebar settings page: each item in X's left menu with an eye to show or hide it, and the menu width set to Condensed"></p>
@@ -192,7 +192,7 @@ There's a search box at the top. Rows that are hard to picture have a small `?` 
 
 | Group | Page | What's there |
 | --- | --- | --- |
-| Interface | Menu and sidebar | Items in X's left menu (Explore, Chat, Calls, Premium, Money, Creator Studio, Articles, History, the floating chat button, and Eleven's own link), the menu's width, and each module of the right sidebar. |
+| Interface | Menu and sidebar | Items in X's left menu (Explore, Chat, Calls, Premium, Money, Creator Studio, Articles, History, the floating chat button, and Eleven's own link), the menu's width, each module of the right sidebar and its footer links, and the sidebar's width. |
 | Interface | Posts and counts | The post box above the Home timeline, Who to follow and prompts in timelines, and on post pages the reply box, the reply order menu, the "View quotes" link and "Discover more". The reply order for every post, and the counts under posts. |
 | Interface | Post menus | The ⋯ and Share menu editor. |
 | Interface | Grok | Each place Grok shows up, hidden or shown. |
