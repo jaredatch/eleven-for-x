@@ -4,6 +4,10 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+### Getting started
+
+- **Set up**: a new install opens with four quick questions (what you use on X, how much room you want, which tab Home opens on, and what else to fold), then sets Eleven up to match. Nothing changes until you finish, and closing it leaves the defaults. Run it again any time under Eleven in the settings: it starts from your settings as they are, and has an Undo.
+
 ### Interface
 
 - **Condensed sidebar**: the right sidebar at 290px instead of 350px, with tighter spacing in its cards, smaller headings, avatars and buttons, and bios in smaller type. With a wider content width set, the posts get the room and the page stays as wide as it was.

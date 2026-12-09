@@ -43,6 +43,7 @@ export type CustomId =
   | 'shareMenu'
   | 'master'
   | 'shortcut'
+  | 'setup'
   | 'backup'
   | 'reset';
 
@@ -425,13 +426,14 @@ export const pages: readonly Page[] = [
     id: 'eleven',
     group: 'Manage',
     title: 'Eleven',
-    intro: 'Backup, shortcuts and the off switch.',
+    intro: 'Backup, shortcuts, set-up and the off switch.',
     status: (s, { version }) => `${s.enabled ? 'On' : 'Off'} · version ${version}`,
     blocks: [
       {
         items: [
           { custom: 'master', label: 'Eleven', keywords: 'off disable pause' },
           { custom: 'shortcut', label: 'Open settings', keywords: 'shortcut keyboard' },
+          { custom: 'setup', label: 'Set up', keywords: 'welcome questions start again wizard' },
         ],
       },
       {

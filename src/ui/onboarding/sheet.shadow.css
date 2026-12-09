@@ -1,0 +1,793 @@
+/* The set-up sheet, to the measure of X's own modal sheets. Measured live on "Customize your
+   view" (x.com/i/display): 600px wide, 16px corners, as tall as 90% of the window allows; the
+   sheet is white over rgba(180, 180, 182, 0.5) in light, and rgb(20, 20, 20) over half-black in
+   Lights out, where the page behind is black; grouped controls sit on 16px panels of
+   rgb(247, 249, 249) / rgb(22, 24, 28) under 13px bold grey labels. The header, the 31/36 title
+   and the one 52px pill in the page's ink follow X's sign-up steps, which a signed-in page can't
+   show: those are from the look of them, not measured. The switch is the one from Eleven's
+   settings. */
+
+.wrap {
+  --field: light-dark(rgb(207, 217, 222), rgb(51, 54, 57));
+  --panel: light-dark(rgb(247, 249, 249), rgb(22, 24, 28));
+  --round-hover: light-dark(rgba(15, 20, 25, 0.1), rgba(231, 233, 234, 0.1));
+  --scrim: light-dark(rgba(180, 180, 182, 0.5), rgba(0, 0, 0, 0.5));
+  --sheet: light-dark(#fff, rgb(20, 20, 20));
+  --sk: light-dark(rgb(207, 217, 222), rgb(62, 65, 68));
+  --sk2: light-dark(rgb(228, 234, 237), rgb(44, 47, 51));
+
+  position: fixed;
+  z-index: 2147483000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  outline: none;
+}
+
+.wrap *,
+.wrap *::before,
+.wrap *::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+}
+
+.sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  height: 650px;
+  max-height: 90vh;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--sheet);
+}
+
+/* A window too small for it: the sheet is the window, as X's are. */
+@media (max-width: 700px), (max-height: 500px) {
+  .sheet {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+  }
+}
+
+header {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 53px;
+  padding: 0 16px;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  transition: background-color 0.2s;
+}
+
+.round:hover {
+  background: var(--round-hover);
+}
+
+.round svg {
+  width: 20px;
+  height: 20px;
+}
+
+.mark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+}
+
+.mark rect {
+  fill: var(--fg);
+}
+
+.mark path {
+  fill: var(--sheet);
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 32px 4px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--field) transparent;
+}
+
+h1 {
+  margin: 8px 0 0;
+  font-size: 31px;
+  line-height: 36px;
+  font-weight: 700;
+  outline: none;
+}
+
+.sub {
+  margin-top: 8px;
+  color: var(--muted);
+}
+
+.fine {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Choices: one bordered card each, the control at its right. */
+.opts {
+  display: grid;
+  gap: 12px;
+}
+
+.opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 11px 16px;
+  border: 1px solid var(--field);
+  border-radius: 16px;
+  background: none;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+
+.opt:hover {
+  background: var(--hover);
+}
+
+.opt[role="radio"][aria-checked="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.words {
+  min-width: 0;
+}
+
+.words b,
+.words span {
+  display: block;
+}
+
+.words b {
+  font-weight: 700;
+}
+
+.words span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.opt .words span {
+  margin-top: 2px;
+}
+
+.radio {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border: 2px solid var(--muted);
+  border-radius: 50%;
+}
+
+.radio svg {
+  display: none;
+  width: 14px;
+  height: 14px;
+  color: #fff;
+  stroke-width: 3;
+}
+
+.opt[aria-checked="true"] .radio {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.opt[aria-checked="true"] .radio svg {
+  display: block;
+}
+
+/* The settings' switch (view.shadow.css), drawn on a span: the card is the control. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin-left: auto;
+  border-radius: 999px;
+  background: var(--track);
+  transition: background 0.15s;
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: rgba(0, 0, 0, 0.2) 0 1px 3px;
+  transition: transform 0.15s;
+}
+
+.opt[aria-checked="true"] .switch {
+  background: var(--accent);
+}
+
+.opt[aria-checked="true"] .switch::after {
+  transform: translateX(16px);
+}
+
+/* What shows: a pill each, filled while it shows. */
+.group {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chips:last-child {
+  margin-bottom: 0;
+}
+
+.chip {
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  background: none;
+  font-weight: 700;
+  transition: background-color 0.2s;
+}
+
+.chip:hover {
+  background: var(--hover);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+footer {
+  flex: none;
+  padding: 12px 32px 24px;
+}
+
+.primary {
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--sheet);
+  font-size: 17px;
+  font-weight: 700;
+  transition: opacity 0.2s;
+}
+
+.primary:hover {
+  opacity: 0.9;
+}
+
+.note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.note .link {
+  font: inherit;
+  text-decoration: none;
+}
+
+.note .link:hover {
+  text-decoration: underline;
+}
+
+/* The last screen: what changed, then things to try, each with its drawing from the settings. */
+.receipt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 10px;
+}
+
+.receipt span {
+  padding: 4px 10px;
+  border: 1px solid var(--field);
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+}
+
+.receipt p {
+  color: var(--muted);
+}
+
+.pv {
+  padding: 8px 0;
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.pv svg {
+  display: block;
+  width: 226px;
+  height: 128px;
+  margin: 0 auto;
+  border-radius: 10px;
+}
+
+.group.tries {
+  margin: 10px 0 2px;
+}
+
+.try {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+
+.try:hover,
+.try[aria-pressed="true"] {
+  background: var(--hover);
+}
+
+/* The settings' preview mark, a little larger: the row it sits in is the button. */
+.hint {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.try[aria-pressed="true"] .hint {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Around the Eleven link in X's menu, which shows through the scrim on the last screen. */
+.ring {
+  position: absolute;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 2px var(--accent);
+  pointer-events: none;
+  animation: ring 1.6s ease-out infinite;
+}
+
+@keyframes ring {
+  from {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+  to {
+    box-shadow:
+      0 0 0 2px var(--accent),
+      0 0 0 14px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+
+  .sk * {
+    transition: none !important;
+  }
+}
+
+/* The sketch: X's page in a few bars, following every answer. Each step paints its own subject
+   in the accent, as the settings' previews do. */
+.sk {
+  display: flex;
+  justify-content: center;
+  height: 132px;
+  margin: 16px 0 14px;
+  padding-top: 10px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.sk * {
+  transition:
+    width 0.25s,
+    height 0.25s,
+    margin 0.25s,
+    padding 0.25s,
+    opacity 0.2s,
+    background-color 0.2s;
+}
+
+.sk i,
+.sk u,
+.sk s,
+.sk em,
+.sk b {
+  display: block;
+  font: inherit;
+  text-decoration: none;
+}
+
+.skm {
+  width: 62px;
+  margin-right: 10px;
+  overflow: hidden;
+}
+
+.r {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 6px;
+  margin-bottom: 3px;
+}
+
+.r u {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--sk);
+}
+
+.r s {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sk);
+}
+
+.r[data-off] {
+  height: 0;
+  margin-bottom: 0;
+  opacity: 0;
+}
+
+.sk[data-room="wider"] .skm {
+  width: 50px;
+}
+
+.sk[data-room="none"] .skm {
+  width: 6px;
+}
+
+.skf {
+  width: 214px;
+  overflow: hidden;
+  border-radius: 8px 8px 0 0;
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.sk[data-room="wider"] .skf {
+  width: 256px;
+}
+
+.sk[data-room="none"] .skf {
+  width: 330px;
+}
+
+.skt {
+  display: flex;
+  height: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.skt b {
+  position: relative;
+  flex: 1 1 0;
+}
+
+.skt b::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 28px;
+  height: 4px;
+  margin-left: -14px;
+  border-radius: 2px;
+  background: var(--sk);
+}
+
+.skt b::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 28px;
+  height: 2px;
+  margin-left: -14px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.sk[data-home="forYou"] .skt .fy::after,
+.sk:not([data-home="forYou"]) .skt .fo::after {
+  opacity: 1;
+}
+
+.p {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  height: 38px;
+  padding: 6px 8px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.p .a {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--sk);
+}
+
+.p .t {
+  flex: 1;
+}
+
+.p .t > i {
+  height: 4px;
+  margin-bottom: 3px;
+  border-radius: 2px;
+  background: var(--sk2);
+}
+
+.p .t > i:first-child {
+  width: 36%;
+  background: var(--sk);
+}
+
+.p .t > i:nth-child(3) {
+  width: 62%;
+}
+
+/* A repost or a reply carries a short line above the name, as X's does. */
+.p.repost,
+.p.stray {
+  height: 44px;
+}
+
+.p.repost .t::before,
+.p.stray .t::before {
+  content: "";
+  display: block;
+  width: 30%;
+  height: 3px;
+  margin-bottom: 3px;
+  border-radius: 2px;
+  background: var(--sk);
+}
+
+/* Grok's button on a post: a small diamond, no logo. */
+.p .g {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 5px;
+  height: 5px;
+  background: var(--sk);
+  transform: rotate(45deg);
+}
+
+.p .g[data-off] {
+  opacity: 0;
+}
+
+.m {
+  display: flex;
+  gap: 22px;
+  margin-top: 4px;
+}
+
+.m span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.m span::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--sk);
+}
+
+.m i {
+  width: 9px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--sk2);
+}
+
+/* The folded line: a grey run of words and a short one in the accent, for "show". */
+.p .f {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 26px;
+  opacity: 0;
+}
+
+.p .f i {
+  width: 70px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sk);
+}
+
+.p .f i + i {
+  width: 16px;
+  background: var(--accent);
+}
+
+.sk[data-filters="on"] .p.bot,
+.sk[data-reposts="on"] .p.repost,
+.sk[data-strays="on"] .p.stray {
+  height: 14px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.sk[data-filters="on"] .p.bot > :not(.f),
+.sk[data-reposts="on"] .p.repost > :not(.f),
+.sk[data-strays="on"] .p.stray > :not(.f) {
+  opacity: 0;
+}
+
+.sk[data-filters="on"] .p.bot .f,
+.sk[data-reposts="on"] .p.repost .f,
+.sk[data-strays="on"] .p.stray .f {
+  opacity: 1;
+}
+
+.sks {
+  width: 96px;
+  margin-left: 10px;
+  overflow: hidden;
+}
+
+.sk[data-room="wider"] .sks {
+  width: 72px;
+}
+
+.sk[data-room="none"] .sks {
+  width: 0;
+  margin-left: 0;
+  opacity: 0;
+}
+
+.sks em {
+  height: 10px;
+  margin-bottom: 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--sk);
+}
+
+.c {
+  height: 28px;
+  margin-bottom: 5px;
+  padding: 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--sk2);
+}
+
+.c i {
+  height: 4px;
+  margin-bottom: 4px;
+  border-radius: 2px;
+  background: var(--sk);
+}
+
+.c i + i {
+  width: 60%;
+  background: var(--sk2);
+}
+
+.c[data-off] {
+  height: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  opacity: 0;
+}
+
+.sk[data-step="0"] .r[data-part] u,
+.sk[data-step="0"] .r[data-part] s,
+.sk[data-step="0"] .g,
+.sk[data-step="0"] .c i:first-child {
+  background: var(--accent);
+}
+
+.sk[data-step="3"] .p.bot .f i:first-child,
+.sk[data-step="3"] .p.repost .t::before,
+.sk[data-step="3"] .p.stray .t::before {
+  background: var(--accent);
+}

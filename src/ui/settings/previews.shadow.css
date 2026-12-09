@@ -1,0 +1,186 @@
+/* How the drawings in previews.ts are painted, wherever one is shown: the settings' preview
+   popover and the set-up sheet's last screen. The element holding the <svg> takes class "art",
+   inside a root with the theme() variables and ui.shadow.css. */
+.art {
+  --pv-bar: light-dark(#d5dde2, #3a3f44);
+  --pv-bar2: light-dark(#e8edf0, #25282c);
+  --pv-soft: light-dark(
+    color-mix(in srgb, var(--accent) 13%, transparent),
+    color-mix(in srgb, var(--accent) 20%, transparent)
+  );
+  --pv-tip: light-dark(rgba(0, 0, 0, 0.8), rgba(70, 70, 70, 0.9));
+  --pv-card: light-dark(#fff, rgb(20, 20, 20));
+}
+
+.art .bgf {
+  fill: var(--bg);
+}
+
+.art .b {
+  fill: var(--pv-bar);
+}
+
+.art .b2 {
+  fill: var(--pv-bar2);
+}
+
+.art .ln {
+  stroke: var(--border);
+  stroke-width: 1;
+  fill: none;
+}
+
+.art .cardf {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.art .cardbg {
+  fill: var(--pv-card);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.art .hl {
+  fill: var(--pv-soft);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.art .hlf {
+  fill: var(--pv-soft);
+}
+
+.art .acc {
+  fill: var(--accent);
+}
+
+.art .accln {
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: none;
+}
+
+.art .ab {
+  fill: var(--accent);
+  opacity: 0.6;
+}
+
+.art .ab2 {
+  fill: var(--accent);
+  opacity: 0.32;
+}
+
+.art .as {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.85;
+}
+
+.art .ms {
+  stroke: var(--pv-bar);
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.art .ai {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.art .mi {
+  stroke: var(--pv-bar);
+  stroke-width: 1.2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.art .av {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 1;
+}
+
+.art .ink {
+  fill: var(--fg);
+}
+
+.art .ink.half {
+  opacity: 0.5;
+}
+
+.art .tipbg {
+  fill: var(--pv-tip);
+}
+
+.art text {
+  font-family: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.art .tx {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.art .t {
+  fill: var(--fg);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.art .th {
+  fill: var(--fg);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.art .t2 {
+  fill: var(--fg);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.art .t3 {
+  fill: var(--fg);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.art .tp {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.art .tb {
+  fill: var(--bg);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.art .tc-acc {
+  fill: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.art .ttip {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.art .tsm {
+  fill: var(--accent);
+  font-size: 8px;
+  font-weight: 700;
+}

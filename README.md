@@ -78,7 +78,7 @@ That writes the extension to `dist/`. The same folder loads in both browsers.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on", and pick `dist/manifest.json`. It stays until you restart Firefox.
 - **Chrome:** open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and pick the `dist` folder.
 
-After installing, Eleven opens X.com with a short welcome. From then on its settings live behind the **Eleven** link in X's left menu.
+After installing, Eleven opens X.com and asks four quick questions to set itself up. Close it and you get the defaults, which are fine too. From then on its settings live behind the **Eleven** link in X's left menu.
 
 ## What it does
 

@@ -32,12 +32,14 @@ import { features } from '../../features/index.ts';
 import { UNSUPPORTED } from '../../x/client.ts';
 import { sel } from '../../x/selectors.ts';
 import { segmented } from '../controls.ts';
+import { closeSetup, openSetup } from '../onboarding/sheet.ts';
 import { applyTheme } from '../theme.ts';
 import base from '../ui.shadow.css';
 import { archiveServices } from './archives.ts';
 import { menuEditor } from './menus.ts';
 import { type Block, flatten, type Item, type Page, pages, type Row, type Table } from './pages.ts';
 import { repostRules } from './people.ts';
+import art from './previews.shadow.css';
 import { previews } from './previews.ts';
 import css from './view.shadow.css';
 
@@ -55,7 +57,6 @@ interface View {
   /** The filtered posts list is open (Filters page). */
   review: boolean;
   resetArmed: boolean;
-  welcome: boolean;
   /** A feature whose rows flash once, when a deep link opened the view on it. */
   flash?: string;
   /** Each filter's running count (a feature's `note`), fetched once per opening. */
@@ -588,6 +589,25 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
         'From anywhere on X, or with the toolbar button.',
         h('span', { class: 'keys' }, h('kbd', {}, 'g'), ' then ', h('kbd', {}, 'x')),
       );
+    case 'setup':
+      return simpleRow(
+        'Set up',
+        'The questions from a new install, starting from your settings as they are now.',
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'pill',
+            'data-key': 'setup',
+            disabled: getClient() === 'new',
+            onclick: () => {
+              closeSettings();
+              openSetup({ openSettings: (focus) => openSettings({ focus }) });
+            },
+          },
+          'Start',
+        ),
+      );
     case 'backup':
       return backupRow();
     default:
@@ -749,22 +769,6 @@ function renderDetail(v: View): HTMLElement[] {
     const page = pages.find((p) => p.id === pageId) ?? pages[0];
     if (!page) return out;
     out.push(head(page.title, page.intro));
-    // The welcome says what Eleven has already done, which on X's new client is nothing.
-    if (v.welcome && getClient() === 'old') {
-      out.push(
-        h(
-          'div',
-          { class: 'banner welcome' },
-          h('b', {}, 'Welcome to Eleven'),
-          h(
-            'p',
-            {},
-            'X is already calmer. Everything Eleven does is on these pages, and changes apply as you make them.',
-          ),
-          h('p', {}, 'Come back any time with the Eleven link in X’s menu, or g then x.'),
-        ),
-      );
-    }
     if (getClient() === 'new') {
       out.push(h('div', { class: 'banner' }, `${UNSUPPORTED} Your settings are kept.`));
     } else if (!settings.enabled && page.id !== 'eleven') {
@@ -953,7 +957,7 @@ function previewController(
     close();
     const pop = h(
       'div',
-      { id: 'eleven-preview-popover', class: 'preview-pop', role: 'tooltip' },
+      { id: 'eleven-preview-popover', class: 'preview-pop art', role: 'tooltip' },
       entry.draw(),
       h('p', {}, entry.caption),
     );
@@ -1025,15 +1029,17 @@ function previewController(
  * Opens the settings. `focus` is a page id or a feature id (the page it lives on, with its rows
  * flashed), from a deep link.
  */
-export function openSettings(options: { focus?: string; welcome?: boolean } = {}) {
+export function openSettings(options: { focus?: string } = {}) {
   if (isOpen()) closeSettings();
+  // One of Eleven's surfaces at a time: the set-up sheet gives way.
+  closeSetup();
   controller = new AbortController();
   const { signal } = controller;
 
   host = h('div', { id: 'eleven-settings-host' });
   const root = host.attachShadow({ mode: 'open' });
   const style = h('style');
-  style.textContent = base + css;
+  style.textContent = base + art + css;
 
   const search = h('input', {
     type: 'search',
@@ -1106,7 +1112,6 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
     query: '',
     review: false,
     resetArmed: false,
-    welcome: options.welcome === true,
     flash: options.focus && byId.has(options.focus) ? options.focus : undefined,
     notes: new Map(),
     total: 0,
@@ -1243,7 +1248,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
     })
     .catch(() => {});
 
-  if (options.focus || options.welcome) frame.setAttribute('data-pane', 'detail');
+  if (options.focus) frame.setAttribute('data-pane', 'detail');
   else search.focus();
   root.querySelector('.flash')?.scrollIntoView({ block: 'center' });
   // The rows flash once; a later render (a count arriving) must not start it again for good.

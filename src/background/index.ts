@@ -3,6 +3,7 @@
 // the small popup: on/off switch + "Open settings"), and keeps the bot filter's list
 // (lists.ts) and the filters' counts (stats.ts).
 
+import { markSetupPending } from '../core/onboarding.ts';
 import { refreshLists } from './lists.ts';
 import { addFiltered } from './stats.ts';
 
@@ -11,6 +12,9 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   // Unpacked dev builds reinstall constantly; don't open a tab every time.
   const self = await chrome.management.getSelf();
   if (self.installType === 'development') return;
+  // The set-up sheet shows on the first signed-in page of X's old client, which may not be
+  // this one (content/index.ts): the flag waits for it.
+  await markSetupPending();
   await chrome.tabs.create({ url: 'https://x.com/home?eleven=welcome' });
 });
 
