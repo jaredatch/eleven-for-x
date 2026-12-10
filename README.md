@@ -9,7 +9,17 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> ·
+  <a href="https://addons.mozilla.org/en-US/firefox/addon/eleven-for-x/"><img src="https://img.shields.io/badge/Get_it_for-Firefox-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Get Eleven for Firefox"></a>
+  <a href="https://chromewebstore.google.com/detail/eleven-for-x/dgndddgdinikieokoidmgpdbcipolmka"><img src="https://img.shields.io/badge/Get_it_for-Chrome-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Get Eleven for Chrome"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/jaredatch/eleven-for-x/releases/latest"><img src="https://img.shields.io/github/v/release/jaredatch/eleven-for-x?label=version" alt="Latest version"></a>
+  <a href="https://github.com/jaredatch/eleven-for-x/actions/workflows/ci.yml"><img src="https://github.com/jaredatch/eleven-for-x/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jaredatch/eleven-for-x" alt="MIT license"></a>
+</p>
+
+<p align="center">
   <a href="#what-it-does">What it does</a> ·
   <a href="#how-eleven-stays-on-xs-good-side">Is it safe for my account?</a> ·
   <a href="#privacy-and-permissions">Privacy</a> ·
@@ -49,36 +59,6 @@ That's about a third of it. [The rest is below](#what-it-does).
 Importantly, Eleven does NOT make requests of its own to X. It never likes, follows, blocks or posts for you. It just reads what X already loaded into the page and, for two settings, changes a parameter on a request X was already sending. You can read [the details](#how-eleven-stays-on-xs-good-side) if you like, including the few places where it does a little more than read.
 
 Eleven is unofficial. Not affiliated with, endorsed by, or sponsored by X Corp. Yada, yada.
-
-## Install
-
-<!-- When the Firefox listing goes live, replace its "Coming soon" cell with the store link, and fold "Install from source" into a <details> block. -->
-
-| Browser | Where |
-| --- | --- |
-| Firefox 142 or later | Coming soon to addons.mozilla.org |
-| Chrome 123 or later | [Chrome Web Store](https://chromewebstore.google.com/detail/eleven-for-x/dgndddgdinikieokoidmgpdbcipolmka) |
-
-> [!NOTE]
-> Eleven is for desktop browsers, and it supports X's current web client. X is moving accounts to a rewritten one. If yours is already there, Eleven switches itself off and tells you so. There's more under [Browser support](#browser-support).
-
-### Install from source
-
-Until the Firefox listing is up, this is how you install it there, and it works in Chrome too. It takes about a minute, and you need Node 22.22.2 or later (24 recommended).
-
-```sh
-git clone https://github.com/jaredatch/eleven-for-x.git
-cd eleven-for-x
-npm ci
-npm run build
-```
-
-That writes the extension to `dist/`. The same folder loads in both browsers.
-
-- **Firefox:** open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on", and pick `dist/manifest.json`. It stays until you restart Firefox.
-- **Chrome:** open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and pick the `dist` folder.
-
-After installing, Eleven opens X.com with a short welcome. From then on its settings live behind the **Eleven** link in X's left menu.
 
 ## What it does
 
@@ -278,7 +258,21 @@ Found a bug, or something X changed that Eleven hasn't caught up with? [Open an 
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the commands, the ground rules, and the short list of things Eleven won't do. Each feature is one folder under `src/features/`, and [AGENTS.md](AGENTS.md) explains how the pieces fit together.
 
-<a href="https://github.com/jaredatch/eleven-for-x/actions/workflows/ci.yml"><img src="https://github.com/jaredatch/eleven-for-x/actions/workflows/ci.yml/badge.svg" alt="CI status"></a>
+## Install from source
+
+You can build Eleven yourself instead of installing it from a store. It takes about a minute, and you need Node 22.22.2 or later (24 recommended).
+
+```sh
+git clone https://github.com/jaredatch/eleven-for-x.git
+cd eleven-for-x
+npm ci
+npm run build
+```
+
+That writes the extension to `dist/`. The same folder loads in both browsers.
+
+- **Firefox:** open `about:debugging#/runtime/this-firefox`, click "Load Temporary Add-on", and pick `dist/manifest.json`. It stays until you restart Firefox.
+- **Chrome:** open `chrome://extensions`, turn on Developer mode, click "Load unpacked", and pick the `dist` folder.
 
 ## Credits
 
