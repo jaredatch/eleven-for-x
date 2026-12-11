@@ -8,12 +8,17 @@
  * the first cell of the run draws it and the rest take no room. Clicking it brings back the
  * individual lines, each with its reason.
  *
+ * Also under a post, the replies that answer a collapsed or hidden reply go with it (`hideAnswers`):
+ * an answer to something the reader isn't shown reads as noise, and its thread line leads nowhere.
+ *
  * Everything treated is also logged, so the settings panel can list what was filtered and why,
  * and bring a post back, and counted for the running totals there (core/stats.ts).
  */
 
-import { sel } from '../x/selectors.ts';
+import { sel, viewerHandle } from '../x/selectors.ts';
+import { tweetIdOf } from './dom.ts';
 import { countFiltered } from './stats.ts';
+import { getTweet } from './tweets.ts';
 
 export type Treatment = 'show' | 'collapse' | 'hide';
 
@@ -100,16 +105,76 @@ function applyRun(run: HTMLElement[]) {
   });
 }
 
+/** The owner of cells hidden because the post they answer is: no feature's, so none releases it. */
+const ANSWERS = 'answers';
+
+/**
+ * On a post's page, hides the replies under a collapsed or hidden one that answer it (and the
+ * answers to those), for as long as it stays that way: X puts a thread's posts in consecutive
+ * cells. The post the page is about and the reader's own replies stay, and so does everything
+ * below one of those. A reply from someone the reader follows goes too: without the post it
+ * answers it says little, and it is one click away.
+ *
+ * Sets attributes directly: `treat` and `release` would schedule this pass again.
+ */
+function hideAnswers(cells: HTMLElement[], onStatus: boolean) {
+  const about = location.pathname.match(/\/status\/(\d+)/)?.[1];
+  const viewer = viewerHandle();
+  /** The treated post the cells below may answer, and the posts hidden under it so far. */
+  let root: string | undefined;
+  const chain = new Set<string>();
+  for (const cell of cells) {
+    const mine = cell.dataset.elevenHidden === ANSWERS;
+    const treated = collapsed(cell) || cell.dataset.elevenHidden !== undefined;
+    if (treated && !mine) {
+      chain.clear();
+      // A post hidden as context for another (`under`) is not one to answer.
+      root = cell.dataset.elevenUnder === undefined ? cell.dataset.elevenFor : undefined;
+      if (root) chain.add(root);
+      continue;
+    }
+    const article = onStatus && root ? cell.querySelector(sel.tweet) : null;
+    const id = article ? tweetIdOf(article) : undefined;
+    const post = id ? getTweet(id) : undefined;
+    if (
+      root &&
+      post?.replyToId &&
+      chain.has(post.replyToId) &&
+      (mine || cell.dataset.elevenCollapsed === undefined) &&
+      post.id !== about &&
+      post.handle.toLowerCase() !== viewer &&
+      !restored.has(post.id)
+    ) {
+      chain.add(post.id);
+      if (!mine || cell.dataset.elevenUnder !== root) {
+        cell.dataset.elevenFor = post.id;
+        cell.dataset.elevenUnder = root;
+        cell.dataset.elevenHidden = ANSWERS;
+      }
+      continue;
+    }
+    root = undefined;
+    chain.clear();
+    if (mine) {
+      delete cell.dataset.elevenFor;
+      delete cell.dataset.elevenUnder;
+      delete cell.dataset.elevenHidden;
+    }
+  }
+}
+
 function regroup() {
   regrouping = false;
   groups.clear();
   const onStatus = document.documentElement.dataset.elevenRoute === 'status';
+  const cells = [...document.querySelectorAll<HTMLElement>(sel.cell)];
+  hideAnswers(cells, onStatus);
   let run: HTMLElement[] = [];
   const end = () => {
     if (run.length) applyRun(run);
     run = [];
   };
-  for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) {
+  for (const cell of cells) {
     if (onStatus && collapsed(cell)) {
       run.push(cell);
       continue;

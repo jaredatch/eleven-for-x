@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { filtered, release, releaseAll, restore, treat } from '../src/core/collapse.ts';
 import { h } from '../src/core/dom.ts';
+import { addTweets } from '../src/core/tweets.ts';
 
 /**
  * A reply list, one cell per character: 'c' collapsed, 'h' hidden, '.' a reply left alone, and
@@ -133,5 +134,103 @@ describe('a post hidden as context for another', () => {
     const { parent } = conversation();
     restore(`${base}1`);
     expect(parent.dataset.elevenHidden).toBeUndefined();
+  });
+});
+
+describe('answers to a collapsed reply', () => {
+  beforeEach(() => {
+    base += 1000;
+    releaseAll('test');
+    document.documentElement.dataset.elevenRoute = 'status';
+    history.replaceState(null, '', `/author/status/${base}0`);
+  });
+
+  /** A thread under the page's post: each reply answers the one before it. */
+  const posts = (...handles: string[]) => {
+    const meta = handles.map((handle, i) => ({
+      id: `${base}${i}`,
+      authorId: `id-${handle}`,
+      handle,
+      blueVerified: false,
+      orgVerified: false,
+      following: handle === 'friend',
+      followedBy: false,
+      replyToId: i ? `${base}${i - 1}` : undefined,
+      text: '',
+    }));
+    addTweets(meta);
+    const cells = meta.map((post) =>
+      h(
+        'div',
+        { 'data-testid': 'cellInnerDiv' },
+        h(
+          'div',
+          {},
+          h(
+            'article',
+            { 'data-testid': 'tweet' },
+            h('a', { href: `/${post.handle}/status/${post.id}` }, h('time')),
+          ),
+        ),
+      ),
+    );
+    document.body.replaceChildren(...cells);
+    return cells as HTMLElement[];
+  };
+  const collapse = (cell: HTMLElement | undefined, i: number) =>
+    treat(cell as HTMLElement, 'test', 'collapse', `@user${i} · show`, `${base}${i}`);
+  const hidden = (cells: HTMLElement[]) => cells.map((c) => c.dataset.elevenHidden ?? '');
+
+  it('go with it, unlisted, and come back when it is opened', async () => {
+    const cells = posts('author', 'slop', 'answer', 'again');
+    collapse(cells[1], 1);
+    await settled();
+    expect(hidden(cells)).toEqual(['', '', 'answers', 'answers']);
+    expect(filtered().map((entry) => entry.id)).toEqual([`${base}1`]);
+
+    cells[1]?.click();
+    await settled();
+    expect(hidden(cells)).toEqual(['', '', '', '']);
+  });
+
+  it('come back when the reply is released', async () => {
+    const cells = posts('author', 'slop', 'answer');
+    collapse(cells[1], 1);
+    await settled();
+    release(cells[1] as HTMLElement, 'test');
+    await settled();
+    expect(hidden(cells)).toEqual(['', '', '']);
+  });
+
+  it('go with it when someone you follow wrote one, and stay when you did', async () => {
+    const cells = posts('author', 'slop', 'friend', 'me', 'answer');
+    document.body.append(h('a', { 'data-testid': 'AppTabBar_Profile_Link', href: '/Me' }));
+    collapse(cells[1], 1);
+    await settled();
+    expect(hidden(cells)).toEqual(['', '', 'answers', '', '']);
+  });
+
+  it('stay when the page is about one', async () => {
+    const cells = posts('slop', 'author', 'answer');
+    history.replaceState(null, '', `/author/status/${base}1`);
+    collapse(cells[0], 0);
+    await settled();
+    expect(hidden(cells)).toEqual(['', '', '']);
+  });
+
+  it('stay when they answer something else, and away from a post page', async () => {
+    // X hasn't mounted the post the last one answers: nothing says it belongs to the run.
+    const cells = posts('author', 'slop', 'answer', 'again');
+    const last = cells[3] as HTMLElement;
+    document.body.replaceChildren(...cells.slice(0, 2), last);
+    collapse(cells[1], 1);
+    await settled();
+    expect(last.dataset.elevenHidden).toBeUndefined();
+
+    document.documentElement.dataset.elevenRoute = 'home';
+    document.body.replaceChildren(...cells);
+    collapse(cells[1], 1);
+    await settled();
+    expect(hidden(cells)).toEqual(['', '', '', '']);
   });
 });
