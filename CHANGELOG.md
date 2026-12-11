@@ -13,6 +13,10 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 - **Article date at the top**: an article's date and age under its title ("Dec 3, 2026 · 4 days ago"). X only shows the date after the last line. On by default.
 
+### Fixed
+
+- With any Layout option set, the first post or profile opened after loading X made the page jump: the menu slid to the middle of the window for a moment, then back. The page now holds its width while X loads.
+
 ## [1.0.0] - 2026-12-05
 
 The first public release, for Firefox 142+ and Chrome 123+ on desktop.

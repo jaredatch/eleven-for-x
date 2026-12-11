@@ -1,4 +1,5 @@
 import { defineFeature } from '../../core/feature.ts';
+import { sel } from '../../x/selectors.ts';
 
 export default defineFeature({
   id: 'layout',
@@ -69,5 +70,20 @@ export default defineFeature({
         { value: 'condensed', label: 'Condensed' },
       ],
     },
+  },
+  run(ctx) {
+    // main fits its columns (style.css), so while X shows a spinner in their place it has
+    // nothing to fit. Remember the width it had with the columns in, for CSS to hold meanwhile.
+    const root = document.documentElement;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry?.borderBoxSize[0]?.inlineSize;
+      if (width && entry.target.querySelector(sel.primaryColumn))
+        root.style.setProperty('--eleven-layout-main', `${width}px`);
+    });
+    ctx.watch(sel.mainInner, (el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--eleven-layout-main');
+    };
   },
 });

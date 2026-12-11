@@ -113,6 +113,15 @@ html.eleven-layout main[role="main"] > div {
   max-width: 100%;
 }
 
+/* Before a kind of page has ever been opened (the first post clicked after a page load, say), X
+   swaps both columns for a lone spinner while it fetches that page's code. Fitted to a spinner,
+   main would be 26px wide and the menu would jump to the middle of the window until the page
+   arrived, so main keeps the width it last had with its columns in (index.ts measures it). The
+   fallback is X's own width, for a spinner that comes before any page has. */
+html.eleven-layout main[role="main"] > div:has(> div > [role="progressbar"]) {
+  width: var(--eleven-layout-main, 990px) !important;
+}
+
 /* X's 30px between the columns came from that fixed width; keep it. */
 html.eleven-layout [data-testid="sidebarColumn"] {
   margin-left: 30px;

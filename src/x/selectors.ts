@@ -10,6 +10,9 @@ export const sel = {
   menuNav: 'header[role="banner"] nav',
   /** The left menu panel: position: fixed, inside a placeholder that reserves its width. */
   menuPanel: 'header[role="banner"] > div > div',
+  /** The box in main that holds both columns, or X's spinner while a page's code loads. */
+  mainInner: 'main[role="main"] > div',
+  primaryColumn: '[data-testid="primaryColumn"]',
   /** One virtualized timeline row. */
   cell: '[data-testid="cellInnerDiv"]',
   tweet: 'article[data-testid="tweet"]',
