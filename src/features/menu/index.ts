@@ -29,7 +29,7 @@ export default defineFeature({
     premium: { type: 'toggle', default: true, label: 'Premium' },
     money: { type: 'toggle', default: true, label: 'Money' },
     creatorStudio: { type: 'toggle', default: true, label: 'Creator Studio' },
-    articles: { type: 'toggle', default: false, label: 'Articles' },
+    articles: { type: 'toggle', default: true, label: 'Articles' },
     history: { type: 'toggle', default: false, label: 'History' },
     chatDrawer: {
       type: 'toggle',

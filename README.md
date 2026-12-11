@@ -66,7 +66,7 @@ Everything here is a setting, and with every setting switched off X looks exactl
 
 | | A fresh install |
 | --- | --- |
-| **Hides** | Grok, everywhere. Explore, Calls, Premium, Money and Creator Studio in X's left menu. Who to follow, Live on X, and "Discover more" under replies. |
+| **Hides** | Grok, everywhere. Explore, Calls, Premium, Money, Creator Studio and Articles in X's left menu. The footer links under the right sidebar. Who to follow, Live on X, and "Discover more" under replies. |
 | **Tidies** | X's left menu, condensed to fit its items. |
 | **Turns on** | Reply filters, the bot filter, Why this post?, account age on hover cards, Clean copy link, Copy as Markdown and View Archived. |
 | **Leaves off** | Everything else, until you turn it on. |

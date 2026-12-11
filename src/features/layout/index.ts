@@ -55,7 +55,7 @@ export default defineFeature({
     },
     footer: {
       type: 'toggle',
-      default: false,
+      default: true,
       label: 'Footer links',
       description: 'Terms, Privacy, Cookies and the rest, under the sidebar.',
     },

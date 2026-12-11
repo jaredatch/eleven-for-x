@@ -74,7 +74,7 @@ describe('settings pages', () => {
       ]),
     );
     expect(status).toEqual({
-      menu: '7 hidden · condensed menu',
+      menu: '9 hidden · condensed menu',
       pages: '2 hidden',
       'post-menus': 'X’s own menus',
       grok: 'Hidden everywhere',
@@ -96,14 +96,14 @@ describe('settings pages', () => {
           { rules: 0, menus: {}, version: '1.0.0' },
         );
     expect(status({ sidebarWidth: 'condensed' }, 'condensed')).toBe(
-      '7 hidden · condensed menu and sidebar',
+      '9 hidden · condensed menu and sidebar',
     );
-    expect(status({ sidebarWidth: 'condensed' }, 'default')).toBe('7 hidden · condensed sidebar');
+    expect(status({ sidebarWidth: 'condensed' }, 'default')).toBe('9 hidden · condensed sidebar');
     // The footer links count with the sidebar's modules.
-    expect(status({ footer: true }, 'default')).toBe('8 hidden');
+    expect(status({ footer: false }, 'default')).toBe('8 hidden');
     // A hidden sidebar has no width to report.
     expect(status({ sidebarWidth: 'condensed', sidebar: 'hide' }, 'condensed')).toBe(
-      '6 hidden · condensed menu',
+      '7 hidden · condensed menu',
     );
   });
 

@@ -7,7 +7,8 @@ What changed in each release of Eleven, written for people who use it. The forma
 ### Interface
 
 - **Condensed sidebar**: the right sidebar at 290px instead of 350px, with tighter spacing in its cards, smaller headings, avatars and buttons, and bios in smaller type. With a wider content width set, the posts get the room and the page stays as wide as it was.
-- **Footer links** in the right sidebar (Terms, Privacy, Cookies and the rest) can be hidden.
+- **Footer links** in the right sidebar (Terms, Privacy, Cookies and the rest) can be hidden, and are by default.
+- **Articles** in X's left menu is now hidden by default. If you never changed these two, they disappear with this update: bring either back under Menu and sidebar.
 
 ### Read and share
 
