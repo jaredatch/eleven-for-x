@@ -18,6 +18,7 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 - With any Layout option set, the first post or profile opened after loading X made the page jump: the menu slid to the middle of the window for a moment, then back. The page now holds its width while X loads.
 - On a post's page, replies answering a collapsed or hidden reply were left on their own, with nothing above them to say what they answered. They now go with it and come back when you show it.
+- **Fewer "Show more" links** skipped every reply and did nothing on a post's page. It now covers both.
 
 ## [1.0.0] - 2026-12-05
 

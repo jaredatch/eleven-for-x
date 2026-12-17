@@ -209,9 +209,9 @@ export function installHooks() {
   const rawResponse = (xhr: XMLHttpRequest): unknown =>
     responseGetter?.get ? responseGetter.get.call(xhr) : xhr.response;
 
-  // The one edit to a response (see expand.ts): on Home's timelines, a long post that is only a
-  // little over X's cut-off gets its whole text. Worked out once per response, from a copy.
-  const EXPANDABLE = new Set(['HomeTimeline', 'HomeLatestTimeline']);
+  // The one edit to a response (see expand.ts): on Home's timelines and a post's page, a long post
+  // that is only a little over X's cut-off gets its whole text. Worked out once per response, from a copy.
+  const EXPANDABLE = new Set(['HomeTimeline', 'HomeLatestTimeline', 'TweetDetail']);
   const expanded = new WeakMap<XMLHttpRequest, { json: unknown; text?: string } | null>();
 
   // Another extension may wrap these getters too, and its wrapper can read one through the other

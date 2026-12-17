@@ -637,7 +637,8 @@ export const previews: Readonly<Record<string, Preview>> = {
     draw: () => wrap(homeTabsWith('forYou'), post(30), post(92, [185, 130]), bar(50, 166, 70)),
   },
   'expand.limit': {
-    caption: 'In Home, X cuts a long post off with this link. Posts within the limit show in full.',
+    caption:
+      'X cuts a long post off with this link. Posts and replies within the limit show in full.',
     draw: () =>
       wrap(
         homeTabs(),

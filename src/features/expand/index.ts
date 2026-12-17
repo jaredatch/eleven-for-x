@@ -4,7 +4,7 @@ export default defineFeature({
   id: 'expand',
   name: 'Fewer “Show more” links',
   description:
-    'On Home, shows a post in full when it is at most this many times the length X shows.',
+    'On Home and on a post’s page, shows a post in full when it is at most this many times the length X shows.',
   default: false,
   keywords: ['show more', 'long posts', 'truncated', 'expand', 'read more', 'full text'],
   options: {

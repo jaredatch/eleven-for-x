@@ -21,6 +21,25 @@ function textSize(text: string): number {
   return size;
 }
 
+/** The handles of everyone a reply answers, which X puts in front of the preview's text. */
+const REPLY_HANDLES = /^(?:@\w+ )+$/;
+
+/** A whole text's links, mentions and tags, moved along by `by`; undefined if any can't be. */
+function shiftEntities(entities: Json, by: number): Json | undefined {
+  const shifted: Json = {};
+  for (const [kind, list] of Object.entries(entities)) {
+    if (!Array.isArray(list)) return undefined;
+    const moved: Json[] = [];
+    for (const item of list.map(obj)) {
+      const at = item?.indices;
+      if (!Array.isArray(at) || !at.every((n) => typeof n === 'number')) return undefined;
+      moved.push({ ...item, indices: at.map((n: number) => n + by) });
+    }
+    shifted[kind] = moved;
+  }
+  return shifted;
+}
+
 /** Puts a post's whole text where its preview was. Returns whether it did. */
 function expand(tweet: Json, limit: number): boolean {
   const legacy = obj(tweet.legacy);
@@ -29,19 +48,28 @@ function expand(tweet: Json, limit: number): boolean {
   const full = note?.text;
   const preview = legacy?.full_text;
   const range = legacy?.display_text_range;
-  const entities = obj(note?.entity_set);
-  if (!legacy || !note || !entities) return false;
+  const entitySet = obj(note?.entity_set);
+  if (!legacy || !note || !entitySet) return false;
   if (typeof full !== 'string' || typeof preview !== 'string') return false;
-  // A reply's text starts with handles X adds itself; the whole text may not. Left alone.
-  if (!Array.isArray(range) || range[0] !== 0 || typeof range[1] !== 'number') return false;
+  if (!Array.isArray(range)) return false;
+  const [start, end] = range;
+  if (typeof start !== 'number' || typeof end !== 'number') return false;
   // Bold, italics and pictures between paragraphs only exist in the long form.
   if (filled(obj(note.richtext)?.richtext_tags) || filled(note.richtext_tags)) return false;
   if (filled(obj(note.media)?.inline_media) || filled(note.inline_media)) return false;
 
   // X counts in code points, not UTF-16 units.
-  const shown = [...preview].slice(0, range[1]).join('');
+  const chars = [...preview];
+  const shown = chars.slice(start, end).join('');
   if (!full.startsWith(shown.slice(0, 80))) return false;
   if (textSize(full) > textSize(shown) * limit) return false;
+
+  // A reply's preview starts with handles that aren't drawn (the visible range begins after them)
+  // and that the whole text leaves out. They stay in front, and the whole text's entities move.
+  const handles = chars.slice(0, start).join('');
+  if (start !== 0 && !REPLY_HANDLES.test(handles)) return false;
+  const entities = start === 0 ? { ...entitySet } : shiftEntities(entitySet, start);
+  if (!entities) return false;
 
   // Attached media is a link after the visible text, which every media entity points at.
   const legacyEntities = obj(legacy.entities) ?? {};
@@ -52,13 +80,23 @@ function expand(tweet: Json, limit: number): boolean {
   if (media.length && (typeof link !== 'string' || media.some((m) => m?.url !== link))) {
     return false;
   }
-  const length = [...full].length;
+  if (start !== 0) {
+    const mentions = Array.isArray(legacyEntities.user_mentions)
+      ? legacyEntities.user_mentions.filter((mention) => {
+          const at = obj(mention)?.indices;
+          return Array.isArray(at) && at[1] <= start;
+        })
+      : [];
+    const typed = Array.isArray(entities.user_mentions) ? entities.user_mentions : [];
+    entities.user_mentions = [...mentions, ...typed];
+  }
+  const length = start + [...full].length;
   if (typeof link === 'string') {
     for (const item of media) if (item) item.indices = [length + 1, length + 1 + [...link].length];
   }
 
-  legacy.full_text = typeof link === 'string' ? `${full} ${link}` : full;
-  legacy.display_text_range = [0, length];
+  legacy.full_text = typeof link === 'string' ? `${handles}${full} ${link}` : handles + full;
+  legacy.display_text_range = [start, length];
   legacy.entities = { ...legacyEntities, ...entities };
   if (legacyEntities.media) (legacy.entities as Json).media = legacyEntities.media;
   delete tweet.note_tweet;

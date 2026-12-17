@@ -61,6 +61,42 @@ describe('expandPosts', () => {
     });
   });
 
+  it('keeps the handles a reply starts with and moves the whole text along', () => {
+    const link = 'https://t.co/abc';
+    const handles = '@ow @Shpigford ';
+    const start = handles.length;
+    const full = `${PREVIEW} @AmpCode`;
+    const post = longPost(full);
+    const leading = [
+      { screen_name: 'ow', indices: [0, 3] },
+      { screen_name: 'Shpigford', indices: [4, 14] },
+    ];
+    Object.assign(post.legacy, {
+      full_text: `${handles}${PREVIEW} ${link}`,
+      display_text_range: [start, start + 280],
+      entities: {
+        user_mentions: leading,
+        media: [{ url: link, indices: [start + 281, start + 297] }],
+      },
+    });
+    Object.assign(post.note_tweet.note_tweet_results.result.entity_set, {
+      user_mentions: [{ screen_name: 'AmpCode', indices: [281, 289] }],
+    });
+    expect(expandPosts(post, 2)).toBe(1);
+    expect(post.legacy).toMatchObject({
+      full_text: `${handles}${full} ${link}`,
+      display_text_range: [start, start + 289],
+      entities: {
+        user_mentions: [
+          ...leading,
+          { screen_name: 'AmpCode', indices: [start + 281, start + 289] },
+        ],
+        media: [{ indices: [start + 290, start + 306] }],
+      },
+    });
+    expect(post).not.toHaveProperty('note_tweet');
+  });
+
   it.each([
     [
       'formatted text',
@@ -79,9 +115,16 @@ describe('expandPosts', () => {
       },
     ],
     [
-      'a reply, whose preview starts with handles X added',
+      'something other than handles before its visible text',
       (p: ReturnType<typeof longPost>) => {
         p.legacy.display_text_range = [12, 280];
+      },
+    ],
+    [
+      'reply handles and an entity with no position',
+      (p: ReturnType<typeof longPost>) => {
+        p.legacy.full_text = `@ow ${PREVIEW}`;
+        p.legacy.display_text_range = [4, 284];
       },
     ],
     [

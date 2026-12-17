@@ -149,7 +149,7 @@ Hide the rows you never use in a post's ⋯ and Share menus, and drag the rest i
 | Account age on hover cards | Point at a name to see when the account joined ("Joined Jun 2007 · 19 years old"). If it follows thousands of people and almost nobody follows back, it says that too. | On |
 | Clean copy link | Copy link gives the plain link to a post, without X's tracking codes. | On |
 | Counts | Replies, reposts, likes, bookmarks, views and followers can each be shown, shown on hover, or hidden. The buttons keep working. | Shown |
-| Fewer "Show more" links | On Home, shows a long post in full when it's only a little over X's cut-off. You pick how much, from 1.5× to 4× the part X shows. | Off |
+| Fewer "Show more" links | On Home and on a post's page, shows a long post or reply in full when it's only a little over X's cut-off. You pick how much, from 1.5× to 4× the part X shows. | Off |
 | Reply order | Relevant, Recent or Likes for the replies under every post. | X's own |
 | Full timestamps | "Sep 23, 4:24 PM" instead of "2h". | Off |
 | Article date at the top | An article's date and age under its title ("Dec 3, 2026 · 4 days ago"). X only shows it at the very end. | On |
