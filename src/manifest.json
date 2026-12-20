@@ -4,7 +4,7 @@
   "short_name": "Eleven",
   "version": "0.0.0",
   "description": "Fold away bot replies, quiet one person’s reposts and tidy X.com. Makes no requests of its own to X. Unofficial.",
-  "homepage_url": "https://github.com/jaredatch/eleven-for-x",
+  "homepage_url": "https://ja.red/eleven-for-x/",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
