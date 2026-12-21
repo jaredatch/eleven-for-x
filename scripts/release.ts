@@ -26,6 +26,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
  * git history, such as the unpacked source zip itself, zips these.
  */
 const SOURCE = [
+  '.env.local.example',
   '.github',
   '.gitignore',
   'AGENTS.md',

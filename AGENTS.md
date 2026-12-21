@@ -57,6 +57,7 @@ Maintainers: if `private/AGENTS.md` exists in your checkout, read it too before 
 - `npm run check`: typecheck, build, Biome, `web-ext lint`, tests
 - `npm run format`: Biome's fixes, written in place
 - `npm test`: Vitest (jsdom)
+- `npm run stores status` / `npm run stores submit -- --notes <file>`: what each store has, and submitting a tagged release to both (`scripts/stores.ts`; needs `.env.local`). `submit` is public and can't be taken back quietly: only as part of a release a maintainer asked for.
 - `npm run release`: a clean production build and the store zips in `release/` (the steps are in CONTRIBUTING.md). It fails if a tracked top-level file or folder is missing from `SOURCE` in `scripts/release.ts`.
 
 ## Conventions

@@ -24,6 +24,7 @@
     "lists": "node scripts/lists.ts",
     "icons": "node scripts/icons.ts",
     "release": "node scripts/release.ts",
+    "stores": "node --env-file=.env.local scripts/stores.ts",
     "zen": "ELEVEN_FEED=release/lists/accounts-v1.json npm run build:dev && web-ext build --source-dir dist --artifacts-dir release --filename eleven-dev.xpi --overwrite-dest && open -a Zen release/eleven-dev.xpi",
     "firefox": "web-ext run --source-dir dist --start-url https://x.com/home",
     "chrome": "web-ext run --source-dir dist --target chromium --start-url https://x.com/home",

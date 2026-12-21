@@ -66,14 +66,17 @@ For maintainers.
 2. In `CHANGELOG.md`, give the release its date and write the entry for readers.
 3. Run `npm run check`.
 4. Commit (`chore(release): 1.0.0`), tag `v1.0.0`, and push both.
-5. Run `npm run release`. It makes a clean production build and writes three files to `release/`:
+5. Pushing the tag runs the Release workflow, which builds the zips and attaches them to a draft GitHub release with the changelog entry as its notes:
    - `eleven-<version>-chrome.zip` for the Chrome Web Store
    - `eleven-<version>-firefox.zip` for addons.mozilla.org
    - `eleven-<version>-source.zip`, the source AMO asks for because the scripts are bundled
 
-   The two extension zips hold the same scripts. Only `manifest.json` differs: each store gets the keys its browser reads. The builds that were zipped stay in `release/chrome` and `release/firefox`, so load those unpacked for a last look.
-6. **Chrome Web Store:** upload the Chrome zip in the developer dashboard and submit.
-7. **addons.mozilla.org:** upload the Firefox zip, then the source zip when asked whether the code is minified or bundled. In the notes for reviewers, say that `npm ci && npm run release` on Node 24 reproduces the Firefox zip, and paste the `sha256` the script printed.
-8. Pushing the tag also runs the Release workflow, which builds the same zips and attaches them to a draft GitHub release with the changelog entry as its notes. Read it over and publish it.
+   The two extension zips hold the same scripts. Only `manifest.json` differs: each store gets the keys its browser reads.
+6. Run `npm run stores submit -- --notes <file>`. It downloads those zips from the draft and submits them to both stores, with the changelog entry as AMO's release notes and `<file>` as its notes for reviewers. Both go live by themselves once they pass review. If one store fails, fix the cause and run it again: a store that already has the version isn't sent it twice.
+7. Read the draft GitHub release over and publish it.
+
+`npm run stores status` shows what each store is serving and reviewing. Both commands need a `.env.local`: `.env.local.example` says what goes in it. Listing text, screenshots and Chrome's privacy answers are still edited in the store dashboards.
+
+To build the zips on your own machine, run `npm run release`. They land in `release/`, and the builds that were zipped stay in `release/chrome` and `release/firefox`, so load those unpacked for a last look before tagging.
 
 The zips are deterministic: the same sources and the same Node version give the same bytes, so the files from the workflow and from your machine should have matching hashes.
