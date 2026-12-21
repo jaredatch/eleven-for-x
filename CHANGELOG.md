@@ -4,6 +4,8 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-21
+
 ### Interface
 
 - **Condensed sidebar**: the right sidebar at 290px instead of 350px, with tighter spacing in its cards, smaller headings, avatars and buttons, and bios in smaller type. With a wider content width set, the posts get the room and the page stays as wide as it was.
@@ -68,5 +70,6 @@ The first public release, for Firefox 142+ and Chrome 123+ on desktop.
 - Eleven supports X's current web client. On the rewritten client X is rolling out, it switches itself off and says so.
 - Eleven does not hide or filter ads.
 
-[Unreleased]: https://github.com/jaredatch/eleven-for-x/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/jaredatch/eleven-for-x/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.1.0
 [1.0.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.0.0
