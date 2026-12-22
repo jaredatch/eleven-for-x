@@ -30,6 +30,8 @@ export interface TweetMeta {
   mentions?: string[];
   /** The link card under the post, when it has one. */
   card?: TweetCard;
+  /** An ad: Eleven leaves it alone. */
+  promoted?: true;
   text: string;
 }
 
