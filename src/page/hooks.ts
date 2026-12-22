@@ -6,26 +6,28 @@
 // here can't break x.com.
 
 import {
+  cachedPageConfig,
   defaultPageConfig,
   events,
   type MarkdownAsk,
-  PAGE_CONFIG_KEY,
   type PageConfig,
   receive,
   send,
 } from '../core/bridge.ts';
 import { debug } from '../core/log.ts';
+import type { XClient } from '../x/client.ts';
 import { expandPosts } from './expand.ts';
 import { extractEntries, extractTweets, extractUsers, operationOf } from './extract.ts';
 import { extractBottomCursors, Pacer, surfaceOf } from './pace.ts';
 import { extractPosts, PostStore } from './posts.ts';
 
-/** Installs every hook. Called once, and only on the client Eleven supports (see index.ts). */
-export function installHooks() {
-  let config: PageConfig = defaultPageConfig;
-  try {
-    config = { ...defaultPageConfig, ...JSON.parse(localStorage.getItem(PAGE_CONFIG_KEY) ?? '{}') };
-  } catch {}
+let installed = false;
+
+/** Installs every hook, once, and only on a client Eleven runs on (see index.ts). */
+export function installHooks(client: XClient) {
+  if (installed) return;
+  installed = true;
+  let config: PageConfig = cachedPageConfig(client);
   receive<PageConfig>(events.config, (next) => {
     config = { ...defaultPageConfig, ...next };
     // Settings changed (perhaps pacing turned off): don't leave anything waiting on a pill.

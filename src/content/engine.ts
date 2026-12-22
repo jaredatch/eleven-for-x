@@ -1,15 +1,17 @@
 import { loadServices } from '../core/archives.ts';
 import {
+  cachedPageConfig,
   defaultPageConfig,
   events,
-  PAGE_CONFIG_KEY,
   type PageConfig,
+  pageConfigKey,
   receive,
   send,
 } from '../core/bridge.ts';
-import { apply, applyCached, present, unapply } from '../core/classes.ts';
+import { apply, applyCached, present, reapply, unapply } from '../core/classes.ts';
 import { watch } from '../core/dom.ts';
-import type { Feature, FeatureContext } from '../core/feature.ts';
+import { type Feature, type FeatureContext, settingsOn } from '../core/feature.ts';
+import { debug } from '../core/log.ts';
 import { loadMenus } from '../core/menus.ts';
 import { loadPeople, onPeopleChanged } from '../core/people.ts';
 import { parseRoute, type Route } from '../core/route.ts';
@@ -32,7 +34,7 @@ import {
 } from '../core/tweets.ts';
 import { addUsers, type UserMeta } from '../core/users.ts';
 import { features } from '../features/index.ts';
-import { detectClient, recheckClient, saveClient, type XClient } from '../x/client.ts';
+import { followClient, runsOn, saveClient, type XClient } from '../x/client.ts';
 
 interface Running {
   controller: AbortController;
@@ -44,8 +46,11 @@ interface Running {
 let stored: StoredSettings = {};
 let settings: Settings = resolve({}, features);
 let route: Route = parseRoute(location.pathname);
-/** Which of X's clients this page is. On the new one Eleven is switched off (x/client.ts). */
-let client: XClient = 'old';
+/**
+ * Which of X's clients this page is (x/client.ts). Undefined while the page hasn't said, early
+ * in its parsing: nothing is applied or started until it has.
+ */
+let client: XClient | undefined;
 /** Settings have loaded: before that, there is only the cache to go by. */
 let ready = false;
 
@@ -67,7 +72,7 @@ function emit<A extends unknown[]>(listeners: Iterable<(...args: A) => void>, ..
 
 export const getStored = () => stored;
 export const getSettings = () => settings;
-export const getClient = () => client;
+export const getClient = (): XClient => client ?? 'old';
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 /** Serialized snapshots this tab has written whose storage echo hasn't come back yet. */
@@ -108,7 +113,8 @@ export function onSettings(callback: () => void) {
   return () => settingsListeners.delete(callback);
 }
 
-function pageConfig(): PageConfig {
+/** `settings` are the ones for this client (settingsOn). */
+function pageConfig(settings: Settings): PageConfig {
   const config: PageConfig = { ...defaultPageConfig, pace: [] };
   if (!settings.enabled) return config;
   for (const feature of features) {
@@ -164,68 +170,127 @@ function stop(id: string) {
 function refresh(next: StoredSettings) {
   stored = next;
   settings = resolve(stored, features);
-  // X's new client: no classes, no features, and a page config with everything off. Neither
-  // cache is written, so the next page on the old client starts from what was last true there.
-  const off = client === 'new';
-  if (off) {
+  if (client) applySettings(client);
+  emit(settingsListeners);
+}
+
+function applySettings(client: XClient) {
+  const here = settingsOn(settings, features, client);
+  // A page Eleven sits out: no classes, no features, and a page config with everything off. No
+  // cache is written, so the next page Eleven runs on starts from what was last true there.
+  if (!runsOn(client)) {
     unapply();
     send(events.config, defaultPageConfig);
   } else {
-    apply(present(settings, features));
-    const config = pageConfig();
+    apply(present(here, features), client);
+    const config = pageConfig(here);
     try {
-      localStorage.setItem(PAGE_CONFIG_KEY, JSON.stringify(config));
+      localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
     } catch {}
     send(events.config, config);
   }
 
   for (const feature of features) {
     if (!feature.run) continue;
-    const state = settings.features[feature.id];
-    const shouldRun = !off && settings.enabled && state?.on === true;
+    const state = here.features[feature.id];
+    const shouldRun = here.enabled && state?.on === true;
     const current = running.get(feature.id);
     if (current && (!shouldRun || current.key !== JSON.stringify(state?.options))) stop(feature.id);
     if (shouldRun && state && !running.has(feature.id)) start(feature, state);
   }
-
-  emit(settingsListeners);
 }
 
 function navigated() {
   const next = parseRoute(location.pathname);
   if (next.path === route.path) return;
   route = next;
-  if (client === 'old') document.documentElement.dataset.elevenRoute = route.name;
+  mark();
   emit(routeListeners, route);
 }
 
 /**
- * Settles which client this is. `data-eleven-client="new"` on <html> is the gate for what
- * doesn't follow the master switch: the Eleven link in X's menu (core.css, nav.ts).
+ * Eleven's own attributes on <html>. `data-eleven-client="new"` is the gate for what doesn't
+ * follow the master switch: the Eleven link in X's menu (core.css, nav.ts). The route is there
+ * only where features run.
  */
+function mark() {
+  if (!client) return;
+  const { dataset } = document.documentElement;
+  const set = (name: string, value: string | undefined) => {
+    if (dataset[name] === value) return;
+    if (value === undefined) delete dataset[name];
+    else dataset[name] = value;
+  };
+  set('elevenClient', client === 'new' ? 'new' : undefined);
+  set('elevenRoute', runsOn(client) ? route.name : undefined);
+}
+
+/**
+ * On the new client, React's first render takes every attribute off <html>, Eleven's too. This
+ * puts back what is missing before the page is painted. Not needed on the old client, whose
+ * React never touches <html>.
+ */
+let keeper: MutationObserver | undefined;
+
+function keepOnRoot() {
+  if (keeper) return;
+  let since = 0;
+  let count = 0;
+  keeper = new MutationObserver(() => {
+    const root = document.documentElement;
+    reapply();
+    mark();
+    // The settings view sets this one, and removes it when it closes (ui/settings/view.ts).
+    if (document.getElementById('eleven-settings-host') && !('elevenSettings' in root.dataset)) {
+      root.dataset.elevenSettings = '';
+    }
+    // What this callback just changed isn't news. Something that keeps undoing it all the same
+    // wins in the end: two observers answering each other would freeze the page.
+    const restored = keeper?.takeRecords().length;
+    if (!restored) return;
+    const now = Date.now();
+    if (now - since > 1000) {
+      since = now;
+      count = 0;
+    }
+    if (++count < 20) return;
+    debug('<html> keeps being changed back; leaving it');
+    keeper?.disconnect();
+  });
+  // Its attributes, and its children for the <style> with Eleven's variables.
+  keeper.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class', 'data-eleven-client', 'data-eleven-route', 'data-eleven-settings'],
+    childList: true,
+  });
+}
+
+/** Settles which client this is. Called again if the page turns out to be the other one. */
 function setClient(next: XClient) {
+  // Started again for the other client, and all of them, so that they start in their order.
+  for (const id of [...running.keys()]) stop(id);
   client = next;
-  const root = document.documentElement;
-  if (next === 'new') {
-    root.dataset.elevenClient = 'new';
-    delete root.dataset.elevenRoute;
-  } else {
-    delete root.dataset.elevenClient;
-    root.dataset.elevenRoute = route.name;
+  mark();
+  if (next === 'new') keepOnRoot();
+  else {
+    keeper?.disconnect();
+    keeper = undefined;
   }
   saveClient(next).catch(() => {});
   if (ready) return refresh(stored);
-  if (next === 'new') {
+  if (runsOn(next)) {
+    applyCached(next);
+    send(events.config, cachedPageConfig(next));
+  } else {
     unapply();
     send(events.config, defaultPageConfig);
-  } else applyCached();
+  }
   // The settings may already be open (a deep link), with or without the notice.
   emit(settingsListeners);
 }
 
 export async function boot() {
-  setClient(detectClient());
-  recheckClient(client, setClient);
+  followClient(setClient);
 
   receive(events.navigate, navigated);
   window.addEventListener('popstate', navigated);

@@ -4,6 +4,8 @@
  * which crosses Firefox's Xray boundary without cloneInto().
  */
 
+import type { XClient } from '../x/client.ts';
+
 /** Feeds whose infinite scroll Eleven paces (see page/pace.ts). */
 export type PacedSurface = 'replies' | 'timeline' | 'search';
 
@@ -35,7 +37,23 @@ export const defaultPageConfig: PageConfig = {
   markdown: false,
 };
 
+/**
+ * Where each client's config is kept. Apart, so a page on one never starts with the request
+ * edits of the other; the old client's key is the one from before there were two.
+ */
 export const PAGE_CONFIG_KEY = 'eleven:page-config';
+export const pageConfigKey = (client: XClient) =>
+  client === 'new' ? `${PAGE_CONFIG_KEY}:new` : PAGE_CONFIG_KEY;
+
+/** The config the last page on this client had, for before the settings have loaded. */
+export function cachedPageConfig(client: XClient): PageConfig {
+  try {
+    const cached = JSON.parse(localStorage.getItem(pageConfigKey(client)) ?? '{}');
+    return { ...defaultPageConfig, ...cached };
+  } catch {
+    return defaultPageConfig;
+  }
+}
 
 export const events = {
   /** content → page: PageConfig */

@@ -121,7 +121,7 @@ beforeAll(() => {
   window.fetch = fetchSpy as unknown as typeof window.fetch;
 
   localStorage.setItem(PAGE_CONFIG_KEY, JSON.stringify(defaultPageConfig));
-  installHooks();
+  installHooks('old');
   callsAtInstall = counts();
 });
 

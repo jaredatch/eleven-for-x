@@ -1,5 +1,7 @@
+import { runsOn, type XClient } from '../x/client.ts';
 import type { PageConfig } from './bridge.ts';
 import type { Route } from './route.ts';
+import type { ResolvedFeature, Settings } from './settings.ts';
 
 interface BaseOption {
   label: string;
@@ -76,6 +78,12 @@ export interface Feature<O extends OptionSchema = OptionSchema> {
    * is (`neutral`; for a toggle it is off).
    */
   default: boolean | 'options';
+  /**
+   * What works on X's new client (x/client.ts). Missing: nothing. `true`: all of it. A list: the
+   * feature with only these options; the others count as neutral there. An option that has no
+   * neutral value can't be left out of the list (tests/registry.test.ts).
+   */
+  newClient?: true | readonly string[];
   keywords?: string[];
   options?: O;
   /** A live line under the description in the settings panel, e.g. a running count. */
@@ -95,4 +103,52 @@ export function defineFeature<const O extends OptionSchema = Record<never, Optio
 /** Whether `value` leaves X as it is: a toggle that is off, or an option at its `neutral`. */
 export function isNeutral(option: Option, value: OptionValue | undefined): boolean {
   return option.type === 'toggle' ? value !== true : value === option.neutral;
+}
+
+/** Whether a feature, or one of its options, works on this client. */
+export function supports(feature: Feature, client: XClient, option?: string): boolean {
+  if (client === 'old' || feature.newClient === true) return true;
+  if (!feature.newClient) return false;
+  return option === undefined || feature.newClient.includes(option);
+}
+
+/**
+ * A feature's state on this client: as the reader set it, except that what the client doesn't
+ * support is off or neutral. Classes, page config, run() and the settings all go by this.
+ */
+export function stateOn(
+  feature: Feature,
+  state: ResolvedFeature,
+  client: XClient,
+): ResolvedFeature {
+  if (!runsOn(client) || !supports(feature, client)) return { ...state, on: false };
+  const schema = Object.entries(feature.options ?? {});
+  const options = { ...state.options };
+  let { on } = state;
+  for (const [key, option] of schema) {
+    if (supports(feature, client, key)) continue;
+    const neutral = option.type === 'toggle' ? false : option.neutral;
+    // Nothing stands for "leave X alone", so the feature can't run without this option.
+    if (neutral === undefined) on = false;
+    else options[key] = neutral;
+  }
+  // A list of choices is on because of one of them, which may just have been taken away.
+  if (feature.default === 'options') {
+    on &&= schema.some(([key, option]) => !isNeutral(option, options[key]));
+  }
+  return { on, options };
+}
+
+/** The reader's settings as they apply on this client. */
+export function settingsOn(
+  settings: Settings,
+  features: readonly Feature[],
+  client: XClient,
+): Settings {
+  const states: Settings['features'] = {};
+  for (const feature of features) {
+    const state = settings.features[feature.id];
+    if (state) states[feature.id] = stateOn(feature, state, client);
+  }
+  return { enabled: settings.enabled && runsOn(client), features: states };
 }

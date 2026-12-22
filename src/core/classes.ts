@@ -1,3 +1,4 @@
+import type { XClient } from '../x/client.ts';
 import type { Feature } from './feature.ts';
 import type { Settings } from './settings.ts';
 
@@ -16,6 +17,7 @@ export interface Presentation {
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+/** `settings` are the ones for the page's client (settingsOn in feature.ts). */
 export function present(settings: Settings, features: readonly Feature[]): Presentation {
   const classes: string[] = [];
   const vars: Record<string, string> = {};
@@ -39,7 +41,9 @@ export function present(settings: Settings, features: readonly Feature[]): Prese
   return { classes, vars };
 }
 
-const CACHE_KEY = 'eleven:presentation';
+/** Kept per client, so neither starts with the other's classes. The old client's key came first. */
+const cacheKey = (client: XClient) =>
+  client === 'new' ? 'eleven:presentation:new' : 'eleven:presentation';
 let applied: Presentation = { classes: [], vars: {} };
 let varsStyle: HTMLStyleElement | undefined;
 
@@ -47,7 +51,8 @@ let varsStyle: HTMLStyleElement | undefined;
  * Applies a presentation to <html>, touching only what changed. Variables live in our own
  * <style> rather than <html style>, which X writes to.
  */
-export function apply(next: Presentation, root = document.documentElement) {
+export function apply(next: Presentation, client: XClient) {
+  const root = document.documentElement;
   const keep = new Set(next.classes);
   for (const name of applied.classes) if (!keep.has(name)) root.classList.remove(name);
   root.classList.add(...next.classes);
@@ -59,27 +64,39 @@ export function apply(next: Presentation, root = document.documentElement) {
 
   applied = next;
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(next));
+    localStorage.setItem(cacheKey(client), JSON.stringify(next));
   } catch {}
 }
 
+/** Puts back what is missing of the applied presentation, when X has wiped <html>. */
+export function reapply() {
+  const root = document.documentElement;
+  const missing = applied.classes.filter((name) => !root.classList.contains(name));
+  if (missing.length) root.classList.add(...missing);
+  if (applied.classes.length && varsStyle && !varsStyle.isConnected) root.append(varsStyle);
+}
+
 /**
- * Re-applies the last presentation synchronously at document_start, before storage has
- * answered, so X never paints un-customized.
+ * Re-applies the client's last presentation synchronously at document_start, before storage has
+ * answered, so X never paints un-customized. With none, nothing of another client's is left.
  */
-export function applyCached() {
+export function applyCached(client: XClient) {
   try {
-    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null') as Presentation | null;
-    if (cached && Array.isArray(cached.classes)) apply(cached);
+    const cached = JSON.parse(
+      localStorage.getItem(cacheKey(client)) ?? 'null',
+    ) as Presentation | null;
+    if (cached && Array.isArray(cached.classes)) return apply(cached, client);
   } catch {}
+  unapply();
 }
 
 /**
  * Takes every Eleven class and variable off <html>, including classes this page load didn't
- * apply. The cache is left alone: this is for a page Eleven sits out (X's new client, see
+ * apply. The caches are left alone: this is for a page Eleven sits out (X's new client, see
  * x/client.ts), not a change of settings.
  */
-export function unapply(root = document.documentElement) {
+export function unapply() {
+  const root = document.documentElement;
   for (const name of [...root.classList]) {
     if (name === 'eleven' || name.startsWith('eleven-')) root.classList.remove(name);
   }
