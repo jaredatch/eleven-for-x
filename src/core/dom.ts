@@ -72,6 +72,15 @@ export function watch(selector: string, callback: (el: HTMLElement) => void, sig
   observer.observe(document, { childList: true, subtree: true });
 }
 
+/** Has every watch that matches an element look at it again: X put something else in it. */
+export function recheck(el: Element) {
+  for (const w of watches) {
+    if (!el.matches(w.selector)) continue;
+    w.seen.delete(el);
+    check(w, el);
+  }
+}
+
 /** The tweet id of a timeline `article[data-testid="tweet"]`, from its timestamp permalink. */
 export function tweetIdOf(article: Element): string | undefined {
   const link = article.querySelector('a[href*="/status/"] time')?.closest('a');

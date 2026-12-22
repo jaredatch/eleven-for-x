@@ -6,11 +6,16 @@
  * features that use this declare `pace` from page() (see page/pace.ts).
  *
  * Under a post, a run of collapsed replies becomes one line ("18 replies collapsed · show"):
- * the first post of the run draws it and the rest take no room. Clicking it brings back the
+ * one post of the run draws it and the rest take no room (runs.ts). Clicking it brings back the
  * individual lines, each with its reason.
  *
  * Also under a post, the replies that answer a collapsed or hidden reply go with it (`hideAnswers`):
  * an answer to something the reader isn't shown reads as noise, and its thread line leads nowhere.
+ *
+ * X's new client mounts and unmounts rows one by one, so there Eleven remembers what is folded,
+ * into which run and under which reply (`folds`, runs.ts, `answers`): a row leaving or coming
+ * back never changes the height of another. X's old client keeps all of that mounted together,
+ * and nothing is remembered.
  *
  * An ad is never treated, hidden as an answer, or part of a run.
  *
@@ -24,6 +29,8 @@
  */
 
 import { type Part, xPage } from '../x/page.ts';
+import { recheck } from './dom.ts';
+import { arrange, forgetRuns, openRun, pruneRuns, type Run, runOf, splitRun } from './runs.ts';
 import { countFiltered } from './stats.ts';
 import { getTweet } from './tweets.ts';
 
@@ -67,6 +74,7 @@ export function restore(id: string) {
     release(el, el.dataset.elevenCollapsed ?? el.dataset.elevenHidden ?? '');
   }
   showContext(id);
+  scheduleRegroup();
 }
 
 /** Brings back the posts hidden along with post `id` (see `treat`'s `under`). */
@@ -77,14 +85,32 @@ function showContext(id: string) {
 }
 let listening = false;
 
-/** Runs shorter than this stay as individual lines: their reasons are worth more than the room. */
-const GROUP_MIN = 3;
-
-/** Tweet id of the post drawing a group's line → the tweets in that group. */
-const groups = new Map<string, string[]>();
-/** Tweets whose group the reader opened back into individual lines. */
-const ungrouped = new Set<string>();
+/**
+ * What is folded now, on the page or scrolled away from it: tweet id → by whom, and whether as a
+ * line. Kept by `regroup` once features are done with their pass, so a post they release and
+ * treat again never leaves it. Not posts hidden with another one (`under`, answers).
+ */
+const folds = new Map<string, { owner: string; line: boolean }>();
+/** Reply hidden because the post it answers is folded → that post. */
+const answers = new Map<string, string>();
+/** The posts mounted at the last pass → the place of their row in the list. */
+let mounted = new Map<string, string | undefined>();
+/** The same for every post met on this page, to tell when X rearranges the list. */
+const places = new Map<string, string>();
+/** The page all of that is about. */
+let where = '';
 let regrouping = false;
+
+/** Whether a post is folded now: treated, and not shown again by the reader. */
+const folded = (id: string) => folds.has(id) && !expanded.has(id) && !restored.has(id);
+
+function forget() {
+  folds.clear();
+  answers.clear();
+  places.clear();
+  mounted = new Map();
+  forgetRuns();
+}
 
 /** Whether a post shows as a collapsed line (or would, if it weren't folded into a group). */
 const collapsed = (el: HTMLElement) =>
@@ -100,21 +126,6 @@ function setGroup(el: HTMLElement, label?: string, grouped = false) {
   else if (el.dataset.elevenGrouped === undefined) el.dataset.elevenGrouped = '';
 }
 
-function applyRun(run: HTMLElement[]) {
-  const ids = run.map((el) => el.dataset.elevenFor ?? '');
-  if (run.length < GROUP_MIN || ids.some((id) => ungrouped.has(id))) {
-    for (const el of run) setGroup(el);
-    return;
-  }
-  // The first mounted post draws the line. The rest sit at its bottom edge with no height (1px a
-  // row on the new client), so X mounts and unmounts them together with it.
-  groups.set(ids[0] ?? '', ids);
-  run.forEach((el, i) => {
-    if (i === 0) setGroup(el, `${run.length} replies collapsed · show`);
-    else setGroup(el, undefined, true);
-  });
-}
-
 /** The owner of posts hidden because the post they answer is: no feature's, so none releases it. */
 const ANSWERS = 'answers';
 
@@ -128,123 +139,260 @@ const ANSWERS = 'answers';
  * Sets attributes directly: `treat` and `release` would schedule this pass again.
  */
 function hideAnswers(parts: Part[], onStatus: boolean) {
-  const about = location.pathname.match(/\/status\/(\d+)/)?.[1];
-  const viewer = xPage().viewer();
+  const page = xPage();
+  const about = statusId();
+  const viewer = page.viewer();
   /** The treated post the ones below may answer, and the posts hidden under it so far. */
   let root: string | undefined;
   const chain = new Set<string>();
   for (const { el } of parts) {
     const mine = el.dataset.elevenHidden === ANSWERS;
     const treated = collapsed(el) || el.dataset.elevenHidden !== undefined;
-    if (treated && !mine) {
+    const id = onStatus && (root || answers.size) ? page.idOf(el) : undefined;
+    const post = id ? getTweet(id) : undefined;
+    const known = id ? answers.get(id) : undefined;
+    // Known to answer a folded post, which may have scrolled away. A feature that got to the
+    // reply first when it came back doesn't change that.
+    const under = id && known && folded(known) && !expanded.has(id) ? known : undefined;
+    if (treated && !mine && !under) {
       chain.clear();
       // A post hidden as context for another (`under`) is not one to answer.
       root = el.dataset.elevenUnder === undefined ? el.dataset.elevenFor : undefined;
       if (root) chain.add(root);
       continue;
     }
-    const id = onStatus && root ? xPage().idOf(el) : undefined;
-    const post = id ? getTweet(id) : undefined;
-    if (
+    const answersRoot =
       root &&
       post?.replyToId &&
       chain.has(post.replyToId) &&
-      (mine || el.dataset.elevenCollapsed === undefined) &&
+      (mine || el.dataset.elevenCollapsed === undefined)
+        ? root
+        : undefined;
+    const to = under ?? answersRoot;
+    if (
+      to &&
+      post &&
       post.id !== about &&
       post.handle.toLowerCase() !== viewer &&
       !restored.has(post.id) &&
       !isAd(el, post.id)
     ) {
-      chain.add(post.id);
-      if (!mine || el.dataset.elevenUnder !== root) {
+      if (root !== to) chain.clear();
+      root = to;
+      chain.add(to).add(post.id);
+      answers.set(post.id, to);
+      folds.delete(post.id);
+      if (!mine || el.dataset.elevenUnder !== to) {
+        strip(el);
         el.dataset.elevenFor = post.id;
-        el.dataset.elevenUnder = root;
+        el.dataset.elevenUnder = to;
         el.dataset.elevenHidden = ANSWERS;
       }
       continue;
     }
     root = undefined;
     chain.clear();
-    if (mine) {
-      delete el.dataset.elevenFor;
-      delete el.dataset.elevenUnder;
-      delete el.dataset.elevenHidden;
-    }
+    if (id) answers.delete(id);
+    if (mine) strip(el);
   }
+}
+
+const statusId = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
+
+/** Brings what is remembered in line with the page, or starts over. */
+function takeStock(lists: Part[][], onStatus: boolean) {
+  const page = xPage();
+  // A photo opened over a post has an address of its own; it is still that post's page.
+  const here = statusId() ?? location.pathname;
+  const now = new Map<string, string | undefined>();
+  const posts = lists.flat().filter(({ kind }) => kind === 'post');
+  if (page.client === 'new') for (const { el, at } of posts) now.set(page.idOf(el) ?? '', at);
+  // X sorted the replies again, or put one in or took one out: what is remembered of the rows
+  // that aren't mounted may be wrong, and could leave a run without its line.
+  const moved = [...now].some(([id, at]) => places.has(id) && places.get(id) !== at);
+  if (page.client === 'old' || !onStatus || here !== where || moved) forget();
+  where = here;
+  for (const [id, at] of now) if (at !== undefined) places.set(id, at);
+
+  for (const { el } of lists.flat()) {
+    const { elevenFor: id, elevenCollapsed, elevenHidden, elevenUnder } = el.dataset;
+    const owner = elevenCollapsed ?? elevenHidden;
+    if (id && owner && elevenUnder === undefined) {
+      folds.set(id, { owner, line: elevenCollapsed !== undefined });
+    } else if (owner !== ANSWERS) folds.delete(page.idOf(el) ?? '');
+  }
+  return now;
 }
 
 function regroup() {
   regrouping = false;
-  groups.clear();
   const onStatus = document.documentElement.dataset.elevenRoute === 'status';
-  for (const parts of xPage().timelines()) {
-    hideAnswers(parts, onStatus);
-    groupRuns(parts, onStatus);
-  }
+  const lists = xPage().timelines();
+  const now = takeStock(lists, onStatus);
+  for (const parts of lists) hideAnswers(parts, onStatus);
+  pruneRuns((id) => folded(id) && folds.get(id)?.line === true);
+  for (const parts of lists) groupRuns(parts, onStatus);
+  mounted = now;
+  nameLines();
 }
 
 function groupRuns(parts: Part[], onStatus: boolean) {
-  let run: HTMLElement[] = [];
-  const end = () => {
-    if (run.length) applyRun(run);
-    run = [];
-  };
+  const idOf = (el: HTMLElement) => el.dataset.elevenFor ?? '';
+  const stretches: HTMLElement[][] = [];
+  let stretch: HTMLElement[] | undefined;
   for (const { el, kind } of parts) {
     if (onStatus && collapsed(el)) {
-      run.push(el);
+      if (!stretch) {
+        stretch = [];
+        stretches.push(stretch);
+      }
+      stretch.push(el);
       continue;
     }
     setGroup(el);
     // Hidden posts and the empty cells X puts between replies take no room, so they don't
     // break a run. Anything else does.
-    if (el.dataset.elevenHidden === undefined && kind !== 'gap') end();
+    if (el.dataset.elevenHidden === undefined && kind !== 'gap') stretch = undefined;
   }
-  end();
+
+  // A run remembered as one that something showing now stands in the middle of.
+  const above = new Set<Run>();
+  for (const ids of stretches.map((els) => els.map(idOf))) {
+    for (const id of ids) {
+      const run = runOf(id);
+      if (run && above.delete(run)) splitRun(id);
+    }
+    for (const id of ids) {
+      const run = runOf(id);
+      if (run) above.add(run);
+    }
+  }
+
+  for (const els of stretches) {
+    arrange(els.map(idOf), (id) => mounted.has(id));
+    for (const el of els) {
+      const run = runOf(idOf(el));
+      if (run?.leader === idOf(el)) setGroup(el, `${run.ids.length} replies collapsed · show`);
+      else setGroup(el, undefined, run !== undefined);
+    }
+  }
+}
+
+/**
+ * On the new client a folded line is the post itself, which can take focus: a screen reader would
+ * read out the post that isn't shown, because X names it after its parts (`aria-labelledby`). It
+ * gets the line's words instead, and X's attribute back as it was when the post is shown.
+ */
+function nameLines() {
+  for (const el of document.querySelectorAll<HTMLElement>(
+    '[role="article"][data-eleven-collapsed], [data-eleven-labelledby]',
+  )) {
+    const theirs = el.getAttribute('aria-labelledby');
+    const ours = el.dataset.elevenLabelledby !== undefined;
+    if (collapsed(el) && el.dataset.elevenGrouped === undefined) {
+      // Named some other way than X's posts are: left alone.
+      if (!ours && (theirs === null || el.hasAttribute('aria-label'))) continue;
+      if (theirs !== null) {
+        el.dataset.elevenLabelledby = theirs;
+        el.removeAttribute('aria-labelledby');
+      }
+      el.setAttribute('aria-label', el.dataset.elevenGroup ?? el.dataset.elevenLabel ?? '');
+    } else if (ours) {
+      if (theirs === null) el.setAttribute('aria-labelledby', el.dataset.elevenLabelledby ?? '');
+      el.removeAttribute('aria-label');
+      delete el.dataset.elevenLabelledby;
+    }
+  }
 }
 
 /** Regroups once the feature that is treating posts has finished its pass, before paint. */
 function scheduleRegroup() {
+  listen();
   if (regrouping) return;
   regrouping = true;
   queueMicrotask(regroup);
 }
 
+const LINE = '[data-eleven-collapsed]:not([data-eleven-open])';
+
+/** Opens a collapsed line: a run's into its individual lines, a post's into the post. */
+function open(el: HTMLElement) {
+  const id = el.dataset.elevenFor;
+  const run = id && el.dataset.elevenGroup !== undefined ? runOf(id) : undefined;
+  if (run) openRun(run);
+  else {
+    el.setAttribute('data-eleven-open', '');
+    if (id) {
+      expanded.add(id);
+      showContext(id);
+    }
+  }
+  scheduleRegroup();
+}
+
 function listen() {
   if (listening) return;
   listening = true;
-  // X unmounting the post that draws a group's line hands the line to the next one. On the new
-  // client what leaves is a row with the posts in it, and a folded post's row can leave before
-  // the ones holding its answers do, so there any treated post leaving counts.
+  // X unmounting the post that draws a group's line hands the line to the next one on the old
+  // client. On the new one what leaves is a row with the posts in it, and one that comes back can
+  // be remembered as folded with a post no feature is about to treat.
   new MutationObserver((mutations) => {
-    for (const { removedNodes } of mutations) {
-      for (const node of removedNodes) {
-        if (!(node instanceof Element)) continue;
-        const left = xPage().client === 'new' ? '[data-eleven-for]' : '[data-eleven-group]';
-        if (node.matches(left) || node.querySelector(left)) scheduleRegroup();
+    for (const { type, target, addedNodes, removedNodes } of mutations) {
+      if (type === 'attributes') {
+        // X put another post in the same element: whatever is on it was about the last one, and
+        // features only look at an element once unless told to.
+        if (!(target instanceof HTMLElement) || !target.matches(xPage().post)) continue;
+        strip(target);
+        recheck(target);
+        scheduleRegroup();
+        continue;
+      }
+      const { client, post } = xPage();
+      const holds = (node: Node, selector: string) =>
+        node instanceof Element && (node.matches(selector) || !!node.querySelector(selector));
+      const left = client === 'new' ? '[data-eleven-for]' : '[data-eleven-group]';
+      if (
+        [...removedNodes].some((node) => holds(node, left)) ||
+        (client === 'new' && [...addedNodes].some((node) => holds(node, post)))
+      ) {
+        scheduleRegroup();
       }
     }
-  }).observe(document, { childList: true, subtree: true });
+  }).observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['data-href'],
+  });
   // Capture phase, so expanding a placeholder doesn't also open the post underneath.
   document.addEventListener(
     'click',
     (event) => {
-      const el = (event.target as Element | null)?.closest?.<HTMLElement>(
-        '[data-eleven-collapsed]:not([data-eleven-open])',
-      );
+      const el = (event.target as Element | null)?.closest?.<HTMLElement>(LINE);
       if (!el) return;
       event.preventDefault();
       event.stopPropagation();
-      const group = el.dataset.elevenGroup !== undefined && groups.get(el.dataset.elevenFor ?? '');
-      if (group) {
-        for (const id of group) ungrouped.add(id);
-      } else {
-        el.setAttribute('data-eleven-open', '');
-        if (el.dataset.elevenFor) {
-          expanded.add(el.dataset.elevenFor);
-          showContext(el.dataset.elevenFor);
-        }
-      }
-      scheduleRegroup();
+      open(el);
+    },
+    true,
+  );
+  // A line has the focus only on the new client, where it is the post itself: Enter would be
+  // X's, and open the post's page. On window, to be ahead of listeners X has on the document.
+  let pressed: EventTarget | null = null;
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      const { target, key } = event;
+      if ((key !== 'Enter' && key !== ' ') || !(target instanceof HTMLElement)) return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      // Held down, the key goes on after the line has opened.
+      const held = event.repeat && target === pressed;
+      if (!held && !target.matches(LINE)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.repeat) return;
+      pressed = target;
+      open(target);
     },
     true,
   );
@@ -273,7 +421,6 @@ export function treat(
   }
   const current = el.dataset.elevenCollapsed ?? el.dataset.elevenHidden;
   if (current && current !== owner) return false; // Another feature got here first.
-  listen();
   release(el, owner);
   if (restored.has(tweetId)) return false;
   if (under !== undefined) {
@@ -299,7 +446,11 @@ export function treat(
 /** Removes `owner`'s treatment from a post. */
 export function release(el: HTMLElement, owner: string) {
   scheduleRegroup();
-  if (el.dataset.elevenCollapsed !== owner && el.dataset.elevenHidden !== owner) return;
+  if (el.dataset.elevenCollapsed === owner || el.dataset.elevenHidden === owner) strip(el);
+}
+
+/** Takes a treatment off a post, whoever's it is. */
+function strip(el: HTMLElement) {
   for (const name of [
     'elevenCollapsed',
     'elevenHidden',
@@ -315,6 +466,8 @@ export function release(el: HTMLElement, owner: string) {
 /** Removes every treatment `owner` applied, e.g. when its feature is switched off. */
 export function releaseAll(owner: string) {
   for (const [id, entry] of log) if (entry.owner === owner) log.delete(id);
+  for (const [id, fold] of folds) if (fold.owner === owner) folds.delete(id);
+  scheduleRegroup();
   for (const el of document.querySelectorAll<HTMLElement>(
     `[data-eleven-collapsed="${owner}"], [data-eleven-hidden="${owner}"]`,
   )) {
