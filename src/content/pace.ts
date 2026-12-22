@@ -60,7 +60,8 @@ function show(surface: PacedSurface) {
   (document.body ?? document.documentElement).append(host);
 }
 
-export function startPacePill() {
-  receive<PacedSurface>(events.paceHeld, show);
-  receive(events.paceCleared, hide);
+export function startPacePill(signal?: AbortSignal) {
+  receive<PacedSurface>(events.paceHeld, show, signal);
+  receive(events.paceCleared, hide, signal);
+  signal?.addEventListener('abort', hide, { once: true });
 }

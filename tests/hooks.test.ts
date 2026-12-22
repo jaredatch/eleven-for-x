@@ -393,8 +393,208 @@ describe('new-client fetch hooks', () => {
       const result = await window.fetch(apiUrl('HomeTimeline'), { method: 'POST', body: '{}' });
       expect(result).toBe(response);
       expect(await result.json()).toEqual({ ok: true });
+
+      setConfig({ pace: ['timeline'] });
+      const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
+      const brokenSignal = {
+        aborted: false,
+        addEventListener() {
+          throw new Error('broken signal');
+        },
+        removeEventListener() {},
+      } as unknown as AbortSignal;
+
+      const okResponse = new Response('{"still":"ok"}', { status: 200 });
+      fetchSpy.mockResolvedValueOnce(okResponse);
+      const afterBroken = await window.fetch(apiUrl('HomeTimeline'), {
+        method: 'POST',
+        body: pageBody(nextCursor),
+        signal: brokenSignal,
+      });
+      expect(afterBroken).toBe(okResponse);
+      expect(counts().fetch).toBe(1 + sent + 1);
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it('drops a held fetch when init.signal aborts, rejects with its reason, and clears the pill', async () => {
+    setConfig({ pace: ['timeline'] });
+    const pace = trackPace();
+    const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
+
+    const controller = new AbortController();
+    const addSpy = vi.spyOn(controller.signal, 'addEventListener');
+    const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+
+    const heldPromise = window.fetch(apiUrl('HomeTimeline'), {
+      method: 'POST',
+      body: pageBody(nextCursor),
+      signal: controller.signal,
+    });
+    expect(counts().fetch).toBe(sent);
+    expect(pace.held).toEqual(['timeline']);
+    expect(addSpy).toHaveBeenCalledWith('abort', expect.any(Function), { once: true });
+
+    const reason = new DOMException('cancelled by router', 'AbortError');
+    controller.abort(reason);
+    await expect(heldPromise).rejects.toBe(reason);
+
+    expect(counts().fetch).toBe(sent);
+    expect(pace.cleared()).toBe(1);
+    expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+
+    // Releasing afterwards never sends the aborted request or emits a duplicate clear.
+    send(events.paceRelease);
+    await flushMicrotasks();
+    expect(counts().fetch).toBe(sent);
+    expect(pace.cleared()).toBe(1);
+  });
+
+  it('drops a held fetch when a Request signal aborts', async () => {
+    setConfig({ pace: ['replies'] });
+    const pace = trackPace();
+    const { nextCursor, sent } = await exhaustFetchPacer('TweetDetail', 'GET', {
+      focalTweetId: '77',
+    });
+
+    const controller = new AbortController();
+    const req = new Request(apiUrl('TweetDetail', { focalTweetId: '77', cursor: nextCursor }), {
+      method: 'GET',
+      signal: controller.signal,
+    });
+
+    const heldPromise = window.fetch(req);
+    expect(counts().fetch).toBe(sent);
+    expect(pace.held).toEqual(['replies']);
+
+    controller.abort();
+    await expect(heldPromise).rejects.toBe(controller.signal.reason);
+    expect(counts().fetch).toBe(sent);
+    expect(pace.cleared()).toBe(1);
+  });
+
+  it('keeps other held fetches unaffected when one aborts, and removes listeners on release', async () => {
+    setConfig({ pace: ['timeline'] });
+    const pace = trackPace();
+    const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
+
+    const first = new AbortController();
+    const second = new AbortController();
+    const secondRemove = vi.spyOn(second.signal, 'removeEventListener');
+
+    const p1 = window.fetch(apiUrl('HomeTimeline'), {
+      method: 'POST',
+      body: pageBody(nextCursor),
+      signal: first.signal,
+    });
+    const p2 = window.fetch(apiUrl('HomeTimeline'), {
+      method: 'POST',
+      body: pageBody(nextCursor),
+      signal: second.signal,
+    });
+    expect(counts().fetch).toBe(sent);
+    expect(pace.held).toEqual(['timeline']);
+
+    first.abort('first gone');
+    await expect(p1).rejects.toBe('first gone');
+    // Second request is still waiting, so the pill stays up.
+    expect(pace.cleared()).toBe(0);
+    expect(counts().fetch).toBe(sent);
+
+    send(events.paceRelease);
+    await p2;
+    expect(counts().fetch).toBe(sent + 1);
+    expect(pace.cleared()).toBe(1);
+    expect(secondRemove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
+  it('never holds a fetch whose signal is already aborted', async () => {
+    setConfig({ pace: ['timeline'] });
+    const pace = trackPace();
+    const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
+
+    const controller = new AbortController();
+    controller.abort('already aborted');
+    fetchSpy.mockRejectedValueOnce(controller.signal.reason);
+
+    await expect(
+      window.fetch(apiUrl('HomeTimeline'), {
+        method: 'POST',
+        body: pageBody(nextCursor),
+        signal: controller.signal,
+      }),
+    ).rejects.toBe('already aborted');
+
+    expect(counts().fetch).toBe(sent + 1);
+    expect(pace.held).toEqual([]);
+    expect(pace.cleared()).toBe(0);
+  });
+
+  it('does not send a held fetch that X aborts right after pushState, and clears the pill', async () => {
+    vi.useFakeTimers();
+    try {
+      setConfig({ pace: ['timeline'] });
+      const pace = trackPace();
+      const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
+
+      const controller = new AbortController();
+      const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+      const heldPromise = window.fetch(apiUrl('HomeTimeline'), {
+        method: 'POST',
+        body: pageBody(nextCursor),
+        signal: controller.signal,
+      });
+      expect(pace.held).toEqual(['timeline']);
+      expect(counts().fetch).toBe(sent);
+
+      // X navigates away, then aborts the old page's fetch during unmount cleanup.
+      history.pushState(null, '', '/alice/status/1');
+      expect(pace.cleared()).toBe(1);
+      expect(counts().fetch).toBe(sent);
+
+      vi.advanceTimersByTime(20);
+      controller.abort('unmounted');
+      await expect(heldPromise).rejects.toBe('unmounted');
+
+      vi.advanceTimersByTime(500);
+      await flushMicrotasks();
+      expect(counts().fetch).toBe(sent);
+      expect(pace.cleared()).toBe(1);
+      expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      history.replaceState(null, '', '/');
+      vi.useRealTimers();
+    }
+  });
+
+  it('still releases a held fetch after navigation if X never aborts it', async () => {
+    vi.useFakeTimers();
+    try {
+      setConfig({ pace: ['timeline'] });
+      const pace = trackPace();
+      const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
+
+      const controller = new AbortController();
+      const removeSpy = vi.spyOn(controller.signal, 'removeEventListener');
+      const heldPromise = window.fetch(apiUrl('HomeTimeline'), {
+        method: 'POST',
+        body: pageBody(nextCursor),
+        signal: controller.signal,
+      });
+      expect(pace.held).toEqual(['timeline']);
+
+      history.pushState(null, '', '/explore');
+      expect(pace.cleared()).toBe(1);
+      expect(counts().fetch).toBe(sent);
+
+      vi.advanceTimersByTime(150);
+      await heldPromise;
+      expect(counts().fetch).toBe(sent + 1);
+      expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+    } finally {
+      history.replaceState(null, '', '/');
+      vi.useRealTimers();
     }
   });
 });

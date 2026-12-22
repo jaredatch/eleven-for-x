@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { startPacePill } from '../src/content/pace.ts';
+import { events, receive, send } from '../src/core/bridge.ts';
 import { extractBottomCursors, Pacer, surfaceOf } from '../src/page/pace.ts';
 
 const options = { limit: 3, windowMs: 10_000, graceMs: 1_000 };
@@ -103,5 +105,36 @@ describe('extractBottomCursors', () => {
       },
     };
     expect(extractBottomCursors(response)).toEqual(['bottom-cursor']);
+  });
+});
+
+describe('startPacePill', () => {
+  let scope = new AbortController();
+
+  afterEach(() => {
+    scope.abort();
+    scope = new AbortController();
+  });
+
+  it('shows the pill when held, removes it on paceCleared, and releases on click', () => {
+    startPacePill(scope.signal);
+    let released = 0;
+    receive(events.paceRelease, () => released++, scope.signal);
+
+    send(events.paceHeld, 'search');
+    const host = document.getElementById('eleven-pace-host');
+    expect(host?.shadowRoot?.querySelector('button')?.textContent).toBe('Show more results');
+
+    send(events.paceCleared);
+    expect(document.getElementById('eleven-pace-host')).toBeNull();
+
+    send(events.paceHeld, 'timeline');
+    const button = document
+      .getElementById('eleven-pace-host')
+      ?.shadowRoot?.querySelector('button') as HTMLButtonElement | null;
+    expect(button?.textContent).toBe('Show more posts');
+    button?.click();
+    expect(document.getElementById('eleven-pace-host')).toBeNull();
+    expect(released).toBe(1);
   });
 });

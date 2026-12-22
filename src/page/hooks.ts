@@ -158,9 +158,15 @@ export function installHooks() {
 
   // Pacing X's infinite scroll (see pace.ts). Only requests for a page X itself pointed to as
   // "next page down" are paced; held ones go out unchanged when the reader asks for more.
+  const NAVIGATE_GRACE_MS = 100;
+  interface HeldRequest {
+    release: () => void;
+    /** Gives X a short turn after navigation to abort the request before we send it anyway. */
+    onNavigate?: () => void;
+  }
   const pacer = new Pacer();
   const bottomCursors = new Set<string>();
-  const held: (() => void)[] = [];
+  const held = new Set<HeldRequest>();
 
   function rememberCursors(cursors: string[]) {
     for (const cursor of cursors) bottomCursors.add(cursor);
@@ -200,7 +206,7 @@ export function installHooks() {
       if (!surface || !config.pace.includes(surface)) return undefined;
       const cursor = cursorOf(url, body);
       if (!cursor || !bottomCursors.has(cursor)) return undefined;
-      if (held.length) return surface; // Already waiting on the reader; queue behind it.
+      if (held.size) return surface; // Already waiting on the reader; queue behind it.
       if (pacer.allow(Date.now())) return undefined;
       return surface;
     } catch (error) {
@@ -209,9 +215,15 @@ export function installHooks() {
     }
   }
 
-  function enqueueHeld(surface: PacedSurface, run: () => void) {
-    const first = held.length === 0;
-    held.push(run);
+  function abortReason(signal: AbortSignal): unknown {
+    return signal.reason !== undefined
+      ? signal.reason
+      : new DOMException('The operation was aborted.', 'AbortError');
+  }
+
+  function enqueueHeld(surface: PacedSurface, item: HeldRequest) {
+    const first = held.size === 0;
+    held.add(item);
     if (first) {
       debug('Pace: holding', surface, 'until the reader asks for more');
       notify(events.paceHeld, surface);
@@ -220,15 +232,88 @@ export function installHooks() {
 
   function releaseHeld() {
     pacer.reset();
-    const runs = held.splice(0);
-    for (const run of runs) {
+    const items = [...held];
+    held.clear();
+    for (const item of items) {
       try {
-        run();
+        item.release();
       } catch (error) {
         console.warn('[eleven] could not send held request', error);
       }
     }
-    if (runs.length) notify(events.paceCleared);
+    if (items.length) notify(events.paceCleared);
+  }
+
+  function releaseOnNavigate() {
+    pacer.reset();
+    const items = [...held];
+    held.clear();
+    for (const item of items) {
+      try {
+        if (item.onNavigate) item.onNavigate();
+        else item.release();
+      } catch (error) {
+        console.warn('[eleven] could not send held request', error);
+      }
+    }
+    if (items.length) notify(events.paceCleared);
+  }
+
+  function waitHeld(surface: PacedSurface, signal: AbortSignal | undefined): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanup = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        try {
+          signal?.removeEventListener('abort', onAbort);
+        } catch {}
+      };
+
+      const release = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (held.delete(item) && held.size === 0) notify(events.paceCleared);
+        reject(abortReason(signal as AbortSignal));
+      };
+
+      const item: HeldRequest = {
+        release,
+        onNavigate: signal
+          ? () => {
+              if (settled) return;
+              if (signal.aborted) {
+                onAbort();
+                return;
+              }
+              timer = setTimeout(release, NAVIGATE_GRACE_MS);
+            }
+          : undefined,
+      };
+
+      if (signal) {
+        try {
+          signal.addEventListener('abort', onAbort, { once: true });
+        } catch (error) {
+          console.warn('[eleven] could not listen for abort', error);
+          resolve();
+          return;
+        }
+      }
+      enqueueHeld(surface, item);
+    });
   }
 
   receive(events.paceRelease, releaseHeld);
@@ -243,13 +328,14 @@ export function installHooks() {
     );
   }
 
-  // A new page starts a fresh window. Anything still held goes out (X asked for it, and leaving
-  // it pending could leave X's state stuck loading); one late request isn't a burst.
+  // A new page starts a fresh window. Non-abortable requests go out right away (leaving one
+  // pending could leave X's state stuck loading); abortable fetches wait briefly so X can cancel
+  // them on unmount without Eleven sending a request X is about to drop.
   let lastPath = location.pathname;
   function maybeNavigated() {
     if (location.pathname === lastPath) return;
     lastPath = location.pathname;
-    releaseHeld();
+    releaseOnNavigate();
   }
   window.addEventListener('popstate', maybeNavigated);
 
@@ -361,7 +447,7 @@ export function installHooks() {
       url && !url.startsWith('https://api.x.com/') ? (adjustBody(url, body) as typeof body) : body;
     const surface = url ? holdSurface(url, adjusted) : undefined;
     if (surface) {
-      enqueueHeld(surface, () => xhrSend.call(this, adjusted));
+      enqueueHeld(surface, { release: () => xhrSend.call(this, adjusted) });
       return;
     }
     return xhrSend.call(this, adjusted);
@@ -372,15 +458,25 @@ export function installHooks() {
   const originalFetch = window.fetch;
   window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
     let url = '';
+    let signal: AbortSignal | undefined;
     let surface: PacedSurface | undefined;
     try {
       url = String(input instanceof Request ? input.url : input);
-      if (url.includes('/graphql/')) surface = holdSurface(url, init?.body);
+      if (url.includes('/graphql/')) {
+        signal =
+          init?.signal !== undefined
+            ? (init.signal ?? undefined)
+            : input instanceof Request
+              ? input.signal
+              : undefined;
+        if (!signal?.aborted) surface = holdSurface(url, init?.body);
+      }
     } catch (error) {
       console.warn('[eleven] could not inspect fetch', error);
     }
     if (surface) {
-      await new Promise<void>((resolve) => enqueueHeld(surface, resolve));
+      await waitHeld(surface, signal);
+      if (signal?.aborted) throw abortReason(signal);
     }
     const response = await originalFetch.call(this, input, init);
     if (url.includes('/graphql/')) {
