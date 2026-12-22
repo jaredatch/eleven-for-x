@@ -25,7 +25,6 @@ export default defineFeature({
   name: 'Reposts and quotes',
   description: 'Collapse or hide reposts and quote posts in Home and lists.',
   default: false,
-  // Lists aren't filtered there yet (x/surface.ts).
   newClient: true,
   keywords: ['retweets', 'quote tweets', 'reposted', 'filter', 'per person', 'mute reposts'],
   options: {

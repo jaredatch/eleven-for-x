@@ -12,6 +12,11 @@ const SURFACES = new Map<string, PacedSurface>([
   ['HomeTimeline', 'timeline'],
   ['HomeLatestTimeline', 'timeline'],
   ['ListLatestTweetsTimeline', 'timeline'],
+  // X's new client: lists and profile tabs (old client uses UserTweets etc., not paced).
+  ['ListTimeline', 'timeline'],
+  ['UserOriginalsTimeline', 'timeline'],
+  ['UserRepliesTimeline', 'timeline'],
+  ['UserRepostsTimeline', 'timeline'],
   ['SearchTimeline', 'search'],
   ['SearchByRawQuery', 'search'],
 ]);

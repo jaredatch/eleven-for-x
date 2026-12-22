@@ -41,11 +41,21 @@ describe('surfaceOf', () => {
     expect(surfaceOf('HomeLatestTimeline')).toBe('timeline');
     expect(surfaceOf('HomeLatestTimelineQuery')).toBe('timeline');
     expect(surfaceOf('ListLatestTweetsTimeline')).toBe('timeline');
+    expect(surfaceOf('ListTimeline')).toBe('timeline');
+    expect(surfaceOf('ListTimelineQuery')).toBe('timeline');
+    expect(surfaceOf('UserOriginalsTimeline')).toBe('timeline');
+    expect(surfaceOf('UserRepliesTimeline')).toBe('timeline');
+    expect(surfaceOf('UserRepostsTimeline')).toBe('timeline');
     expect(surfaceOf('HomeTimelineQuery')).toBe('timeline');
     expect(surfaceOf('TweetDetailQuery')).toBe('replies');
     expect(surfaceOf('SearchTimeline')).toBe('search');
     expect(surfaceOf('SearchByRawQuery')).toBe('search');
-    expect(surfaceOf('UserOriginalsTimeline')).toBeUndefined();
+    // Old-client profile operations and unknown profile tabs stay unpaced.
+    expect(surfaceOf('UserTweets')).toBeUndefined();
+    expect(surfaceOf('UserTweetsAndReplies')).toBeUndefined();
+    expect(surfaceOf('UserMedia')).toBeUndefined();
+    expect(surfaceOf('UserLikesTimeline')).toBeUndefined();
+    expect(surfaceOf('UserMediaTimeline')).toBeUndefined();
     expect(surfaceOf('UserByScreenName')).toBeUndefined();
     expect(surfaceOf(undefined)).toBeUndefined();
   });

@@ -21,9 +21,10 @@ const onNewClient = () => page.dataset.elevenClient === 'new';
 const NEW_ROW = 48;
 
 /**
- * Whether a pointer over the new client's menu itself (not one of X's items) is on the link. X's
- * items are links as wide as the menu inside its padding, so the link's row is too. Everything is
- * measured from the last item, which moves with the menu when that is scrolled.
+ * Whether a pointer over the new client's menu itself (not one of X's items) is on the link.
+ * Every item in the menu has the same width (full inner width when expanded, 48px in icons mode),
+ * so the link's row matches the last visible item horizontally and sits right below it, moving
+ * with the menu when it scrolls.
  */
 function onNewRow(nav: HTMLElement, event: MouseEvent): boolean {
   // While More is open, X keeps invisible focus guards (spans) in here, after the items.
@@ -32,13 +33,11 @@ function onNewRow(nav: HTMLElement, event: MouseEvent): boolean {
   // X leaves out items in a short window: those have no box.
   const last = boxes.filter((box) => box.height > 0).at(-1);
   if (!last) return false;
-  const { left, right } = nav.getBoundingClientRect();
-  const { paddingLeft, paddingRight } = getComputedStyle(nav);
   return (
     event.clientY >= last.bottom &&
     event.clientY < last.bottom + NEW_ROW &&
-    event.clientX >= left + (Number.parseFloat(paddingLeft) || 0) &&
-    event.clientX < right - (Number.parseFloat(paddingRight) || 0)
+    event.clientX >= last.left &&
+    event.clientX < last.right
   );
 }
 
