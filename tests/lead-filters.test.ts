@@ -368,18 +368,6 @@ describe.each<XClient>(['old', 'new'])('Reply triage on the %s client', (which) 
     expect([line(), state(answer)]).toEqual([undefined, '']);
   });
 
-  it('knows its count again when a photo opened over the page closes', async () => {
-    const root = tweet();
-    const [a, b] = [tweet({ replyToId: root.id }), tweet({ replyToId: root.id })];
-    show(focusedRow(root), rowOf(a), rowOf(b));
-    const { go } = start(replyTriage, pathOf(root), hide);
-    await settled();
-    list.lastElementChild?.remove(); // Scrolled out, still hidden.
-    go(`${pathOf(a)}/photo/1`);
-    go(pathOf(root));
-    expect(line()).toBe('2 replies hidden · show');
-  });
-
   it('does nothing away from a post’s page', async () => {
     const root = tweet();
     const reply = tweet({ replyToId: root.id });

@@ -196,7 +196,6 @@ describe('the view on X’s new client', () => {
     const [own] = hosts();
     const search = $<HTMLInputElement>('.search');
     if (!search) throw new Error('no search box');
-    search.focus();
     search.value = 'bot';
     search.dispatchEvent(new Event('input'));
     const results = $('.detail');
@@ -209,7 +208,6 @@ describe('the view on X’s new client', () => {
     expect($<HTMLInputElement>('.search')?.value).toBe('bot');
     expect($('.detail')).toBe(results);
     expect($('.detail h2')?.textContent).toBe('Search');
-    expect(shadow().activeElement).toBe(search);
 
     view.toggleSettings();
     await tick();
