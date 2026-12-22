@@ -63,12 +63,18 @@ html.eleven {
   }
 }
 
+/* Folding (core/collapse.ts). The attributes are on the timeline cell on X's old client, and on
+   the post itself, a [role="article"], on the new one. */
 html.eleven [data-eleven-hidden] > *,
 html.eleven [data-eleven-collapsed]:not([data-eleven-open]) > * {
   display: none !important;
 }
 
-html.eleven [data-eleven-collapsed]:not([data-eleven-open])::before {
+/* The one-line placeholder. On the new client it is the post's ::after: X draws a state of its
+   own on the post's ::before, clear, behind the post and out of the pointer's reach. All of that
+   would have to be undone there, and whatever X adds to it later. */
+html.eleven [data-eleven-collapsed]:not([data-eleven-open], [role="article"])::before,
+html.eleven [data-eleven-collapsed][role="article"]:not([data-eleven-open])::after {
   content: attr(data-eleven-label);
   display: block;
   padding: 10px 16px 10px 72px;
@@ -85,8 +91,11 @@ html.eleven [data-eleven-collapsed]:not([data-eleven-open])::before {
   transition: background-color 0.2s;
 }
 
-/* A run of collapsed replies: the first cell draws one line for all of them. */
-html.eleven [data-eleven-collapsed][data-eleven-group]:not([data-eleven-open])::before {
+/* A run of collapsed replies: the first post draws one line for all of them. */
+html.eleven
+[data-eleven-collapsed][data-eleven-group]:not([data-eleven-open], [role="article"])::before,
+html.eleven
+  [data-eleven-collapsed][data-eleven-group][role="article"]:not([data-eleven-open])::after {
   content: attr(data-eleven-group);
 }
 
@@ -95,8 +104,40 @@ html.eleven [data-eleven-collapsed][data-eleven-grouped]:not([data-eleven-open])
 }
 
 /* Under the pointer the line takes X's own post hover, at X's pace. */
-html.eleven [data-eleven-collapsed]:not([data-eleven-open]):hover::before {
+html.eleven [data-eleven-collapsed]:not([data-eleven-open], [role="article"]):hover::before {
   background: var(--eleven-post-hover);
+}
+
+/* The new client: the post has padding and a border of its own, which the line replaces, and
+   X's hover color, which it keeps. The colors are X's, which follow its theme. */
+html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open]) {
+  padding: 0;
+  border-bottom-width: 0;
+}
+
+html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open])::after {
+  border-bottom-color: var(--x-border-divider, var(--eleven-border));
+  color: var(--x-fg-secondary, var(--eleven-secondary));
+  font-family: var(
+    --font-chirp,
+    TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif
+  );
+}
+
+html.eleven [role="article"][data-eleven-hidden],
+html.eleven [role="article"][data-eleven-collapsed][data-eleven-grouped]:not([data-eleven-open]) {
+  display: none !important;
+}
+
+/* X measures a row and ignores one with no height, which leaves its old height as a gap. A row
+   with anything left to see is taller than this already, so it keeps its own height. */
+html.eleven li[data-index]:has([role="article"]:is([data-eleven-hidden], [data-eleven-grouped])) {
+  min-height: 1px;
 }
 
 /* "Eleven" in X's left menu, after X's own items: the way into the settings (content/nav.ts

@@ -35,6 +35,7 @@ import {
 import { addUsers, type UserMeta } from '../core/users.ts';
 import { features } from '../features/index.ts';
 import { followClient, runsOn, saveClient, type XClient } from '../x/client.ts';
+import { setXPage } from '../x/page.ts';
 
 interface Running {
   controller: AbortController;
@@ -270,6 +271,7 @@ function setClient(next: XClient) {
   // Started again for the other client, and all of them, so that they start in their order.
   for (const id of [...running.keys()]) stop(id);
   client = next;
+  setXPage(next);
   mark();
   if (next === 'new') keepOnRoot();
   else {
