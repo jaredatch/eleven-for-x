@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detectBrowser, ISSUES_URL, reportUrl } from '../src/core/report.ts';
-import { UNSUPPORTED, type XClient } from '../src/x/client.ts';
+import type { XClient } from '../src/x/client.ts';
 
 describe('detectBrowser', () => {
   it('reads Firefox and Chrome major versions, including forks', () => {
@@ -125,7 +125,7 @@ describe('Report a problem links in settings and popup', () => {
     delete document.documentElement.dataset.elevenSettings;
   });
 
-  it('renders working links on the Eleven page and in the new-client notice', async () => {
+  it('renders a working link on the Eleven page, for the client the page is on', async () => {
     let activeClient: XClient = 'old';
     vi.stubGlobal(
       'ResizeObserver',
@@ -154,23 +154,9 @@ describe('Report a problem links in settings and popup', () => {
     expect(rowLink?.rel).toBe('noopener noreferrer');
     expect(new URL(rowLink?.href ?? '').searchParams.get('client')).toBe('Old client');
 
-    // Old client has no unsupported banner.
-    expect(root?.querySelector('.banner')).toBeNull();
-
-    // Reopen on the new client: settings dim, but the notice and the report row stay live.
     activeClient = 'new';
     openSettings({ focus: 'eleven' });
     const newRoot = document.getElementById('eleven-settings-host')?.shadowRoot;
-    expect(newRoot?.querySelector('.frame')?.classList.contains('disabled')).toBe(true);
-
-    const banner = newRoot?.querySelector('.banner');
-    expect(banner?.textContent).toContain(UNSUPPORTED);
-    const bannerLink = banner?.querySelector<HTMLAnchorElement>('a');
-    expect(bannerLink?.textContent).toBe('Report a problem');
-    expect(bannerLink?.target).toBe('_blank');
-    expect(bannerLink?.rel).toBe('noopener noreferrer');
-    expect(new URL(bannerLink?.href ?? '').searchParams.get('client')).toBe('New client');
-
     const newRowLink = newRoot?.querySelector<HTMLAnchorElement>('.detail .block.live a.pill');
     expect(new URL(newRowLink?.href ?? '').searchParams.get('client')).toBe('New client');
 
@@ -182,17 +168,12 @@ describe('Report a problem links in settings and popup', () => {
     }
     const searchLink = newRoot?.querySelector<HTMLAnchorElement>('.detail .block.live a.pill');
     expect(searchLink?.textContent).toBe('Open form');
-    if (search) {
-      search.value = '';
-      search.dispatchEvent(new Event('input'));
-    }
-    const bannerAfterSearch = newRoot?.querySelector<HTMLAnchorElement>('.banner a');
 
     // Keyboard Enter on a focused link is not prevented and does not reach X's document listeners.
     const docKeydown = vi.fn();
     document.addEventListener('keydown', docKeydown);
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
-    bannerAfterSearch?.dispatchEvent(enter);
+    searchLink?.dispatchEvent(enter);
     expect(enter.defaultPrevented).toBe(false);
     expect(docKeydown).not.toHaveBeenCalled();
     document.removeEventListener('keydown', docKeydown);
@@ -201,61 +182,41 @@ describe('Report a problem links in settings and popup', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders the link in the popup footer, and inline in the new-client notice', async () => {
+  it('renders the link in the popup, and says when some features are not on the reader’s X', async () => {
     Object.assign(chrome, {
-      tabs: {
-        getCurrent: vi.fn(async () => undefined),
-        query: vi.fn(async () => []),
-        create: vi.fn(async () => undefined),
-        update: vi.fn(async () => undefined),
-        sendMessage: vi.fn(async () => undefined),
-        remove: vi.fn(async () => undefined),
-      },
-      windows: { update: vi.fn(async () => undefined) },
+      tabs: { getCurrent: vi.fn(async () => undefined) },
     });
+    const openPopup = async (client: XClient) => {
+      vi.resetModules();
+      document.body.replaceChildren();
+      await chrome.storage.local.set({ client });
+      await import('../src/ui/popup/popup.ts');
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    const link = () => document.querySelector<HTMLAnchorElement>('footer a');
+    const reported = () => new URL(link()?.href ?? '').searchParams.get('client');
+    const shown = () =>
+      [...document.querySelectorAll<HTMLElement>('.status')]
+        .filter((line) => !line.hidden)
+        .map((line) => line.textContent);
+    const settings = expect.stringContaining('Settings live on X.com');
 
-    // Old client: link sits in the popup footer.
-    await chrome.storage.sync.set({});
-    await chrome.storage.local.set({ client: 'old' });
-    await import('../src/ui/popup/popup.ts');
-    await new Promise((r) => setTimeout(r, 0));
+    await openPopup('old');
+    expect(link()?.textContent).toBe('Report a problem');
+    expect(link()?.target).toBe('_blank');
+    expect(link()?.rel).toBe('noopener noreferrer');
+    expect(reported()).toBe('Old client');
+    expect(shown()).toEqual([settings]);
 
-    const footer = document.querySelector('footer');
-    const footerLink = footer?.querySelector<HTMLAnchorElement>('a');
-    expect(footer?.hidden).toBe(false);
-    expect(footerLink?.textContent).toBe('Report a problem');
-    expect(footerLink?.target).toBe('_blank');
-    expect(footerLink?.rel).toBe('noopener noreferrer');
-    expect(new URL(footerLink?.href ?? '').searchParams.get('client')).toBe('Old client');
-    expect(document.querySelector('.status a')).toBeNull();
+    await openPopup('new');
+    expect(reported()).toBe('New client');
+    expect(shown()).toEqual([settings, 'Some features aren’t on X’s new version yet.']);
 
-    // New client (enabled): link sits with the unsupported notice, and footer hides to avoid duplication.
-    vi.resetModules();
-    document.body.replaceChildren();
-    await chrome.storage.local.set({ client: 'new' });
-    await import('../src/ui/popup/popup.ts');
-    await new Promise((r) => setTimeout(r, 0));
-
-    const status = document.querySelector('.status');
-    const noticeLink = status?.querySelector<HTMLAnchorElement>('a');
-    expect(status?.textContent).toContain(UNSUPPORTED);
-    expect(noticeLink?.textContent).toBe('Report a problem');
-    expect(new URL(noticeLink?.href ?? '').searchParams.get('client')).toBe('New client');
-    expect(document.querySelector('footer')?.hidden).toBe(true);
-
-    // Turning Eleven off on the new client replaces the notice with the off message, so the footer returns.
+    // With Eleven off there is only that to say.
     const toggle = document.querySelector<HTMLInputElement>('input[role="switch"]');
-    if (toggle) {
-      toggle.checked = false;
-      toggle.dispatchEvent(new Event('change'));
-    }
-    expect(document.querySelector('.status a')).toBeNull();
-    const offFooter = document.querySelector('footer');
-    expect(offFooter?.hidden).toBe(false);
-    expect(
-      new URL(offFooter?.querySelector<HTMLAnchorElement>('a')?.href ?? '').searchParams.get(
-        'client',
-      ),
-    ).toBe('New client');
+    if (toggle) toggle.checked = false;
+    toggle?.dispatchEvent(new Event('change'));
+    expect(shown()).toEqual(['Eleven is off. X.com looks the way X made it.']);
+    expect(reported()).toBe('New client');
   });
 });

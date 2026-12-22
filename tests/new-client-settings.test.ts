@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Feature } from '../src/core/feature.ts';
 import type { StoredSettings } from '../src/core/settings.ts';
-import { UNSUPPORTED, type XClient } from '../src/x/client.ts';
+import type { XClient } from '../src/x/client.ts';
 
 const NOT_HERE = 'Not on X’s new version yet';
 const root = document.documentElement;
@@ -56,7 +56,6 @@ beforeEach(() => {
   dark = false;
   root.dataset.elevenClient = 'new';
   root.dataset.elevenRoute = 'home';
-  localStorage.setItem('eleven:new-client', '1');
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -150,12 +149,9 @@ describe('the Eleven link in the menu', () => {
     expect(click(40, 130)).toBe(false);
   });
 
-  it('is not there with the switch off, or when hidden', async () => {
+  it('is not there when hidden', async () => {
     const { click } = await menu();
     root.classList.add('eleven-menu--eleven');
-    expect(click(40, 130)).toBe(false);
-    root.classList.remove('eleven-menu--eleven');
-    delete root.dataset.elevenRoute;
     expect(click(40, 130)).toBe(false);
   });
 
@@ -479,40 +475,19 @@ describe('what does not work on the new client', () => {
     view.toggleSettings();
   });
 
-  it.each([
-    ['the old client', 'old', true],
-    ['the new client with the switch off', 'new', false],
-  ] as const)('is nothing on %s', async (_name, which, on) => {
-    client = which;
-    if (!on) localStorage.removeItem('eleven:new-client');
+  it('is nothing on the old client', async () => {
+    client = 'old';
     const { view, saved } = await open('menu');
     expect(times($('.frame')?.textContent ?? '')).toBe(0);
     expect($('.na')).toBeNull();
     expect(control('menu.chat')?.getAttribute('aria-pressed')).toBe('true');
     expect(control('menu.chat')?.disabled).toBe(false);
-    expect($('.banner')?.textContent ?? '').toBe(
-      which === 'new' ? `${UNSUPPORTED} Your settings are kept. Report a problem` : '',
-    );
+    expect($('.banner')).toBeNull();
     expect(control('reset-page')?.textContent).toBe('Reset this page (4 changed)');
     view.openSettings({ focus: 'eleven' });
     control('reset')?.click();
     control('reset')?.click();
     expect(saved()).toEqual({});
     view.toggleSettings();
-  });
-});
-
-describe('whether Eleven sat the last page out, for the popup', () => {
-  it('follows the switch, and is what the client says when nothing was recorded', async () => {
-    const { loadSatOut, saveClient } = await import('../src/x/client.ts');
-    await chrome.storage.local.set({ client: 'new' });
-    expect(await loadSatOut()).toBe(true);
-    await saveClient('new');
-    expect(await loadSatOut()).toBe(false);
-    localStorage.removeItem('eleven:new-client');
-    await saveClient('new');
-    expect(await loadSatOut()).toBe(true);
-    await saveClient('old');
-    expect(await loadSatOut()).toBe(false);
   });
 });

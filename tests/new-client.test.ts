@@ -1,5 +1,5 @@
-// The page script and the content script on each kind of page X serves, parsed step by step, with
-// the new client's debug switch off and on. Made-up features stand in for Eleven's own.
+// The page script and the content script on each kind of page X serves, parsed step by step.
+// Made-up features stand in for Eleven's own.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PageConfig } from '../src/core/bridge.ts';
@@ -193,8 +193,6 @@ function firstRender() {
   root.className = 'x-own';
 }
 
-const switchOn = () => localStorage.setItem('eleven:new-client', '1');
-
 beforeEach(() => {
   localStorage.clear();
   (chrome.storage.local as unknown as { clear(): void }).clear();
@@ -213,8 +211,7 @@ describe.each([
   ['an old page with the new client’s language attribute', OLD_WITH_LANGUAGE],
   ['an old page with all of the new client’s attributes', OLD_WITH_ALL],
 ])('%s', (_name, page) => {
-  it.each([false, true])('runs everything (switch on: %s)', async (on) => {
-    if (on) switchOn();
+  it('runs everything', async () => {
     const { engine } = await load(page);
 
     expect(engine.getClient()).toBe('old');
@@ -248,16 +245,14 @@ describe('when the page script installs its hooks', () => {
     expect(installHooks).toHaveBeenCalledTimes(1);
   });
 
-  it('is with the first x-web bundle on the shell, switched on', async () => {
-    switchOn();
+  it('is with the first x-web bundle on the shell', async () => {
     const steps = await open(SHELL);
     expect(installHooks).not.toHaveBeenCalled();
     await steps.head();
     expect(installHooks.mock.calls).toEqual([['new']]);
   });
 
-  it('is at document_start on a server-rendered new page, switched on', async () => {
-    switchOn();
+  it('is at document_start on a server-rendered new page', async () => {
     await open(SERVER_RENDERED);
     expect(installHooks.mock.calls).toEqual([['new']]);
   });
@@ -267,34 +262,31 @@ describe.each([
   ['a server-rendered new page', SERVER_RENDERED],
   ['a shell page', SHELL],
 ])('%s', (_name, page) => {
-  it('is left alone with the switch off, from start to finish', async () => {
-    localStorage.setItem('eleven:presentation', JSON.stringify({ classes: ['eleven'], vars: {} }));
+  it.each([
+    ['only the old client’s caches', true],
+    ['no cache', false],
+  ])('starts with nothing until the settings are read, given %s', async (_cache, cached) => {
+    if (cached) {
+      const presentation = { classes: OLD_CLASSES, vars: { '--eleven-both-width': '7px' } };
+      const config = { followingRecent: true, pace: ['timeline'], expandPosts: 3 };
+      localStorage.setItem('eleven:presentation', JSON.stringify(presentation));
+      localStorage.setItem('eleven:page-config', JSON.stringify(config));
+    }
+    vi.mocked(chrome.storage.sync.get).mockImplementationOnce(() => new Promise<never>(() => {}));
     const steps = await open(page);
-    expect(elevenClasses()).toEqual([]);
     await steps.head();
     await steps.body();
-    expect(elevenClasses()).toEqual([]);
-    await steps.parsed();
-    firstRender();
-    await tick();
 
     expect(steps.engine.getClient()).toBe('new');
     expect(elevenClasses()).toEqual([]);
     expect(document.getElementById('eleven-vars')).toBeNull();
-    expect(root.dataset.elevenClient).toBe('new');
-    expect(root.dataset.elevenRoute).toBeUndefined();
     expect(running.size).toBe(0);
-    expect(installHooks).not.toHaveBeenCalled();
-    for (const config of configs) {
-      expect(config).toMatchObject({ followingRecent: false, pace: [], expandPosts: 0 });
-    }
-    expect(localStorage.getItem('eleven:presentation:new')).toBeNull();
-    expect(localStorage.getItem('eleven:page-config:new')).toBeNull();
-    expect((await chrome.storage.local.get('client')).client).toBe('new');
+    const { cachedPageConfig, defaultPageConfig } = await import('../src/core/bridge.ts');
+    expect(cachedPageConfig('new')).toEqual(defaultPageConfig);
+    expect(configs).toEqual([defaultPageConfig]);
   });
 
-  it('runs what supports it with the switch on', async () => {
-    switchOn();
+  it('runs what supports it, and says so for the popup', async () => {
     const { engine } = await load(page);
 
     expect(engine.getClient()).toBe('new');
@@ -311,12 +303,12 @@ describe.each([
       pace: ['replies'],
       expandPosts: 0,
     });
+    expect((await chrome.storage.local.get('client')).client).toBe('new');
   });
 });
 
 describe('the caches', () => {
   it('stay apart when pages of both clients are opened in turn', async () => {
-    switchOn();
     const { cachedPageConfig } = await import('../src/core/bridge.ts');
     await load(OLD);
     await load(SHELL);
@@ -353,7 +345,6 @@ describe('the caches', () => {
 
 describe('what Eleven keeps on <html>', () => {
   it('goes back after React’s first render wipes it, and only what is missing', async () => {
-    switchOn();
     await load(SHELL);
     const route = root.dataset.elevenRoute;
     const host = document.createElement('div');
@@ -376,7 +367,6 @@ describe('what Eleven keeps on <html>', () => {
   });
 
   it('goes back together with settings opened before that render', async () => {
-    switchOn();
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.stubGlobal(
       'ResizeObserver',
@@ -409,7 +399,6 @@ describe('what Eleven keeps on <html>', () => {
   });
 
   it('is written once per wipe, and not at all for changes of X’s own', async () => {
-    switchOn();
     await load(SHELL);
     const add = vi.spyOn(root.classList, 'add');
     root.classList.toggle('x-own');
@@ -422,7 +411,6 @@ describe('what Eleven keeps on <html>', () => {
   });
 
   it('is given up when something keeps taking it off', async () => {
-    switchOn();
     await load(SHELL);
     let wipes = 0;
     const rival = new MutationObserver(() => {
@@ -455,7 +443,6 @@ describe('what Eleven keeps on <html>', () => {
   });
 
   it('follows a change of settings, not what was there before it', async () => {
-    switchOn();
     const { engine } = await load(SHELL);
     engine.updateSettings((s) => ({ ...s, features: { both: { on: false } } }));
     await tick();
@@ -490,14 +477,7 @@ describe('stateOn', () => {
     }
   });
 
-  it('is off on the new client while the switch is off', () => {
-    expect(stateOf(feature({ newClient: true }), 'new').on).toBe(false);
-    const f = feature({ newClient: true });
-    expect(settingsOn(resolve({}, [f]), [f], 'new').enabled).toBe(false);
-  });
-
   it('goes by newClient on the new client: missing, true, a list', () => {
-    switchOn();
     expect(stateOf(feature({}), 'new').on).toBe(false);
     expect(stateOf(feature({ newClient: true }), 'new')).toEqual(asSet);
     expect(stateOf(feature({ newClient: ['look'] }), 'new')).toEqual({
@@ -507,7 +487,6 @@ describe('stateOn', () => {
   });
 
   it('turns a list of choices off when none of the supported ones is set', () => {
-    switchOn();
     const list = feature({ default: 'options', newClient: ['mark'] });
     expect(stateOf(list, 'new').on).toBe(true);
     const off = resolve({ features: { 'made-up': { opts: { mark: false } } } }, [list]);
@@ -516,7 +495,6 @@ describe('stateOn', () => {
   });
 
   it('is off when an unsupported option has no neutral value to fall back on', () => {
-    switchOn();
     const { neutral: _, ...look } = options.look;
     expect(stateOf(feature({ options: { ...options, look }, newClient: ['mark'] }), 'new').on).toBe(
       false,
@@ -524,7 +502,6 @@ describe('stateOn', () => {
   });
 
   it('keeps a feature the reader turned off, off', () => {
-    switchOn();
     expect(stateOf(feature({ default: false, newClient: true }), 'new').on).toBe(false);
   });
 });

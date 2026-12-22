@@ -1,14 +1,12 @@
-// Which of X's web clients this page is, and whether Eleven runs on it. Eleven supports the old
-// one. On the rewritten client X is rolling out it switches itself off (the page script installs
-// no hooks, the content script applies no classes and starts no features) unless the debug switch
-// below is on, and then only features that say they support it run (`newClient` in
-// core/feature.ts). The signal lives here and nowhere else.
+// Which of X's two web clients this page is: the old one, or the rewritten one X is rolling out,
+// where only the features that say they support it run (`newClient` in core/feature.ts). The
+// signal lives here and nowhere else.
 //
 // X serves the new client in two forms:
 //   server-rendered  <html data-app-env data-app-version data-app-language …> from the start
 //   a bare shell     <html data-app-language …>; React adds the rest when it first renders,
 //                    hundreds of milliseconds after the document is parsed
-// A wrong 'new' would switch Eleven off for everyone it works for, so anything unclear is 'old'.
+// A wrong 'new' would take most of Eleven off a page it works on, so anything unclear is 'old'.
 
 export type XClient = 'old' | 'new';
 
@@ -71,38 +69,13 @@ export function followClient(callback: (client: XClient) => void) {
   );
 }
 
-/**
- * Debug switch for the work on the new client: localStorage.setItem('eleven:new-client', '1') on
- * x.com, then reload. Off by default.
- */
-export function newClientOn(): boolean {
-  try {
-    return localStorage.getItem('eleven:new-client') === '1';
-  } catch {
-    return false;
-  }
-}
-
-/** Whether Eleven does anything on this client. If not, it sits the page out and says so. */
-export const runsOn = (client: XClient): boolean => client === 'old' || newClientOn();
-
 // The client the last x.com page load was on, for the toolbar popup (which can't see the page).
 // storage.local, this device only; not a setting, so Export/Import/Reset leave it alone.
 const KEY = 'client';
-const SAT_OUT = 'clientSatOut';
 
 export async function loadClient(): Promise<XClient> {
   const data = await chrome.storage.local.get(KEY);
   return data[KEY] === 'new' ? 'new' : 'old';
-}
-
-/**
- * Whether that page was one Eleven sat out, for the popup's notice: it can't read x.com's debug
- * switch. Goes away with the switch.
- */
-export async function loadSatOut(): Promise<boolean> {
-  const data = await chrome.storage.local.get(SAT_OUT);
-  return typeof data[SAT_OUT] === 'boolean' ? data[SAT_OUT] : (await loadClient()) === 'new';
 }
 
 /** Every page load records what it found, so 'new' doesn't outlive the pages it was true on. */
@@ -112,14 +85,8 @@ export function saveClient(client: XClient): Promise<void> {
   saving = saving
     .catch(() => {})
     .then(async () => {
-      const satOut = !runsOn(client);
-      if ((await loadClient()) === client && (await loadSatOut()) === satOut) return;
-      await chrome.storage.local.set({ [KEY]: client, [SAT_OUT]: satOut });
+      if ((await loadClient()) !== client) await chrome.storage.local.set({ [KEY]: client });
     });
   return saving;
 }
 let saving: Promise<void> = Promise.resolve();
-
-/** The one line the settings and the popup show while Eleven is switched off for the new client. */
-export const UNSUPPORTED =
-  'Eleven doesn’t support the new version of X yet, so it is switched off there.';
