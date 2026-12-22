@@ -231,26 +231,25 @@ describe('menu feature registration for X’s new client', () => {
     expect(present(onOld, [menu]).classes).toContain('eleven-menu--column-condensed');
   });
 
-  /** The new client's menu, with each item's label drawn in `room` px (28px icon, 20px padding). */
-  function drawMenu(labels: Record<string, number>, room: number) {
+  /** The new client's menu, `row` px of each item showing out of the 232 it has when open. */
+  function drawMenu(labels: Record<string, number>, row = 232) {
     setBody(
-      `<div data-app-frame-nav><div id="side"><div><nav aria-label="Primary">${Object.keys(labels)
-        .map((l) => `<a href="/${l}"><span id="${l}"><span id="${l}-label">${l}</span></span></a>`)
+      `<div data-app-frame-nav><div id="side"><div><nav style="padding: 12px" aria-label="Primary">${Object.keys(
+        labels,
+      )
+        .map((l) => `<a href="/${l}"><span id="${l}">${l}</span></a>`)
         .join('')}</nav></div></div></div>`,
     );
-    const size = (id: string | Element, sizes: Record<string, number>) => {
-      const el = typeof id === 'string' ? document.getElementById(id) : id;
-      for (const [k, value] of Object.entries(sizes))
-        Object.defineProperty(el, k, { value, configurable: true });
+    const size = (el: Element | null, sizes: Record<string, number>) => {
+      for (const [k, value] of Object.entries(sizes)) Object.defineProperty(el, k, { value });
     };
-    size('side', { offsetWidth: room + 48 + 24 });
+    const side = row === 48 ? 72 : 256;
+    size(document.getElementById('side'), { offsetWidth: side });
+    size(document.querySelector('nav'), { clientWidth: side });
     for (const [l, width] of Object.entries(labels)) {
-      size(document.querySelector(`a[href="/${l}"]`)!, {
-        offsetWidth: room + 48,
-        offsetHeight: 48,
-      });
-      size(l, { offsetWidth: 48 + Math.min(width, room) });
-      size(`${l}-label`, { scrollWidth: width, clientWidth: Math.min(width, room) });
+      size(document.querySelector(`a[href="/${l}"]`), { offsetWidth: row, offsetHeight: 48 });
+      const pill = document.getElementById(l) as HTMLElement;
+      pill.getBoundingClientRect = () => new DOMRect(0, 0, Math.min(48 + width, row), 48);
     }
   }
 
@@ -284,26 +283,31 @@ describe('menu feature registration for X’s new client', () => {
   }
   const width = () => root.style.getPropertyValue('--eleven-menu-width');
 
-  it('caps the condensed menu to its widest label, also one that is cut short', () => {
-    drawMenu({ home: 81, notifications: 139 }, 184);
+  it('caps the condensed menu to its widest item', () => {
+    drawMenu({ home: 81, notifications: 138.4 });
     const { cleanup, resize } = runCondensed();
     expect(width()).toBe('211px');
-    // A longer label than there is room for, as in another language.
-    drawMenu({ home: 81, benachrichtigungen: 170 }, 139);
+    drawMenu({ home: 81, benachrichtigungen: 170 });
     resize();
     expect(width()).toBe('242px');
-    // A narrower menu later doesn't pull the page back in.
-    drawMenu({ home: 81 }, 170);
+    // An item X moves into More doesn't pull the page back in.
+    drawMenu({ home: 81 });
     resize();
     expect(width()).toBe('242px');
     if (typeof cleanup === 'function') cleanup();
     expect(width()).toBe('');
   });
 
-  it('measures nothing while X shows icons only', () => {
-    drawMenu({ home: 0, notifications: 0 }, 0);
-    const { cleanup } = runCondensed();
+  it('measures nothing until X’s menu is open: not as icons, nor on its way from them', () => {
+    drawMenu({ home: 81, notifications: 139 }, 48);
+    const { cleanup, resize } = runCondensed();
     expect(width()).toBe('');
+    drawMenu({ home: 81, notifications: 139 }, 80);
+    resize();
+    expect(width()).toBe('');
+    drawMenu({ home: 81, notifications: 139 });
+    resize();
+    expect(width()).toBe('211px');
     if (typeof cleanup === 'function') cleanup();
   });
 });
