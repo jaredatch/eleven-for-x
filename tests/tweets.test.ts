@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addTweets, answeredBy, reposterOf, type TweetMeta } from '../src/core/tweets.ts';
+import { addTweets, answeredBy, getTweet, reposterOf, type TweetMeta } from '../src/core/tweets.ts';
+import { addUsers, getUser } from '../src/core/users.ts';
 
 const tweet = (id: string, handle: string, replyToId?: string): TweetMeta => ({
   id,
@@ -33,6 +34,41 @@ describe('answeredBy', () => {
   it('ignores branches the author never answered, and the answer itself', () => {
     expect(answeredBy('d', author)).toBe(false);
     expect(answeredBy('c', author)).toBe(false);
+  });
+});
+
+describe('copies of the same post', () => {
+  const card = { tco: 'https://t.co/a', url: 'https://example.com/' };
+
+  it('add to what is known, never take from it', () => {
+    addTweets([{ ...tweet('same', 'author', 'root'), blueVerified: true, card, text: 'whole' }]);
+    addTweets([{ id: 'same', authorId: 'author', handle: 'author', text: '' }]);
+    addTweets([{ id: 'same', authorId: 'author', handle: 'author', text: 'wh', card: undefined }]);
+    expect(getTweet('same')).toMatchObject({
+      blueVerified: true,
+      following: false,
+      replyToId: 'root',
+      card,
+      text: 'whole',
+    });
+  });
+
+  it('go by the newer one where they disagree', () => {
+    addTweets([{ ...tweet('followed', 'before'), text: 'cut' }]);
+    addTweets([{ ...tweet('followed', 'after'), following: true, text: 'cut short no more' }]);
+    expect(getTweet('followed')).toMatchObject({
+      handle: 'after',
+      following: true,
+      text: 'cut short no more',
+    });
+  });
+});
+
+describe('addUsers', () => {
+  it('keeps what a thinner copy leaves out', () => {
+    addUsers([{ id: '1', handle: 'Someone', createdAt: 5, followers: 2 }]);
+    addUsers([{ id: '1', handle: 'someone', createdAt: undefined, followers: 3 }]);
+    expect(getUser('SOMEONE')).toMatchObject({ createdAt: 5, followers: 3 });
   });
 });
 

@@ -1,3 +1,5 @@
+import { known } from './known.ts';
+
 /**
  * Facts about an account, read from X's own API responses by the page script: authors of loaded
  * posts, the profile being viewed, and whoever X looked up for a hover card. Eleven never
@@ -22,7 +24,7 @@ export function addUsers(batch: UserMeta[]) {
   for (const user of batch) {
     const key = user.handle.toLowerCase();
     // X sends the same account in fuller and thinner shapes: keep whatever is known.
-    users.set(key, { ...users.get(key), ...user });
+    users.set(key, known({ ...users.get(key) } as UserMeta, user));
   }
 }
 

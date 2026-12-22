@@ -1,3 +1,5 @@
+import { known } from './known.ts';
+
 /**
  * Compact facts about a tweet and its author, read from X's own API responses by the page
  * script. Eleven never requests this data itself.
@@ -86,8 +88,21 @@ export function followingOrder(): FollowingOrder | undefined {
   return following;
 }
 
+/**
+ * What two copies of the same post say together: the newer one's facts, and the older one's where
+ * the newer has none. An id's text never changes (an edited post gets a new id) but does arrive
+ * cut short or not at all, so the longer one is the post's.
+ */
+export function mergeTweets(older: TweetMeta, newer: TweetMeta): TweetMeta {
+  const merged = known({ ...older }, newer);
+  if (older.text.length > newer.text.length) merged.text = older.text;
+  return merged;
+}
+
 export function addTweets(batch: TweetMeta[]) {
-  for (const tweet of batch) {
+  for (const incoming of batch) {
+    const seen = tweets.get(incoming.id);
+    const tweet = seen ? mergeTweets(seen, incoming) : incoming;
     tweets.set(tweet.id, tweet);
     if (tweet.card) cards.set(tweet.card.tco, tweet.card);
     if (tweet.repostOf) {

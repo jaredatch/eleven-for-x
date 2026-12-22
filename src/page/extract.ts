@@ -1,4 +1,6 @@
+import { known } from '../core/known.ts';
 import {
+  mergeTweets,
   snowflakeTime,
   type TimelineEntry,
   type TweetCard,
@@ -67,14 +69,6 @@ function cardFrom(tweet: Json, legacy: Json): TweetCard | undefined {
   return known<TweetCard>({ tco, url }, { domain });
 }
 
-/** Copies the optional facts that are known onto `meta`, leaving the rest unset. */
-function known<T extends object>(meta: T, optional: Partial<T>): T {
-  for (const [key, value] of Object.entries(optional)) {
-    if (value !== undefined) (meta as Json)[key] = value;
-  }
-  return meta;
-}
-
 function userFrom(user: Json): UserMeta {
   const core = obj(user.core);
   const legacy = obj(user.legacy);
@@ -110,13 +104,18 @@ function checksOf(user: Json): Pick<TweetMeta, 'blueVerified' | 'orgVerified'> {
   };
 }
 
+/**
+ * X also sends posts in part: a quote inside a quote can be no more than an id and an author.
+ * Those two are the least that is of use; whatever else is missing stays unset.
+ */
 function tweetFrom(tweet: Json): TweetMeta | undefined {
   const id = str(tweet.rest_id);
-  const legacy = obj(tweet.legacy);
+  const legacy = obj(tweet.legacy) ?? {};
   const user = obj(obj(obj(tweet.core)?.user_results)?.result);
-  if (!id || !legacy || !user) return undefined;
-
+  if (!id || !user) return undefined;
   const author = userFrom(user);
+  if (!author.id || !author.handle) return undefined;
+
   return known<TweetMeta>(
     {
       id,
@@ -173,7 +172,10 @@ export function extractTweets(response: unknown): TweetMeta[] {
   walk(response, (o) => {
     if (o.__typename !== 'Tweet') return;
     const meta = tweetFrom(o);
-    if (meta && !found.has(meta.id)) found.set(meta.id, meta);
+    if (!meta) return;
+    // The same post can appear in full and in part: keep whatever either one says.
+    const seen = found.get(meta.id);
+    found.set(meta.id, seen ? mergeTweets(meta, seen) : meta);
   });
   return [...found.values()];
 }
@@ -188,7 +190,8 @@ export function extractUsers(response: unknown): UserMeta[] {
     if (o.__typename !== 'User') return;
     const meta = userFrom(o);
     // The same account can appear in fuller and thinner shapes: keep whatever is known.
-    if (meta.id && meta.handle) found.set(meta.id, { ...found.get(meta.id), ...meta });
+    if (meta.id && meta.handle)
+      found.set(meta.id, known({ ...found.get(meta.id) } as UserMeta, meta));
   });
   return [...found.values()];
 }

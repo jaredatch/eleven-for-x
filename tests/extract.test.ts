@@ -176,6 +176,33 @@ describe('extractTweets', () => {
   });
 });
 
+describe('posts X sends in part', () => {
+  const author = user('10', { is_blue_verified: true });
+  const full = tweet('1', author, { in_reply_to_status_id_str: '5' });
+  const part = {
+    __typename: 'Tweet',
+    rest_id: '1',
+    core: {
+      user_results: {
+        result: { __typename: 'User', rest_id: '10', core: { screen_name: 'user10' } },
+      },
+    },
+  };
+
+  it('are kept with what they say, and no more', () => {
+    expect(extractTweets(part)).toEqual([{ id: '1', authorId: '10', handle: 'user10', text: '' }]);
+    // Without a name for the author there is nothing to go by.
+    const nameless = { user_results: { result: { __typename: 'User', rest_id: '10' } } };
+    expect(extractTweets({ ...part, core: nameless })).toEqual([]);
+  });
+
+  it('take nothing from a full copy in the same response, in either order', () => {
+    const [alone] = extractTweets(full);
+    expect(extractTweets([full, part])).toEqual([alone]);
+    expect(extractTweets([part, full])).toEqual([alone]);
+  });
+});
+
 describe('mentions', () => {
   it('keeps the accounts named in the text, not the ones a reply is addressed to', () => {
     // As captured live: a reply under an @bot post that also summons it.
