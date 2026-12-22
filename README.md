@@ -126,7 +126,7 @@ Link cards get a "View Archived" link, which opens a saved copy of the article o
 
 Each of these is its own switch, so you can hide one thing and keep the thing next to it:
 
-- **Grok:** its menu item and floating button, its buttons on posts, Profile Summary on profile cards, image generation in the composer, and summaries at the top of search.
+- **Grok:** its menu item and floating button, its buttons on posts, Profile Summary on profiles and profile cards, image generation in the composer, and summaries at the top of search.
 - **X's left menu:** any item in it, and the menu itself at its default width, condensed, or icons only.
 - **The right sidebar:** Who to follow, What's happening, Today's News, Live on X and sports scores, the footer links, or the whole sidebar. Whatever you keep can be condensed too: a narrower column with tighter cards, which leaves more room for posts.
 - **Timelines and post pages:** the post box above Home, Who to follow and other prompts in timelines, and under a post the reply box, the reply order menu, "View quotes" and "Discover more".
@@ -234,7 +234,7 @@ Those are the only two. Eleven can't see your tabs, your history or other websit
 
 X is moving accounts to a rewritten web client. Eleven runs on both, but not all of it has made the move yet.
 
-On the new one you get the reply filters, the bot filter, reposts per person, hiding Grok (in the menu, on posts and on hover cards), and the left menu (hiding items and changing its width). The filters work in Home, lists, search, under posts and in a profile's replies and reposts, but not on a list pinned to Home yet. If you open a post straight from a link, X may send its first replies along with the page itself. Eleven looks those up in what X's own code has loaded, but I haven't been able to try that on a real page yet, so some may stay unfiltered.
+On the new one you get the reply filters, the bot filter, reposts per person, hiding Grok (in the menu, on posts, on profiles and on hover cards), and the left menu (hiding items and changing its width). The filters work in Home, lists, search, under posts and in a profile's replies and reposts, but not on a list pinned to Home yet. If you open a post straight from a link, X may send its first replies along with the page itself. Eleven looks those up in what X's own code has loaded, but I haven't been able to try that on a real page yet, so some may stay unfiltered.
 
 Everything else says "Not on X's new version yet" in the settings, and whatever you had set for it is kept for when it gets there.
 

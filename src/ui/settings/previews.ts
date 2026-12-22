@@ -483,7 +483,7 @@ export const previews: Readonly<Record<string, Preview>> = {
       ),
   },
   'grok.cards': {
-    caption: 'At the bottom of the card when you point at someone’s name.',
+    caption: 'On the card when you point at someone’s name, and at the top of their profile.',
     draw: () =>
       wrap(
         post(0, [210, 155]),

@@ -9,12 +9,13 @@ What changed in each release of Eleven, written for people who use it. The forma
 X is moving accounts to a rewritten web client. Until now Eleven switched itself off there. It now runs on both, starting with the parts that matter most:
 
 - **Reply triage**, **Bots and AI slop** and **Reposts and quotes**, in Home, lists, search, under posts and in a profile's replies and reposts.
-- **Grok** hidden in the menu, on posts and on profile cards.
+- **Grok** hidden in the menu, on posts, on profiles and on profile cards.
 - **Left menu** items and the floating chat button can be hidden, and the menu can be condensed or icons-only.
 - Eleven's own link in X's menu, and its settings. What hasn't made the move says "Not on X's new version yet", and anything you had set for it is kept.
 
 ### Interface
 
+- **Grok**: the Profile Summary button at the top of a profile goes with the one on profile cards, on both of X's clients.
 - **Report a problem**, in the settings and the toolbar popup: opens a form on GitHub with your Eleven version, browser and version of X filled in. Nothing is sent until you submit it.
 
 ### Fixed

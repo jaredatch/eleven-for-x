@@ -526,6 +526,39 @@ describe('grok.cards on X’s new client', () => {
   });
 });
 
+describe('the Profile Summary button at the top of a profile', () => {
+  const PATH = 'M12.745 20.54l10.97-8.19z';
+  const old = `
+    <div data-testid="primaryColumn">
+      <div><button id="top"><svg><path d="${PATH}"></path></svg></button><button id="search"></button></div>
+      <article data-testid="tweet"><button id="on-post"><svg><path d="${PATH}"></path></svg></button></article>
+    </div>`;
+  const fresh = `
+    <main>
+      <div><button id="top">${grokIcon('inline')}</button><button id="search"></button></div>
+      <div><span id="logo">${grokIcon('inline')}</span><button id="translate">Show translation</button></div>
+      <div role="article"><article><button id="on-post">${grokIcon('inline')}</button></article></div>
+    </main>`;
+
+  it.each([
+    ['old', old],
+    ['new', fresh],
+  ] as const)(
+    'goes with the one on profile cards, on profiles only (%s client)',
+    (client, html) => {
+      setClient(client, ['cards']);
+      setBody(html);
+      root.dataset.elevenRoute = 'profile';
+      expect(matchedIds()).toEqual(['top']);
+      root.dataset.elevenRoute = 'status';
+      expect(matchedIds()).toEqual([]);
+      setClient(client, ['nav']);
+      root.dataset.elevenRoute = 'profile';
+      expect(matchedIds()).toEqual([]);
+    },
+  );
+});
+
 describe('client isolation', () => {
   it('never matches new-client markup when data-eleven-client="new" is absent (old client)', () => {
     setClient('old', ['nav', 'posts', 'cards']);
