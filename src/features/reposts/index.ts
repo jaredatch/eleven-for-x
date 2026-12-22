@@ -59,12 +59,13 @@ export default defineFeature({
     const check = (cell: HTMLElement) => {
       const article = cell.querySelector<HTMLElement>(sel.tweet);
       const id = article && tweetIdOf(article);
-      if (!active || !article || !id) {
+      const tweet = id ? getTweet(id) : undefined;
+      // An ad stays as X shows it.
+      if (!active || !article || !id || tweet?.promoted) {
         delete article?.dataset.elevenReposts;
         return release(cell, 'reposts');
       }
 
-      const tweet = getTweet(id);
       const reposter = reposterIn(article, id);
       // Same for quoting yourself, which usually just adds to your own post.
       const quoted = tweet?.quoteOf ? getTweet(tweet.quoteOf) : undefined;

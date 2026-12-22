@@ -189,6 +189,8 @@ export default defineFeature({
         release(cell, 'reply-triage');
       };
       if (route?.name !== 'status' || !id || !reply || id === route.id) return clear();
+      // An ad among the replies stays as X shows it.
+      if (reply.promoted) return clear();
 
       // Only replies below the focused post; the thread above it is context. X unmounts the
       // focused post once it is far above, so the reply chain is asked first.

@@ -166,10 +166,25 @@ function walk(response: unknown, visit: (o: Json) => void) {
   }
 }
 
+/**
+ * The id of the post `o` holds as an ad. A promoted post looks like any other: only the timeline
+ * item around it says so, with `promotedMetadata` beside the post or in the entry's own id
+ * (`promoted-tweet-…`, `conversationthread-…-promoted-tweet-…`).
+ */
+function adIn(o: Json): string | undefined {
+  const promoted = str(o.entryId)?.includes('promoted-tweet');
+  const item = promoted ? obj((obj(o.content) ?? obj(o.item))?.itemContent) : o;
+  if (!promoted && !obj(o.promotedMetadata)) return undefined;
+  return str(unwrap(obj(item?.tweet_results)?.result)?.rest_id);
+}
+
 /** Finds every tweet anywhere in a GraphQL response, including reposted and quoted ones. */
 export function extractTweets(response: unknown): TweetMeta[] {
   const found = new Map<string, TweetMeta>();
+  const ads = new Set<string>();
   walk(response, (o) => {
+    const ad = adIn(o);
+    if (ad) ads.add(ad);
     if (o.__typename !== 'Tweet') return;
     const meta = tweetFrom(o);
     if (!meta) return;
@@ -177,6 +192,12 @@ export function extractTweets(response: unknown): TweetMeta[] {
     const seen = found.get(meta.id);
     found.set(meta.id, seen ? mergeTweets(meta, seen) : meta);
   });
+  for (const id of ads) {
+    const ad = found.get(id);
+    // A promoted repost shows the original, so that is the ad in the page. A quote inside an ad
+    // is someone else's post.
+    for (const shown of [ad, found.get(ad?.repostOf ?? '')]) if (shown) shown.promoted = true;
+  }
   return [...found.values()];
 }
 

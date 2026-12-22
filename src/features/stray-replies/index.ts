@@ -7,7 +7,7 @@ import { sel, viewerHandle } from '../../x/selectors.ts';
 
 const ID = 'stray-replies';
 
-type Post = Pick<TweetMeta, 'id' | 'authorId' | 'handle' | 'following' | 'replyToId'>;
+type Post = Pick<TweetMeta, 'id' | 'authorId' | 'handle' | 'following' | 'replyToId' | 'promoted'>;
 
 /**
  * A reply to someone the reader doesn't follow, in a conversation nobody they follow is part of:
@@ -19,19 +19,20 @@ type Post = Pick<TweetMeta, 'id' | 'authorId' | 'handle' | 'following' | 'replyT
  *
  * Not a reply to the reader, a reply in a thread the replier started or someone the reader
  * follows (or may follow, when X didn't say) is part of, or one whose parent X didn't send
- * (nothing says who that is).
+ * (nothing says who that is). Nor an ad, or a reply to one.
  */
 export function strayReply(
   reply: Post,
   lookup: (id: string) => Post | undefined,
   viewer?: string,
 ): { to: string; above: string[] } | undefined {
-  if (!reply.replyToId || reply.handle.toLowerCase() === viewer) return undefined;
+  if (reply.promoted || !reply.replyToId || reply.handle.toLowerCase() === viewer) return undefined;
   const above: string[] = [];
   /** The nearest post above that someone else wrote, and the highest post X sent. */
   let answered: Post | undefined;
   let top: Post | undefined;
   for (let post = lookup(reply.replyToId); post && above.length < 100; ) {
+    if (post.promoted) return undefined;
     const own = post.authorId === reply.authorId;
     if (!own && (post.following !== false || post.handle.toLowerCase() === viewer)) {
       return undefined;

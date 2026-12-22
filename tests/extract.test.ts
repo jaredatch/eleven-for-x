@@ -203,6 +203,58 @@ describe('posts X sends in part', () => {
   });
 });
 
+describe('ads', () => {
+  const quoting = tweet(
+    '2',
+    user('20'),
+    {},
+    { quoted_status_result: { result: tweet('3', user('30')) } },
+  );
+  const reposting = tweet('4', user('40'), {
+    retweeted_status_result: { result: tweet('5', user('50')) },
+  });
+  const ads = (response: unknown) =>
+    extractTweets(response)
+      .filter((t) => t.promoted)
+      .map((t) => t.id)
+      .sort();
+
+  it('are told by the timeline item around the post', () => {
+    const item = (result: object) => ({ itemContent: { tweet_results: { result } } });
+    const beside = (result: object) => ({
+      itemContent: { promotedMetadata: { impressionId: 'a' }, tweet_results: { result } },
+    });
+    const entries = [
+      { entryId: 'tweet-1', content: item(tweet('1', user('10'))) },
+      { entryId: 'promoted-tweet-2-abc', content: item(quoting) },
+      {
+        entryId: 'conversationthread-6',
+        content: {
+          items: [
+            {
+              entryId: 'conversationthread-6-promoted-tweet-6-abc',
+              item: item(tweet('6', user('60'))),
+            },
+            { entryId: 'conversationthread-6-tweet-7', item: item(tweet('7', user('70'))) },
+            { entryId: 'conversationthread-6-tweet-8', item: beside(tweet('8', user('80'))) },
+          ],
+        },
+      },
+      {
+        entryId: 'tweet-9',
+        content: beside({
+          __typename: 'TweetWithVisibilityResults',
+          tweet: tweet('9', user('90')),
+        }),
+      },
+    ];
+    // Not 3: a post quoted inside an ad isn't one.
+    expect(ads(entries)).toEqual(['2', '6', '8', '9']);
+    // The original is what a promoted repost shows.
+    expect(ads(beside(reposting))).toEqual(['4', '5']);
+  });
+});
+
 describe('mentions', () => {
   it('keeps the accounts named in the text, not the ones a reply is addressed to', () => {
     // As captured live: a reply under an @bot post that also summons it.

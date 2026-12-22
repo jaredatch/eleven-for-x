@@ -53,6 +53,12 @@ describe('copies of the same post', () => {
     });
   });
 
+  it('stay an ad once one was', () => {
+    addTweets([{ ...tweet('ad', 'brand'), promoted: true }]);
+    addTweets([tweet('ad', 'brand')]);
+    expect(getTweet('ad')?.promoted).toBe(true);
+  });
+
   it('go by the newer one where they disagree', () => {
     addTweets([{ ...tweet('followed', 'before'), text: 'cut' }]);
     addTweets([{ ...tweet('followed', 'after'), following: true, text: 'cut short no more' }]);

@@ -21,11 +21,12 @@ const reasons: Record<string, string> = {
 
 /**
  * Posts the reader went looking for, and people they chose to follow, are never filtered. Nor is
- * someone they may follow, when X didn't say.
+ * someone they may follow, when X didn't say, or an ad.
  */
 function exempt(tweet: TweetMeta, route: Route | undefined): boolean {
   const handle = tweet.handle.toLowerCase();
   return (
+    tweet.promoted ||
     tweet.following !== false ||
     handle === viewerHandle() ||
     route?.name === 'bookmarks' ||

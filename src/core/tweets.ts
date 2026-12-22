@@ -35,6 +35,11 @@ export interface TweetMeta {
   mentions?: string[];
   /** The link card under the post, when it has one. */
   card?: TweetCard;
+  /**
+   * An ad, which Eleven leaves alone. Said by the timeline item holding the post, not the post,
+   * so a copy without it doesn't make the post an ordinary one.
+   */
+  promoted?: true;
   text: string;
 }
 

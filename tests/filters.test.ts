@@ -6,6 +6,7 @@ import type { Route } from '../src/core/route.ts';
 import { addEntries, addTweets, type TweetMeta } from '../src/core/tweets.ts';
 import bots from '../src/features/bots/index.ts';
 import replyTriage from '../src/features/reply-triage/index.ts';
+import reposts from '../src/features/reposts/index.ts';
 import strayReplies from '../src/features/stray-replies/index.ts';
 import why from '../src/features/why/index.ts';
 
@@ -147,6 +148,11 @@ describe('Reply triage', () => {
     }
   });
 
+  it('leaves an ad alone, one from someone the reader follows too', async () => {
+    expect(folded(await triage({ promoted: true }))).toBe(false);
+    expect((await triage({ promoted: true, following: true }))?.elevenHighlight).toBeUndefined();
+  });
+
   it('needs both counts for “Mass followers”', async () => {
     const facts = { blueVerified: true, authorFollowing: 5000 };
     expect(folded(await triage(facts, { ratio: true }))).toBe(false);
@@ -171,6 +177,10 @@ describe('Bots and AI slop', () => {
     expect(folded(await flagged({ following: true }))).toBe(false);
     expect(folded(await flagged({ following: undefined }))).toBe(false);
   });
+
+  it('leaves an ad alone', async () => {
+    expect(folded(await flagged({ promoted: true }))).toBe(false);
+  });
 });
 
 describe('Replies to strangers', () => {
@@ -182,6 +192,20 @@ describe('Replies to strangers', () => {
   it('leaves a reply alone unless X said the reader doesn’t follow who it answers', async () => {
     expect((await answering({})).map(folded)).toEqual([true, true]);
     expect((await answering({ following: undefined })).map(folded)).toEqual([false, false]);
+  });
+
+  it('leaves an ad and its replies alone', async () => {
+    expect((await answering({ promoted: true })).map(folded)).toEqual([false, false]);
+  });
+});
+
+describe('Reposts and quotes', () => {
+  it('leaves an ad alone', async () => {
+    const options = { quotes: 'collapse' };
+    const quoteOf = newId();
+    expect((await run(reposts, home, [post({ quoteOf })], options)).map(folded)).toEqual([true]);
+    const ad = post({ quoteOf, promoted: true });
+    expect((await run(reposts, home, [ad], options)).map(folded)).toEqual([false]);
   });
 });
 
