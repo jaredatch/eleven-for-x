@@ -4,6 +4,27 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+### X's new client
+
+X is moving accounts to a rewritten web client. Until now Eleven switched itself off there. It now runs on both, starting with the parts that matter most:
+
+- **Reply triage**, **Bots and AI slop** and **Reposts and quotes**, in Home, search and under posts. Lists and profiles aren't covered there yet.
+- **Grok** hidden in the menu, on posts and on profile cards.
+- **Left menu** items and the floating chat button can be hidden.
+- Eleven's own link in X's menu, and its settings. What hasn't made the move says "Not on X's new version yet", and anything you had set for it is kept.
+
+### Interface
+
+- **Report a problem**, in the settings and the toolbar popup: opens a form on GitHub with your Eleven version, browser and version of X filled in. Nothing is sent until you submit it.
+
+### Fixed
+
+- A post is never folded over something X left out. A missing blue check, follow or follower count used to be read as "no".
+- Ads are left alone by every filter, on purpose now rather than by luck.
+- With replies set to Hide, the "N replies hidden" count was off after restoring a reply, opening a photo or moving to another post.
+- A group of collapsed replies you opened stays open when you scroll away and back.
+- A repost goes by the person named on it. With two people reposting the same post, the wrong one's rule could apply.
+
 ## [1.1.0] - 2026-12-21
 
 ### Interface
