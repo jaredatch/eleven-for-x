@@ -6,7 +6,7 @@ import {
   onSettings,
   updateSettings,
 } from '../../content/engine.ts';
-import { menuCurrent } from '../../content/nav.ts';
+import { menuCurrent, newClientMenu } from '../../content/nav.ts';
 import {
   defaultServices,
   getServices,
@@ -33,7 +33,7 @@ import { features } from '../../features/index.ts';
 import { UNSUPPORTED } from '../../x/client.ts';
 import { sel } from '../../x/selectors.ts';
 import { segmented } from '../controls.ts';
-import { applyTheme } from '../theme.ts';
+import { applyTheme, onThemeChange } from '../theme.ts';
 import base from '../ui.shadow.css';
 import { archiveServices } from './archives.ts';
 import { menuEditor } from './menus.ts';
@@ -78,6 +78,9 @@ const EYE_OFF = EYE.replace('</svg>', '<path d="M4.5 4.5l15 15"/></svg>');
 const CHEVRON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.25 4.25 16 12l-7.75 7.75"/></svg>';
 
+/** The column that holds X's menu, on either client. */
+const MENU_COLUMN = `${sel.banner}, ${newClientMenu.column}`;
+
 const byId = new Map(features.map((feature) => [feature.id, feature]));
 const noState = { on: false, options: {} as Record<string, OptionValue> };
 
@@ -92,7 +95,8 @@ let pageId = pages[0]?.id ?? '';
 let pending = false;
 
 function isOpen() {
-  return Boolean(host?.isConnected);
+  // On X's new client a view thrown out of the page is on its way back (see openSettings).
+  return Boolean(host && (host.isConnected || getClient() === 'new'));
 }
 
 function closeSettings() {
@@ -1056,12 +1060,68 @@ function previewController(
   return { mark, close };
 }
 
+/** How often one opening of the view is put back before X is left to have its way. */
+const MAX_RETURNS = 5;
+
+/**
+ * On X's new client React's first render empties <body>, and a view opened before it (a deep
+ * link, the keyboard) goes with the rest. It is put back as it was: the same node, so everything
+ * but the keyboard focus and what was scrolled is still in it. Closing the view aborts `signal`,
+ * so one the reader closed never comes back.
+ */
+function keepInPage(
+  own: HTMLElement,
+  root: ShadowRoot,
+  frame: HTMLElement,
+  place: () => void,
+  signal: AbortSignal,
+) {
+  let focused: HTMLElement | undefined;
+  const scrolled = new Map<Element, number>();
+  frame.addEventListener('focusin', (event) => {
+    focused = event.target as HTMLElement;
+  });
+  frame.addEventListener('focusout', () => {
+    // Being taken out of the page can look like losing focus: only count it while still in it.
+    queueMicrotask(() => {
+      if (own.isConnected && !root.activeElement) focused = undefined;
+    });
+  });
+  frame.addEventListener(
+    'scroll',
+    (event) => {
+      const pane = event.target as Element;
+      scrolled.set(pane, pane.scrollTop);
+    },
+    { capture: true, passive: true },
+  );
+
+  let returns = 0;
+  const observer = new MutationObserver(() => {
+    if (own.isConnected || getClient() !== 'new' || !document.body) return;
+    // Something keeps taking it out: closed, for good, rather than fought over.
+    if (++returns > MAX_RETURNS) return closeSettings();
+    document.body.append(own);
+    observer.observe(document.body, { childList: true });
+    document.documentElement.dataset.elevenSettings = '';
+    applyTheme(frame);
+    place();
+    for (const [pane, top] of scrolled) pane.scrollTop = top;
+    const elsewhere = document.activeElement !== document.body && document.activeElement !== own;
+    if (focused?.isConnected && !elsewhere) focused.focus({ preventScroll: true });
+  });
+  // <html> too, in case it is <body> itself that is replaced.
+  observer.observe(document.documentElement, { childList: true });
+  observer.observe(document.body, { childList: true });
+  signal.addEventListener('abort', () => observer.disconnect());
+}
+
 /**
  * Opens the settings. `focus` is a page id or a feature id (the page it lives on, with its rows
  * flashed), from a deep link.
  */
 export function openSettings(options: { focus?: string; welcome?: boolean } = {}) {
-  if (isOpen()) closeSettings();
+  if (host) closeSettings();
   controller = new AbortController();
   const { signal } = controller;
 
@@ -1163,19 +1223,18 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
 
   // X's theme is inline styles on <body>: follow it when it paints late or changes.
   applyTheme(frame);
-  const themeObserver = new MutationObserver(() => applyTheme(frame));
-  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['style'] });
+  onThemeChange(() => applyTheme(frame), signal);
 
   // The view starts where X's content does: at the right edge of the column holding X's menu.
   // Without that column (signed out, or a window too narrow for it) it takes the whole window.
   const place = () => {
-    const right = document.querySelector(sel.banner)?.getBoundingClientRect().right ?? 0;
+    const right = document.querySelector(MENU_COLUMN)?.getBoundingClientRect().right ?? 0;
     const beside = right > 0 && innerWidth - right >= 600;
     frame.style.left = beside ? `${Math.round(right)}px` : '0';
     frame.classList.toggle('whole', !beside);
   };
   const resize = new ResizeObserver(place);
-  watch(sel.banner, (banner) => resize.observe(banner), signal);
+  watch(MENU_COLUMN, (column) => resize.observe(column), signal);
   window.addEventListener('resize', place, { signal });
   place();
 
@@ -1193,7 +1252,6 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   const offMenus = onMenusChanged(v.render);
   const offServices = onServicesChanged(v.render);
   signal.addEventListener('abort', () => {
-    themeObserver.disconnect();
     resize.disconnect();
     offSettings();
     offPeople();
@@ -1235,7 +1293,9 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
     'click',
     (event) => {
       const target = event.target as Element | null;
-      if (target?.closest?.(`${sel.banner} a[href]`)) closeSettings();
+      if (target?.closest?.(`:is(${MENU_COLUMN}) a[href], ${newClientMenu.openers}`)) {
+        closeSettings();
+      }
     },
     { capture: true, signal },
   );
@@ -1260,6 +1320,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   document.documentElement.dataset.elevenSettings = '';
   menuCurrent(true);
   v.render();
+  keepInPage(host, root, frame, place, signal);
 
   for (const feature of features) {
     feature
