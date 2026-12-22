@@ -18,6 +18,7 @@ import { h, svg, watch } from '../../core/dom.ts';
 import type { Feature, OptionValue } from '../../core/feature.ts';
 import { getMenus, onMenusChanged, updateMenus } from '../../core/menus.ts';
 import { getPeople, onPeopleChanged, updatePeople } from '../../core/people.ts';
+import { detectBrowser, reportUrl } from '../../core/report.ts';
 import {
   exportSettings,
   parseImport,
@@ -553,6 +554,28 @@ function backupRow(): HTMLElement {
   );
 }
 
+function problemUrl() {
+  return reportUrl({
+    version: chrome.runtime.getManifest().version,
+    client: getClient(),
+    browser: detectBrowser(navigator.userAgent),
+  });
+}
+
+function problemLink(className = 'link', key?: string) {
+  return h(
+    'a',
+    {
+      class: className,
+      href: problemUrl(),
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      'data-key': key,
+    },
+    'Report a problem',
+  );
+}
+
 function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean): HTMLElement {
   switch (id) {
     case 'review':
@@ -590,6 +613,12 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
       );
     case 'backup':
       return backupRow();
+    case 'report':
+      return simpleRow(
+        'Bug report',
+        'Opens a pre-filled form on GitHub (requires a GitHub account). Includes only your Eleven version, browser and X client; nothing is sent until you submit.',
+        problemLink('pill', 'report'),
+      );
     default:
       return simpleRow(
         'Reset everything',
@@ -642,9 +671,13 @@ function renderBlock(v: View, block: Block, heading = block.title, only?: Item[]
       anyHidden ? 'Show all' : 'Hide all',
     );
   const link = block.link;
+  const shown = only ?? block.items;
+  // A block holding only the bug-report link stays crisp while the rest of the settings dim.
+  const live =
+    shown.length > 0 && shown.every((item) => 'custom' in item && item.custom === 'report');
   return h(
     'section',
-    { class: 'block' },
+    { class: live ? 'block live' : 'block' },
     (heading || bulk) &&
       h(
         'div',
@@ -766,7 +799,9 @@ function renderDetail(v: View): HTMLElement[] {
       );
     }
     if (getClient() === 'new') {
-      out.push(h('div', { class: 'banner' }, `${UNSUPPORTED} Your settings are kept.`));
+      out.push(
+        h('div', { class: 'banner' }, `${UNSUPPORTED} Your settings are kept. `, problemLink()),
+      );
     } else if (!settings.enabled && page.id !== 'eleven') {
       out.push(
         h(
@@ -1043,6 +1078,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   });
   const master = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Eleven on' });
   const list = h('nav', { class: 'list', 'aria-label': 'Settings pages' });
+  const footerReport = problemLink();
   const detail = h('div', { class: 'detail' });
   const frame = h(
     'div',
@@ -1079,6 +1115,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
         ),
         h('div', { class: 'searchwrap' }, search),
         list,
+        h('div', { class: 'lfoot' }, footerReport),
       ),
       detail,
     ),
@@ -1115,6 +1152,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
       const active = root.activeElement as HTMLElement | null;
       master.checked = getSettings().enabled;
       frame.classList.toggle('disabled', !getSettings().enabled || getClient() === 'new');
+      footerReport.href = problemUrl();
       list.replaceChildren(...renderList(v));
       // A slider being dragged must not be rebuilt under the pointer.
       if (draggingRange) return;

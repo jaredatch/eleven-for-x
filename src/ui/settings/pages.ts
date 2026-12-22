@@ -44,7 +44,8 @@ export type CustomId =
   | 'master'
   | 'shortcut'
   | 'backup'
-  | 'reset';
+  | 'reset'
+  | 'report';
 
 /** Something the view draws itself. `label` and `keywords` are what search finds it by. */
 export interface Custom {
@@ -439,6 +440,15 @@ export const pages: readonly Page[] = [
         items: [
           { custom: 'backup', label: 'Settings file', keywords: 'export import sync' },
           { custom: 'reset', label: 'Reset everything', keywords: 'defaults' },
+        ],
+      },
+      {
+        items: [
+          {
+            custom: 'report',
+            label: 'Report a problem',
+            keywords: 'bug issue github feedback broken',
+          },
         ],
       },
     ],
