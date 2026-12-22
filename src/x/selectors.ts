@@ -31,7 +31,13 @@ export const sel = {
   dropdown: '[role="menu"] [data-testid="Dropdown"]',
 } as const;
 
-/** The logged-in user's handle, from the profile link in the main menu. */
+/**
+ * Matches one of the new client's named icons (`icon-person`), which it draws either in place or
+ * by pointing at a shared one.
+ */
+export const icon = (name: string) => `:is(svg[data-icon="${name}"], use[href="#${name}"])`;
+
+/** The logged-in user's handle, from the profile link in the old client's main menu. */
 export function viewerHandle(): string | undefined {
   return document
     .querySelector('[data-testid="AppTabBar_Profile_Link"]')
