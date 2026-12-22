@@ -20,6 +20,7 @@ import {
   post as newPost,
   quote,
   row,
+  rowAt,
   showMore,
   timeline,
 } from './helpers/x-new.ts';
@@ -136,13 +137,34 @@ describe.each<XClient>(['old', 'new'])('on the %s client', (client) => {
     expect(state(posts)).toEqual(['line', 'open', 'line']);
   });
 
-  it('hands the line on when the run’s first row leaves', async () => {
+  it('keeps a run in order when its first row leaves', async () => {
     const posts = mount(5);
     foldAll(posts);
     await settled();
     xPage().row(posts[0])?.remove();
     await settled();
-    expect(state(posts.slice(1))).toEqual(['group of 4', '-', '-', '-']);
+    // The old client keeps a run's rows together, so the next one can draw the line. On the new
+    // one it would grow a line's height above the reader; the run is one line, scrolled away.
+    expect(state(posts.slice(1))).toEqual(
+      client === 'old' ? ['group of 4', '-', '-', '-'] : ['-', '-', '-', '-'],
+    );
+  });
+
+  it('keeps a whole group open once the reader opened it', async () => {
+    const posts = mount(8);
+    foldAll(posts.slice(0, 4));
+    await settled();
+    posts[0].click();
+    await settled();
+    // More of the same run, then the ones the reader clicked on leave.
+    foldAll(posts);
+    await settled();
+    expect(state(posts)).toEqual(Array(8).fill('line'));
+    for (const el of posts.slice(0, 4)) xPage().row(el)?.remove();
+    await settled();
+    foldAll(posts); // Any later pass of the feature.
+    await settled();
+    expect(state(posts.slice(4))).toEqual(Array(4).fill('line'));
   });
 
   it('hides what answers a folded reply, and brings it back with it', async () => {
@@ -266,31 +288,6 @@ describe('rows of the new client', () => {
     expect(state(withAd)).toEqual(['line', 'answer', '', '']);
   });
 
-  it('works out runs and chains again when a row leaves with its posts', async () => {
-    chain({}, {}, {}, {}, {});
-    const posts = make(5);
-    const [a, b, c, d, e] = posts;
-    const first = row(a, b);
-    document.body.append(timeline(first, row(c), row(d), row(e)));
-    foldAll(posts);
-    await settled();
-    first.remove();
-    await settled();
-    expect(state(posts.slice(2))).toEqual(['group of 3', '-', '-']);
-
-    // The folded post an answer belongs to, hidden so that it never drew a line.
-    document.body.replaceChildren();
-    const [root, answer] = make(2);
-    const rootRow = row(root);
-    document.body.append(timeline(rootRow, row(answer)));
-    fold(root, 0, 'hide');
-    await settled();
-    expect(state([root, answer])).toEqual(['hidden', 'answer']);
-    rootRow.remove();
-    await settled();
-    expect(state([answer])).toEqual(['']);
-  });
-
   it('treats and groups rows X mounts anew before anything but microtasks runs', async () => {
     const list = timeline();
     document.body.append(list);
@@ -333,6 +330,302 @@ describe('rows of the new client', () => {
     expect(heard).toBe(0);
     el.click();
     expect(heard).toBe(1);
+  });
+});
+
+describe('what Eleven remembers of rows that scrolled away', () => {
+  /** Each test's own list; `at` mounts post `i` at place `i`, folded if asked. */
+  let list: HTMLElement;
+  beforeEach(() => {
+    setXPage('new');
+    list = timeline();
+    document.body.append(list);
+  });
+
+  const at = (i: number, treatment?: Treatment) => {
+    const el = newPost(id(i), { handle: `user${i}` });
+    const li = rowAt(i, el);
+    const next = [...list.children].find((other) => Number(other.getAttribute('data-index')) > i);
+    list.insertBefore(li, next ?? null);
+    if (treatment) fold(el, i, treatment);
+    return el;
+  };
+  const lines = <N extends number>(from: number, count: N) =>
+    Array.from({ length: count }, (_, i) => at(from + i, 'collapse')) as HTMLElement[] as Posts<N>;
+  const leave = async (...els: HTMLElement[]) => {
+    for (const el of els) xPage().row(el)?.remove();
+    await settled();
+  };
+
+  it('gives a run its line and count back wherever it is met again', async () => {
+    const posts = lines(0, 5);
+    await settled();
+    await leave(...posts);
+    const last = at(4, 'collapse');
+    await settled();
+    expect(state([last])).toEqual(['-']);
+    const more = lines(0, 4);
+    await settled();
+    expect(state([...more, last])).toEqual(['group of 5', '-', '-', '-', '-']);
+    // Replies X adds at the end are counted in.
+    const added = at(5, 'collapse');
+    await settled();
+    expect(state([more[0], added])).toEqual(['group of 6', '-']);
+  });
+
+  it('counts a run on in the line it was met at, coming from below', async () => {
+    at(8);
+    const first = at(7, 'collapse');
+    await settled();
+    expect(state([first])).toEqual(['line']);
+    const second = at(6, 'collapse');
+    await settled();
+    expect(state([second, first])).toEqual(['-', 'group of 2']);
+    const [third, fourth] = lines(4, 2);
+    await settled();
+    expect(state([third, fourth, second, first])).toEqual(['-', '-', '-', 'group of 4']);
+    first.click();
+    await settled();
+    expect(state([third, fourth, second, first])).toEqual(['line', 'line', 'line', 'line']);
+  });
+
+  it('doesn’t take a reply folded late for one met from below', async () => {
+    const above = at(0);
+    const below = at(1, 'collapse');
+    await settled();
+    fold(above, 0);
+    await settled();
+    expect(state([above, below])).toEqual(['line', 'line']);
+  });
+
+  it('leaves two lines two lines when their runs turn out to touch', async () => {
+    const upper = lines(0, 3);
+    await settled();
+    await leave(...upper);
+    const lower = lines(4, 3);
+    await settled();
+    const again = lines(0, 4);
+    await settled();
+    expect(state([...again, ...lower])).toEqual([
+      ...['group of 4', '-', '-', '-'],
+      ...['group of 3', '-', '-'],
+    ]);
+    again[0].click();
+    await settled();
+    expect(state([...again, ...lower])).toEqual([
+      ...['line', 'line', 'line', 'line'],
+      ...['group of 3', '-', '-'],
+    ]);
+  });
+
+  it('leaves lines it has drawn as they are when they turn out to touch', async () => {
+    const upper = lines(0, 2);
+    await settled();
+    await leave(...upper);
+    const lower = lines(2, 2);
+    await settled();
+    const again = lines(0, 2);
+    await settled();
+    expect(state([...again, ...lower])).toEqual(['line', 'line', 'line', 'line']);
+  });
+
+  it('keeps a run through a feature’s pass, which lets go of a reply to treat it again', async () => {
+    const posts = lines(0, 5);
+    await settled();
+    await leave(posts[0]);
+    for (const [i, el] of posts.entries()) {
+      if (!i) continue;
+      release(el, 'test');
+      fold(el, i);
+    }
+    await settled();
+    expect(state(posts.slice(1))).toEqual(['-', '-', '-', '-']);
+  });
+
+  it.each<[string, () => void]>([
+    ['restored', () => restore(id(0))],
+    ['of a feature switched off', () => releaseAll('test')],
+    ['on another page', () => history.replaceState(null, '', `/author/status/${id(998)}`)],
+  ])('forgets a run whose line is gone from the page and %s', async (_, happen) => {
+    const posts = lines(0, 5);
+    await settled();
+    await leave(posts[0]);
+    happen();
+    for (const [i, el] of posts.entries()) if (i) fold(el, i);
+    await settled();
+    expect(state(posts.slice(1))).toEqual(['group of 4', '-', '-', '-']);
+  });
+
+  it('starts over when X puts the replies in another order', async () => {
+    const posts = lines(0, 5);
+    await settled();
+    await leave(...posts);
+    // Sorted again: the one that drew the line is now far below, not on the page.
+    const els = [3, 1, 4, 2].map((i) => newPost(id(i)));
+    list.append(...els.map((el, place) => rowAt(place, el)));
+    for (const [place, i] of [3, 1, 4, 2].entries()) fold(els[place], i);
+    await settled();
+    expect(state(els)).toEqual(['group of 4', '-', '-', '-']);
+  });
+
+  it('cuts a run at a reply that is shown again', async () => {
+    const posts = lines(0, 8);
+    await settled();
+    restore(id(4));
+    await settled();
+    expect(state(posts)).toEqual(['group of 4', '-', '-', '-', '', 'group of 3', '-', '-']);
+    restore(id(1));
+    await settled();
+    expect(state(posts).slice(0, 4)).toEqual(['line', '', 'line', 'line']);
+  });
+
+  it('cuts a run where a hidden post in it is shown again', async () => {
+    const [a, b, c] = lines(0, 3);
+    const hidden = at(3, 'hide');
+    const [d, e] = lines(4, 2);
+    await settled();
+    const all = [a, b, c, hidden, d, e];
+    expect(state(all)).toEqual(['group of 5', '-', '-', 'hidden', '-', '-']);
+    restore(id(3));
+    await settled();
+    expect(state(all)).toEqual(['group of 3', '-', '-', '', 'line', 'line']);
+  });
+
+  it('keeps an answer hidden while the post it answers is folded, on the page or not', async () => {
+    chain({}, {}, {});
+    const root = at(0, 'collapse');
+    const [answer, next] = [at(1), at(2)];
+    await settled();
+    expect(state([root, answer, next])).toEqual(['line', 'answer', 'answer']);
+    await leave(root);
+    expect(state([answer, next])).toEqual(['answer', 'answer']);
+
+    // Coming back up, the answers’ rows mount first, and a feature may get to one before.
+    await leave(answer, next);
+    const second = at(2, 'collapse');
+    await settled();
+    const first = at(1);
+    await settled();
+    expect(state([first, second])).toEqual(['answer', 'answer']);
+  });
+
+  it.each<[string, () => void]>([
+    ['restored', () => restore(id(0))],
+    ['released with its feature', () => releaseAll('test')],
+  ])('shows an answer when the post it answers, scrolled away, is %s', async (_, happen) => {
+    chain({}, {});
+    const root = at(0, 'hide');
+    const answer = at(1);
+    await settled();
+    await leave(root);
+    expect(state([answer])).toEqual(['answer']);
+    happen();
+    await settled();
+    expect(state([answer])).toEqual(['']);
+  });
+
+  it('has features look again at an element X put another post in', async () => {
+    const seen: (string | undefined)[] = [];
+    const controller = new AbortController();
+    const check = (el: HTMLElement) => {
+      const now = xPage().idOf(el);
+      seen.push(now);
+      // Two features: the one that comes first wants the third post, the other the first.
+      if (now === id(2)) treat(el, 'other', 'hide', '', id(2));
+      else release(el, 'other');
+      if (now === id(0)) treat(el, 'test', 'collapse', 'a · show', id(0));
+      else release(el, 'test');
+    };
+    watch(xPage().post, check, controller.signal);
+    const el = at(0);
+    await settled();
+    expect(state([el])).toEqual(['line']);
+    for (const [i, expected] of [
+      [2, 'hidden'],
+      [1, ''],
+    ] as const) {
+      el.setAttribute('data-href', `/user${i}/status/${id(i)}`);
+      await settled();
+      expect(state([el])).toEqual([expected]);
+    }
+    controller.abort();
+    releaseAll('other');
+    expect(seen).toEqual([id(0), id(2), id(1)]);
+  });
+});
+
+describe('a folded line with the keyboard', () => {
+  let el: HTMLElement;
+  let heard: string[];
+  beforeEach(() => {
+    setXPage('new');
+    [el] = make(1);
+    document.body.append(timeline(row(el)));
+    heard = [];
+    el.addEventListener('keydown', (event) => heard.push(event.key));
+  });
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+
+  it.each(['Enter', ' '])('opens with %j, and X hears nothing of it', (key) => {
+    fold(el, 0);
+    expect(press(key)).toBe(true);
+    expect(state([el])).toEqual(['open']);
+    // Still held down: the open post is X's again, but this press isn't.
+    expect(press(key, { repeat: true })).toBe(true);
+    expect(heard).toEqual([]);
+    press(key);
+    expect(heard).toEqual([key]);
+  });
+
+  it('leaves every other key, and posts that aren’t folded, to X', () => {
+    press('Enter');
+    fold(el, 0);
+    press('j');
+    press('Enter', { ctrlKey: true });
+    expect(heard).toEqual(['Enter', 'j', 'Enter']);
+    expect(state([el])).toEqual(['line']);
+  });
+
+  it('is called by its reason, and by X’s name again once shown', async () => {
+    const before = el.getAttribute('aria-labelledby');
+    const names = () => [el.getAttribute('aria-labelledby'), el.getAttribute('aria-label')];
+    fold(el, 0);
+    await settled();
+    expect(names()).toEqual([null, '@user0 · show']);
+    // X naming it anew while it is folded.
+    el.setAttribute('aria-labelledby', 'other');
+    fold(el, 0);
+    await settled();
+    expect(names()).toEqual([null, '@user0 · show']);
+    release(el, 'test');
+    await settled();
+    expect(names()).toEqual(['other', null]);
+
+    el.setAttribute('aria-labelledby', before ?? '');
+    fold(el, 0);
+    await settled();
+    press('Enter');
+    await settled();
+    expect(names()).toEqual([before, null]);
+    expect(el.dataset.elevenLabelledby).toBeUndefined();
+  });
+
+  it('names the line of a run, and leaves the rest of it alone', async () => {
+    document.body.replaceChildren();
+    const posts = make(3);
+    document.body.append(timeline(...posts.map((post) => row(post))));
+    foldAll(posts);
+    await settled();
+    expect(posts.map((post) => post.getAttribute('aria-label'))).toEqual([
+      '3 replies collapsed · show',
+      null,
+      null,
+    ]);
+    expect(posts.map((post) => post.hasAttribute('aria-labelledby'))).toEqual([false, true, true]);
   });
 });
 
@@ -391,6 +684,24 @@ describe('the styles of folding', () => {
     await settled();
     expect(posts.map(shown)).toEqual([true, true, true, true]);
     expect(floor(c)).not.toBe('1px');
+  });
+
+  it('gives a row its divider when the post that had it is out of sight', async () => {
+    const [a, b, c, d] = make(4);
+    document.body.append(timeline(row(a, b, c), row(d)));
+    const divided = () =>
+      [a, b, c, d].map((el) => getComputedStyle(el).borderBottomStyle === 'solid');
+    expect(divided()).toEqual([false, false, false, false]); // X's own, on c and d, isn't here.
+    fold(c, 2, 'hide');
+    expect(divided()).toEqual([false, true, false, false]);
+    fold(b, 1, 'hide');
+    expect(divided()).toEqual([true, false, false, false]);
+    // A folded line has one of its own.
+    fold(a, 0);
+    expect(getComputedStyle(a).borderBottomWidth).toBe('0px');
+    fold(c, 2);
+    release(a, 'test');
+    expect(divided()).toEqual([false, false, false, false]);
   });
 
   it('never touches a row an ad is in alone, or one with nothing folded', async () => {
