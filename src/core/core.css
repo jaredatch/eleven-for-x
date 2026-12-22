@@ -81,7 +81,8 @@ html.eleven [data-eleven-collapsed]:not([data-eleven-open], [role="article"])::b
 html.eleven [data-eleven-collapsed][role="article"]:not([data-eleven-open])::after {
   content: attr(data-eleven-label);
   display: block;
-  padding: 10px 16px 10px 72px;
+  padding-block: 10px;
+  padding-inline: 72px 16px;
   border-bottom: 1px solid var(--eleven-border);
   color: var(--eleven-secondary);
   font:
@@ -120,6 +121,8 @@ html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open]) {
 }
 
 html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open])::after {
+  /* Where a post's text starts: past its padding, the 40px avatar and the 8px gap. */
+  padding-inline: calc(var(--spacing-horizontal, 16px) + 48px) var(--spacing-horizontal, 16px);
   border-bottom-color: var(--x-border-divider, var(--eleven-border));
   color: var(--x-fg-secondary, var(--eleven-secondary));
   font-family: var(
@@ -136,6 +139,16 @@ html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open])::aft
 html.eleven [role="article"][data-eleven-hidden],
 html.eleven [role="article"][data-eleven-collapsed][data-eleven-grouped]:not([data-eleven-open]) {
   display: none !important;
+}
+
+/* In a row of several posts only the last has the divider: when that one is out of sight, the
+   last one still showing gets it. */
+html.eleven
+[role="article"]:not([data-eleven-hidden], [data-eleven-collapsed]:not([data-eleven-open])):has(
+  ~ [role="article"]
+):not(:has(~ [role="article"]:not([data-eleven-hidden], [data-eleven-grouped]))) {
+  border-bottom: 1px solid;
+  border-bottom-color: var(--x-border-divider, var(--eleven-border));
 }
 
 /* X measures a row and ignores one with no height, which leaves its old height as a gap. A row
