@@ -1,4 +1,5 @@
 import { defineFeature } from '../../core/feature.ts';
+import { xPage } from '../../x/page.ts';
 import { sel } from '../../x/selectors.ts';
 
 export default defineFeature({
@@ -6,20 +7,7 @@ export default defineFeature({
   name: 'Left menu',
   description: 'Menu items you never use, and how wide the menu is.',
   default: 'options',
-  // All hiding options work on X's new client; column width does not (X folds its own menu with
-  // --x-sidebar-expanded).
-  newClient: [
-    'explore',
-    'chat',
-    'calls',
-    'premium',
-    'money',
-    'creatorStudio',
-    'articles',
-    'history',
-    'chatDrawer',
-    'eleven',
-  ],
+  newClient: true,
   keywords: [
     'navigation',
     'sidebar',
@@ -72,7 +60,7 @@ export default defineFeature({
     },
   },
   run(ctx) {
-    if (ctx.options.column !== 'condensed') return;
+    if (ctx.options.column !== 'condensed' || xPage().client === 'new') return;
     // The menu floats (position: fixed) over a placeholder that holds its space. CSS lets the
     // menu shrink to its contents; the placeholder has to be told the resulting width.
     const root = document.documentElement;
