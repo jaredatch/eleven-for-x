@@ -91,10 +91,14 @@ export const focusedPost = (quoting?: HTMLElement) =>
 export const showMore = () =>
   h('button', { type: 'button', 'data-navigation-stop': '' }, h('div', {}, 'More'));
 
+/** A row at a place of the list: X gives the same content the same place when it comes back. */
+export const rowAt = (index: number, ...content: Node[]) =>
+  h('li', { 'data-index': index }, h('div', {}, h('div', {}, ...content)));
+
 let index = 0;
 
-export const row = (...content: Node[]) =>
-  h('li', { 'data-index': index++ }, h('div', {}, h('div', {}, ...content)));
+/** A row further down than any before it. */
+export const row = (...content: Node[]) => rowAt(index++, ...content);
 
 export const timeline = (...rows: HTMLElement[]) => h('ul', {}, ...rows);
 

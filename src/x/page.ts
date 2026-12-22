@@ -20,6 +20,8 @@ export interface Part {
    * takes no room.
    */
   kind: 'post' | 'other' | 'gap';
+  /** The place of its row in the whole list, mounted or not. The old client doesn't say. */
+  at?: string;
 }
 
 export interface XPage {
@@ -94,13 +96,13 @@ const newPost =
   '[role="article"][data-href]:not([role="article"] *, [data-navigation-stop][tabindex="-1"] > article *)';
 
 /** Collects what is in a row: its posts, and anything else with something in it. */
-function collect(el: HTMLElement, parts: Part[]) {
-  if (el.matches(newPost)) parts.push({ el, kind: 'post' });
+function collect(el: HTMLElement, parts: Part[], at?: string) {
+  if (el.matches(newPost)) parts.push({ el, kind: 'post', at });
   else if (el.querySelector(newPost)) {
-    for (const child of el.children) collect(child as HTMLElement, parts);
+    for (const child of el.children) collect(child as HTMLElement, parts, at);
   } else if (el.textContent?.trim() || !el.matches('div, li') || el.querySelector(':not(div)')) {
     // Empty boxes are left out: nothing shows there, so they come between nothing.
-    parts.push({ el, kind: 'other' });
+    parts.push({ el, kind: 'other', at });
   }
 }
 
@@ -139,7 +141,7 @@ const newPage: XPage = {
       if (row.parentElement?.closest(newRow)) continue; // Part of the row it is in.
       const parts = lists.get(row.parentElement) ?? [];
       lists.set(row.parentElement, parts);
-      collect(row, parts);
+      collect(row, parts, row.dataset.index);
     }
     return [...lists.values()];
   },
