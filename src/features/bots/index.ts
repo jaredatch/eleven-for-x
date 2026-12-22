@@ -19,11 +19,14 @@ const reasons: Record<string, string> = {
   ai: 'flagged as AI slop',
 };
 
-/** Posts the reader went looking for, and people they chose to follow, are never filtered. */
+/**
+ * Posts the reader went looking for, and people they chose to follow, are never filtered. Nor is
+ * someone they may follow, when X didn't say.
+ */
 function exempt(tweet: TweetMeta, route: Route | undefined): boolean {
   const handle = tweet.handle.toLowerCase();
   return (
-    tweet.following ||
+    tweet.following !== false ||
     handle === viewerHandle() ||
     route?.name === 'bookmarks' ||
     (route?.name === 'status' && route.id === tweet.id) ||

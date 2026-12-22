@@ -17,8 +17,8 @@ export function accountLine(
   if (user.createdAt) {
     parts.push(`Joined ${joined.format(user.createdAt)}`, accountAge(user.createdAt, now));
   }
-  const { following = 0, followers = 0 } = user;
-  if (lopsidedFollows(following, followers)) {
+  if (lopsidedFollows(user.following, user.followers)) {
+    const { following = 0, followers = 0 } = user;
     parts.push(
       followers
         ? `follows ${count(Math.round(following / followers))}× more than follow back`

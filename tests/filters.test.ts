@@ -1,0 +1,206 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { h } from '../src/core/dom.ts';
+import type { Feature, FeatureContext, OptionSchema, OptionValue } from '../src/core/feature.ts';
+import { LISTS_KEY } from '../src/core/lists.ts';
+import type { Route } from '../src/core/route.ts';
+import { addEntries, addTweets, type TweetMeta } from '../src/core/tweets.ts';
+import bots from '../src/features/bots/index.ts';
+import replyTriage from '../src/features/reply-triage/index.ts';
+import strayReplies from '../src/features/stray-replies/index.ts';
+import why from '../src/features/why/index.ts';
+
+// What the filters do with posts X said little about: each feature run over a page of its own.
+
+/** Posts are remembered across tests, so each test gets its own ids, all minted today. */
+let next = BigInt(Date.now() - 1288834974657) << 22n;
+const newId = () => {
+  next += 1n << 40n; // About four minutes apart: nobody replies inhumanly fast by accident.
+  return String(next);
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+/** An ordinary stranger with no check; a fact set to undefined is one X left out. */
+const post = (facts: Partial<TweetMeta> = {}): TweetMeta => {
+  const id = facts.id ?? newId();
+  return {
+    id,
+    authorId: `9${id}`,
+    handle: `user${id}`,
+    blueVerified: false,
+    orgVerified: false,
+    following: false,
+    followedBy: false,
+    text: 'a post',
+    ...facts,
+  };
+};
+
+const cellFor = ({ id, handle }: TweetMeta) =>
+  h(
+    'div',
+    { 'data-testid': 'cellInnerDiv' },
+    h(
+      'article',
+      { 'data-testid': 'tweet' },
+      h('a', { href: `/${handle}/status/${id}` }, h('time')),
+    ),
+  );
+
+let stop = () => {};
+
+/** Runs a feature over a page showing `posts`, and returns what it did to each one's cell. */
+async function run<O extends OptionSchema>(
+  feature: Feature<O>,
+  route: Route,
+  posts: TweetMeta[],
+  options: Record<string, OptionValue> = {},
+): Promise<DOMStringMap[]> {
+  stop();
+  addTweets(posts);
+  const cells = posts.map(cellFor);
+  const page = document.querySelector('main') ?? document.body;
+  page.replaceChildren(...cells);
+  document.documentElement.dataset.elevenRoute = route.name;
+
+  const abort = new AbortController();
+  const defaults = Object.entries(feature.options ?? {}).map(([key, o]) => [key, o.default]);
+  const cleanup = feature.run?.({
+    options: { ...Object.fromEntries(defaults), ...options },
+    signal: abort.signal,
+    watch: (selector, callback) => {
+      for (const el of document.querySelectorAll<HTMLElement>(selector)) callback(el);
+    },
+    onRoute: (callback) => callback(route),
+    onData: () => {},
+  } as FeatureContext<O>);
+  stop = () => {
+    abort.abort();
+    cleanup?.();
+  };
+  await settled();
+  return cells.map((cell) => cell.dataset);
+}
+
+const home: Route = { name: 'home', path: '/home' };
+/** Collapsed by the feature itself, or hidden by it. */
+const folded = (data: DOMStringMap | undefined) =>
+  data?.elevenCollapsed !== undefined || data?.elevenHidden !== undefined;
+
+// The bot filter asks the background for its list.
+Object.assign(chrome.runtime, { sendMessage: vi.fn(async () => {}) });
+
+beforeEach(() => {
+  stop();
+  stop = () => {};
+  document.body.replaceChildren();
+});
+
+describe('Reply triage', () => {
+  /** Runs it over a post with one reply, and returns the reply's cell. */
+  const triage = async (facts: Partial<TweetMeta>, options: Record<string, OptionValue> = {}) => {
+    const root = post();
+    const reply = post({ replyToId: root.id, ...facts });
+    const path = `/${root.handle}/status/${root.id}`;
+    const route: Route = { name: 'status', path, user: root.handle, id: root.id };
+    return (await run(replyTriage, route, [root, reply], options))[1];
+  };
+
+  it('folds an account X said has no check', async () => {
+    expect((await triage({}))?.elevenLabel).toMatch(/ · unverified · show$/);
+  });
+
+  it.each([
+    ['nothing about checks', { blueVerified: undefined, orgVerified: undefined }],
+    ['nothing about the blue one', { blueVerified: undefined }],
+    ['nothing about the gold and grey ones', { orgVerified: undefined }],
+  ])('leaves a reply alone when X said %s', async (_, facts) => {
+    expect(folded(await triage(facts))).toBe(false);
+  });
+
+  const young = Date.now() - 5 * 24 * 60 * 60 * 1000;
+  const rules: [string, Partial<TweetMeta>, Record<string, OptionValue>][] = [
+    ['unverified', {}, {}],
+    ['5 days old', { blueVerified: true, authorCreatedAt: young }, {}],
+    ['follows 5,000', { authorFollowing: 5000, authorFollowers: 3 }, { ratio: true }],
+    ['asked @bot', { mentions: ['2085838061347217408'] }, { bot: true }],
+  ];
+  it.each(rules)('“%s” needs both follows known', async (reason, facts, options) => {
+    expect((await triage(facts, options))?.elevenLabel).toContain(reason);
+    for (const unknown of [{ following: undefined }, { followedBy: undefined }]) {
+      const data = await triage({ ...facts, ...unknown }, options);
+      expect(folded(data)).toBe(false);
+      // Not claimed as someone they follow either.
+      expect(data?.elevenHighlight).toBeUndefined();
+    }
+  });
+
+  it('highlights on one known follow, whatever else is missing', async () => {
+    const data = await triage({ following: undefined, followedBy: true });
+    expect(data?.elevenHighlight).toBe('');
+  });
+
+  it('folds @bot’s answers whoever follows it, known or not', async () => {
+    const answer = { authorId: '2085838061347217408', replyToUserId: '1' };
+    for (const following of [true, false, undefined]) {
+      const data = await triage({ ...answer, following }, { bot: true });
+      expect(data?.elevenLabel).toContain('answered a request');
+    }
+  });
+
+  it('needs both counts for “Mass followers”', async () => {
+    const facts = { blueVerified: true, authorFollowing: 5000 };
+    expect(folded(await triage(facts, { ratio: true }))).toBe(false);
+  });
+});
+
+describe('Bots and AI slop', () => {
+  const flagged = async (facts: Partial<TweetMeta>) => {
+    const tweet = post(facts);
+    const list = {
+      source: 'https://example.com',
+      reason: 'spam',
+      strict: tweet.authorId,
+      rest: '',
+    };
+    await chrome.storage.local.set({ [LISTS_KEY]: { version: 1, updated: 'now', lists: [list] } });
+    return (await run(bots, home, [tweet]))[0];
+  };
+
+  it('spares a flagged account the reader follows, or may follow', async () => {
+    expect(folded(await flagged({}))).toBe(true);
+    expect(folded(await flagged({ following: true }))).toBe(false);
+    expect(folded(await flagged({ following: undefined }))).toBe(false);
+  });
+});
+
+describe('Replies to strangers', () => {
+  const answering = async (facts: Partial<TweetMeta>) => {
+    const parent = post(facts);
+    return run(strayReplies, home, [parent, post({ following: true, replyToId: parent.id })]);
+  };
+
+  it('leaves a reply alone unless X said the reader doesn’t follow who it answers', async () => {
+    expect((await answering({})).map(folded)).toEqual([true, true]);
+    expect((await answering({ following: undefined })).map(folded)).toEqual([false, false]);
+  });
+});
+
+describe('Why this post?', () => {
+  const why1 = async (facts: Partial<TweetMeta>) => {
+    const nav = h(
+      'nav',
+      {},
+      h('div', { role: 'tablist' }, h('div', {}, h('div', { role: 'tab' }))),
+    );
+    nav.querySelector('[role="tab"]')?.setAttribute('aria-selected', 'true');
+    document.body.replaceChildren(h('div', { 'data-testid': 'primaryColumn' }, nav, h('main', {})));
+    const tweet = post(facts);
+    addEntries([{ time: Date.now(), ids: [tweet.id], source: 'for_you_simclusters' }]);
+    return (await run(why, home, [tweet]))[0]?.elevenWhy;
+  };
+
+  it('says nothing about a post when X didn’t say whether the reader follows its author', async () => {
+    expect(await why1({})).toBe('Suggested · popular in your interests');
+    expect(await why1({ following: undefined })).toBeUndefined();
+  });
+});

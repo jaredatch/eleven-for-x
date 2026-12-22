@@ -113,6 +113,23 @@ describe('extractTweets', () => {
     expect(byId['2']?.blueVerified).toBe(true);
   });
 
+  it('leaves out what X didn’t say, and keeps an explicit no', () => {
+    const facts = (extra: object) => {
+      const [meta] = extractTweets(tweet('9', user('90', extra)));
+      const { blueVerified, orgVerified, following, followedBy } = meta ?? {};
+      return { blueVerified, orgVerified, following, followedBy };
+    };
+    const no = { blueVerified: false, orgVerified: false, following: false, followedBy: false };
+    const nobody = { relationship_perspectives: { following: false, followed_by: false } };
+    expect(facts(nobody)).toEqual(no);
+    const unsaid = { is_blue_verified: undefined, relationship_perspectives: undefined };
+    expect(facts(unsaid)).toEqual({});
+    // Ordinary accounts have no verified_type: any word on verification settles the org check.
+    expect(facts({ ...nobody, is_blue_verified: true })).toEqual({ ...no, blueVerified: true });
+    const org = { verification: { verified_type: 'Government' } };
+    expect(facts({ ...unsaid, ...org })).toEqual({ orgVerified: true });
+  });
+
   it('reads how many accounts the author follows and is followed by', () => {
     const author = user('80', { relationship_counts: { following: 4200, followers: 31 } });
     expect(extractTweets(tweet('8', author))[0]).toMatchObject({

@@ -44,8 +44,10 @@ export function accountAge(createdAt: number, now = Date.now()): string {
 
 /**
  * Follows far more accounts than follow back: the mark of follow-for-follow and engagement
- * farming. The floor keeps new real users (40 following, 3 followers) out of it.
+ * farming. The floor keeps new real users (40 following, 3 followers) out of it. With either
+ * count unknown there is nothing to compare.
  */
-export function lopsidedFollows(following = 0, followers = 0): boolean {
+export function lopsidedFollows(following?: number, followers?: number): boolean {
+  if (following === undefined || followers === undefined) return false;
   return following > 1000 && following > followers * 10;
 }

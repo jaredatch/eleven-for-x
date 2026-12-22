@@ -40,7 +40,8 @@ export default defineFeature({
         tweet &&
         selectedHomeTab() === FOR_YOU_TAB &&
         // Someone you follow is reason enough, and X's own line ("… reposted") already says why.
-        !tweet.following &&
+        // When X didn't say whether you follow them, neither does this.
+        tweet.following === false &&
         tweet.handle.toLowerCase() !== viewerHandle() &&
         !article.querySelector(sel.socialContext)
           ? whyLabel(entrySource(tweet.id))

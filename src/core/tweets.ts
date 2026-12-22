@@ -1,19 +1,22 @@
 /**
  * Compact facts about a tweet and its author, read from X's own API responses by the page
  * script. Eleven never requests this data itself.
+ *
+ * X leaves facts out, more often on its new client. A fact it didn't give is missing here, never
+ * `false`: not knowing something about a post is no reason to fold it.
  */
 export interface TweetMeta {
   id: string;
   authorId: string;
   handle: string;
   /** Paid (or gifted) blue check. */
-  blueVerified: boolean;
+  blueVerified?: boolean;
   /** Gold/grey organization or government check. */
-  orgVerified: boolean;
+  orgVerified?: boolean;
   /** The logged-in user follows the author. */
-  following: boolean;
+  following?: boolean;
   /** The author follows the logged-in user. */
-  followedBy: boolean;
+  followedBy?: boolean;
   /** Author account creation time (ms since epoch), when known. */
   authorCreatedAt?: number;
   /** How many accounts the author follows, and how many follow them, when known. */

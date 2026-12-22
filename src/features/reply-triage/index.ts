@@ -174,7 +174,8 @@ export default defineFeature({
       if (maxAge && reply.authorCreatedAt && Date.now() - reply.authorCreatedAt < maxAge) {
         return accountAge(reply.authorCreatedAt);
       }
-      if (ctx.options.unverified && !reply.blueVerified && !reply.orgVerified) return 'unverified';
+      const unverified = reply.blueVerified === false && reply.orgVerified === false;
+      if (ctx.options.unverified && unverified) return 'unverified';
       return undefined;
     };
 
@@ -206,10 +207,15 @@ export default defineFeature({
       const botThread = !!exchange && getTweet(route.id ?? '')?.authorId === BOT_ID;
       // Your replies and the author's own thread are context, never noise.
       if (handle === viewerHandle() || (handle === author && !botThread)) return;
-      // Following @bot doesn't make its answers to other people worth reading.
-      if ((reply.following || reply.followedBy) && exchange !== 'answer') {
-        if (ctx.options.highlight) cell.dataset.elevenHighlight = '';
-        return;
+      // Following @bot doesn't make its answers to other people worth reading, so for those it
+      // doesn't matter who follows whom. For every other rule a follow either way spares the
+      // reply, and so does not knowing: X didn't say, and it may be someone the reader follows.
+      if (exchange !== 'answer') {
+        if (reply.following || reply.followedBy) {
+          if (ctx.options.highlight) cell.dataset.elevenHighlight = '';
+          return;
+        }
+        if (reply.following === undefined || reply.followedBy === undefined) return;
       }
       const reason = exchange
         ? exchange === 'request'

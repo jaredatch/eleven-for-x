@@ -18,7 +18,8 @@ type Post = Pick<TweetMeta, 'id' | 'authorId' | 'handle' | 'following' | 'replyT
  * is the same stray conversation, and the whole of it goes with its last reply.
  *
  * Not a reply to the reader, a reply in a thread the replier started or someone the reader
- * follows is part of, or one whose parent X didn't send (nothing says who that is).
+ * follows (or may follow, when X didn't say) is part of, or one whose parent X didn't send
+ * (nothing says who that is).
  */
 export function strayReply(
   reply: Post,
@@ -32,7 +33,9 @@ export function strayReply(
   let top: Post | undefined;
   for (let post = lookup(reply.replyToId); post && above.length < 100; ) {
     const own = post.authorId === reply.authorId;
-    if (!own && (post.following || post.handle.toLowerCase() === viewer)) return undefined;
+    if (!own && (post.following !== false || post.handle.toLowerCase() === viewer)) {
+      return undefined;
+    }
     if (!own) answered ??= post;
     above.push(post.id);
     top = post;

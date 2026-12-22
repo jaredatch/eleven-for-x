@@ -112,7 +112,9 @@ describe('lopsidedFollows', () => {
     [40, 3, false], // New real user: under the floor.
     [1500, 900, false],
     [1001, 100, true],
-    [5000, undefined, true],
+    [5000, 0, true],
+    [5000, undefined, false], // Nothing to compare with.
+    [undefined, 3, false],
     [undefined, undefined, false],
   ])('following %s, %s followers → %s', (following, followers, expected) => {
     expect(lopsidedFollows(following, followers)).toBe(expected);
@@ -166,6 +168,7 @@ describe('accountLine', () => {
 
   it('has nothing to say about an account X told us nothing about', () => {
     expect(accountLine({}, now)).toBeUndefined();
+    expect(accountLine({ following: 5000 }, now)).toBeUndefined();
   });
 });
 
@@ -262,7 +265,7 @@ describe('strayReply', () => {
     following,
     replyToId,
   });
-  const among = (...posts: ReturnType<typeof post>[]) => {
+  const among = (...posts: Parameters<typeof strayReply>[0][]) => {
     const byId = new Map(posts.map((p) => [p.id, p]));
     return (id: string) => byId.get(id);
   };
@@ -294,6 +297,11 @@ describe('strayReply', () => {
       among(post('2', 'friend', '0', true)),
     ],
     ['a reply whose parent X didn’t send', reply, among()],
+    [
+      'a conversation with someone you may follow',
+      reply,
+      among({ ...post('1', 'maybe'), following: undefined }, post('2', 'other', '1')),
+    ],
     ['a reply to someone you follow', reply, among(post('2', 'pal', undefined, true))],
     ['a reply to you', reply, among(post('2', 'Me'))],
     ['your own reply', post('3', 'Me', '2'), among(post('2', 'stranger'))],

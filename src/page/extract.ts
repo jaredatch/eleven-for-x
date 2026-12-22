@@ -14,7 +14,7 @@ type Json = Record<string, unknown>;
 const obj = (v: unknown): Json | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined;
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
-const bool = (v: unknown): boolean => v === true;
+const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 const time = (v: unknown): number | undefined => {
   const ms = typeof v === 'string' ? Date.parse(v) : Number.NaN;
@@ -79,7 +79,6 @@ function userFrom(user: Json): UserMeta {
   const core = obj(user.core);
   const legacy = obj(user.legacy);
   const counts = obj(user.relationship_counts);
-  const followedBy = obj(user.relationship_perspectives)?.followed_by ?? legacy?.followed_by;
   return known<UserMeta>(
     {
       id: str(user.rest_id) ?? '',
@@ -89,9 +88,26 @@ function userFrom(user: Json): UserMeta {
       createdAt: time(core?.created_at ?? legacy?.created_at),
       following: num(counts?.following ?? legacy?.friends_count),
       followers: num(counts?.followers ?? legacy?.followers_count),
-      followedBy: typeof followedBy === 'boolean' ? followedBy : undefined,
+      followedBy: bool(obj(user.relationship_perspectives)?.followed_by ?? legacy?.followed_by),
     },
   );
+}
+
+/**
+ * The author's checks. An ordinary account has no `verified_type`, so its absence means "no
+ * organization check" as long as X said anything about verification, and nothing otherwise.
+ */
+function checksOf(user: Json): Pick<TweetMeta, 'blueVerified' | 'orgVerified'> {
+  const verification = obj(user.verification);
+  const legacy = obj(user.legacy);
+  const type = str(verification?.verified_type) ?? str(legacy?.verified_type);
+  const blueVerified = bool(user.is_blue_verified);
+  const verified = bool(verification?.verified ?? legacy?.verified);
+  const said = type !== undefined || blueVerified !== undefined || verified !== undefined;
+  return {
+    blueVerified,
+    orgVerified: said ? type === 'Business' || type === 'Government' : undefined,
+  };
 }
 
 function tweetFrom(tweet: Json): TweetMeta | undefined {
@@ -101,18 +117,11 @@ function tweetFrom(tweet: Json): TweetMeta | undefined {
   if (!id || !legacy || !user) return undefined;
 
   const author = userFrom(user);
-  const userLegacy = obj(user.legacy);
-  const verifiedType = str(obj(user.verification)?.verified_type) ?? str(userLegacy?.verified_type);
-
   return known<TweetMeta>(
     {
       id,
       authorId: author.id,
       handle: author.handle,
-      blueVerified: bool(user.is_blue_verified),
-      orgVerified: verifiedType === 'Business' || verifiedType === 'Government',
-      following: bool(obj(user.relationship_perspectives)?.following ?? userLegacy?.following),
-      followedBy: author.followedBy === true,
       // Long posts keep their full text in note_tweet; legacy.full_text is truncated.
       text:
         str(obj(obj(obj(tweet.note_tweet)?.note_tweet_results)?.result)?.text) ??
@@ -120,6 +129,11 @@ function tweetFrom(tweet: Json): TweetMeta | undefined {
         '',
     },
     {
+      ...checksOf(user),
+      following: bool(
+        obj(user.relationship_perspectives)?.following ?? obj(user.legacy)?.following,
+      ),
+      followedBy: author.followedBy,
       authorCreatedAt: author.createdAt,
       authorFollowing: author.following,
       authorFollowers: author.followers,
