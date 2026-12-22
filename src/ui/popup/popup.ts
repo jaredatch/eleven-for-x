@@ -10,12 +10,13 @@ import {
   saveSettings,
   withEnabled,
 } from '../../core/settings.ts';
-import { loadClient, UNSUPPORTED, type XClient } from '../../x/client.ts';
+import { loadClient, loadSatOut, UNSUPPORTED, type XClient } from '../../x/client.ts';
 import './popup.css';
 
 let stored: StoredSettings = {};
-/** The client the last x.com page was on: Eleven sits out X's new one. */
+/** The client the last x.com page was on, and whether Eleven sat it out. */
 let client: XClient = 'old';
+let satOut = false;
 
 const master = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Eleven on' });
 master.addEventListener('change', () => {
@@ -90,7 +91,7 @@ async function openSettings() {
 
 function render() {
   const enabled = isEnabled(stored);
-  const unsupported = enabled && client === 'new';
+  const unsupported = enabled && satOut;
   master.checked = enabled;
   footerLink.href = problemUrl();
   // When the notice already carries the link, don't repeat it right below the button.
@@ -124,9 +125,9 @@ chrome.tabs
   })
   .catch(() => {});
 
-loadClient()
+Promise.all([loadClient(), loadSatOut()])
   .then((next) => {
-    client = next;
+    [client, satOut] = next;
     render();
   })
   .catch(() => {});
