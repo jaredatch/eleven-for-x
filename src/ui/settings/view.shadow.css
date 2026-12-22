@@ -333,6 +333,25 @@ h1 {
   line-height: 16px;
 }
 
+/* Not on X's new client yet: at rest, and out of use. The line that says so stays readable, so
+   only the control fades (and has no accent to show). */
+.na {
+  color: var(--muted);
+}
+
+.row.na > :not(.text),
+.menu-editor.na > *,
+.tc.na {
+  --accent: var(--track);
+
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.row.eye.na:hover {
+  background: none;
+}
+
 /* A source credited in a description: X's own inline link, accent and underlined on hover. */
 .row .desc a {
   color: var(--accent);

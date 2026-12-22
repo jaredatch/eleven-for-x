@@ -375,6 +375,39 @@ describe('what Eleven keeps on <html>', () => {
     );
   });
 
+  it('goes back together with settings opened before that render', async () => {
+    switchOn();
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    await load(SHELL);
+    const { openSettings, toggleSettings } = await import('../src/ui/settings/view.ts');
+    openSettings({ focus: 'eleven' });
+    const host = document.getElementById('eleven-settings-host');
+
+    firstRender();
+    document.body.replaceChildren(document.createElement('main'));
+    root.dataset.theme = 'dark';
+    await tick();
+
+    expect([...document.querySelectorAll('#eleven-settings-host')]).toEqual([host]);
+    expect([...root.classList]).toEqual(['x-own', ...NEW_CLASSES]);
+    expect(root.dataset.elevenSettings).toBe('');
+    const frame = host?.shadowRoot?.querySelector<HTMLElement>('.frame');
+    expect(frame?.style.getPropertyValue('color-scheme')).toBe('dark');
+
+    toggleSettings();
+    firstRender();
+    await tick();
+    expect(document.getElementById('eleven-settings-host')).toBeNull();
+    expect(root.dataset.elevenSettings).toBeUndefined();
+  });
+
   it('is written once per wipe, and not at all for changes of X’s own', async () => {
     switchOn();
     await load(SHELL);
