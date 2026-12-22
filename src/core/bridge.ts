@@ -70,6 +70,11 @@ export const events = {
   navigate: 'eleven:navigate',
   /** page → content: PacedSurface; X's next page is held until the reader asks for it */
   paceHeld: 'eleven:pace-held',
+  /**
+   * content → page: string[], ids of posts on the page that no response had. What X's own store
+   * knows of them (page/store.ts) comes back at once as `users` and `tweets`.
+   */
+  postsWanted: 'eleven:posts-wanted',
   /** content → page: no detail; send the held request(s) */
   paceRelease: 'eleven:pace-release',
   /** page → content: no detail; nothing is held any more (released, or the reader moved on) */

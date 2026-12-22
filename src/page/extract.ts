@@ -15,9 +15,9 @@ import { joinedFromId, type UserMeta } from '../core/users.ts';
 
 type Json = Record<string, unknown>;
 
-const obj = (v: unknown): Json | undefined =>
+export const obj = (v: unknown): Json | undefined =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined;
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+export const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : undefined);
 const time = (v: unknown): number | undefined => {
@@ -26,14 +26,14 @@ const time = (v: unknown): number | undefined => {
 };
 
 /** Tweets hidden behind visibility wrappers keep the real tweet one level down. */
-function unwrap(result: unknown): Json | undefined {
+export function unwrap(result: unknown): Json | undefined {
   const o = obj(result);
   if (o?.__typename === 'TweetWithVisibilityResults') return obj(o.tweet);
   return o;
 }
 
 /** The id of the post or account in a `{ result }` holder. The new client's holders name it too. */
-function heldId(holder: unknown): string | undefined {
+export function heldId(holder: unknown): string | undefined {
   const o = obj(holder);
   return str(unwrap(o?.result)?.rest_id) ?? str(o?.rest_id);
 }
