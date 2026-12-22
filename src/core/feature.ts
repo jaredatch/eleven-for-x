@@ -1,4 +1,4 @@
-import { runsOn, type XClient } from '../x/client.ts';
+import type { XClient } from '../x/client.ts';
 import type { PageConfig } from './bridge.ts';
 import type { Route } from './route.ts';
 import type { ResolvedFeature, Settings } from './settings.ts';
@@ -121,7 +121,7 @@ export function stateOn(
   state: ResolvedFeature,
   client: XClient,
 ): ResolvedFeature {
-  if (!runsOn(client) || !supports(feature, client)) return { ...state, on: false };
+  if (!supports(feature, client)) return { ...state, on: false };
   const schema = Object.entries(feature.options ?? {});
   const options = { ...state.options };
   let { on } = state;
@@ -150,5 +150,5 @@ export function settingsOn(
     const state = settings.features[feature.id];
     if (state) states[feature.id] = stateOn(feature, state, client);
   }
-  return { enabled: settings.enabled && runsOn(client), features: states };
+  return { enabled: settings.enabled, features: states };
 }

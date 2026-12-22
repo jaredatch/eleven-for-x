@@ -72,7 +72,6 @@ afterEach(() => {
 
 describe('grok feature registration for X’s new client', () => {
   it('supports nav, posts and cards on the new client, leaving compose and search off', () => {
-    localStorage.setItem('eleven:new-client', '1');
     expect(supports(grok, 'new')).toBe(true);
     expect(supports(grok, 'new', 'nav')).toBe(true);
     expect(supports(grok, 'new', 'posts')).toBe(true);

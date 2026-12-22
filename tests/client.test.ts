@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { apply, unapply } from '../src/core/classes.ts';
+import { apply, applyCached } from '../src/core/classes.ts';
 import { detectClient, loadClient, saveClient } from '../src/x/client.ts';
 
 /** A document as the parser has it so far: <html> with these attributes, then this much markup. */
@@ -58,8 +58,8 @@ describe('the recorded client', () => {
   });
 });
 
-describe('unapply', () => {
-  it('takes every Eleven class off <html>, keeps X’s, and leaves the cache for the old client', () => {
+describe('applyCached', () => {
+  it('without a cache for this client takes every Eleven class off <html>, and nothing else', () => {
     const root = document.documentElement;
     root.className = 'x-own eleven-stale--from-elsewhere elevenish';
     apply(
@@ -68,7 +68,7 @@ describe('unapply', () => {
     );
     const cached = localStorage.getItem('eleven:presentation');
 
-    unapply();
+    applyCached('new');
 
     expect([...root.classList]).toEqual(['x-own', 'elevenish']);
     expect(document.getElementById('eleven-vars')).toBeNull();

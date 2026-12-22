@@ -30,7 +30,6 @@ import {
 import { loadStats } from '../../core/stats.ts';
 import { followingOrder, getTweet } from '../../core/tweets.ts';
 import { features } from '../../features/index.ts';
-import { runsOn, UNSUPPORTED } from '../../x/client.ts';
 import { sel } from '../../x/selectors.ts';
 import { segmented } from '../controls.ts';
 import { applyTheme, onThemeChange } from '../theme.ts';
@@ -596,25 +595,16 @@ function backupRow(): HTMLElement {
   );
 }
 
-function problemUrl() {
-  return reportUrl({
+function problemLink() {
+  const href = reportUrl({
     version: chrome.runtime.getManifest().version,
     client: getClient(),
     browser: detectBrowser(navigator.userAgent),
   });
-}
-
-function problemLink(className = 'link', key?: string, text = 'Report a problem') {
   return h(
     'a',
-    {
-      class: className,
-      href: problemUrl(),
-      target: '_blank',
-      rel: 'noopener noreferrer',
-      'data-key': key,
-    },
-    text,
+    { class: 'pill', href, target: '_blank', rel: 'noopener noreferrer', 'data-key': 'report' },
+    'Open form',
   );
 }
 
@@ -659,7 +649,7 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
       return simpleRow(
         'Report a problem',
         'Opens a form on GitHub, with your Eleven version, browser and version of X filled in. Nothing is sent until you submit it.',
-        problemLink('pill', 'report', 'Open form'),
+        problemLink(),
       );
     default:
       return simpleRow(
@@ -848,7 +838,6 @@ function renderDetail(v: View): HTMLElement[] {
       back,
       h('div', {}, h('h2', {}, title), h('p', {}, intro), note && h('p', {}, note)),
     );
-  const sitsOut = !runsOn(getClient());
   const out: HTMLElement[] = [];
 
   if (v.query) {
@@ -867,8 +856,7 @@ function renderDetail(v: View): HTMLElement[] {
     if (!page) return out;
     const told = noneWork(page.blocks.flatMap((block) => block.items));
     out.push(head(page.title, page.intro, told ? NOT_HERE : undefined));
-    // The welcome says what Eleven has already done, which is nothing where it sits the page out.
-    if (v.welcome && !sitsOut) {
+    if (v.welcome) {
       out.push(
         h(
           'div',
@@ -883,11 +871,7 @@ function renderDetail(v: View): HTMLElement[] {
         ),
       );
     }
-    if (sitsOut) {
-      out.push(
-        h('div', { class: 'banner' }, `${UNSUPPORTED} Your settings are kept. `, problemLink()),
-      );
-    } else if (!settings.enabled && page.id !== 'eleven') {
+    if (!settings.enabled && page.id !== 'eleven') {
       out.push(
         h(
           'div',
@@ -1295,7 +1279,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
     render() {
       const active = root.activeElement as HTMLElement | null;
       master.checked = getSettings().enabled;
-      frame.classList.toggle('disabled', !getSettings().enabled || !runsOn(getClient()));
+      frame.classList.toggle('disabled', !getSettings().enabled);
       list.replaceChildren(...renderList(v));
       // A slider being dragged must not be rebuilt under the pointer.
       if (draggingRange) return;

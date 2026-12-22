@@ -87,15 +87,7 @@ export function applyCached(client: XClient) {
     ) as Presentation | null;
     if (cached && Array.isArray(cached.classes)) return apply(cached, client);
   } catch {}
-  unapply();
-}
-
-/**
- * Takes every Eleven class and variable off <html>, including classes this page load didn't
- * apply. The caches are left alone: this is for a page Eleven sits out (X's new client, see
- * x/client.ts), not a change of settings.
- */
-export function unapply() {
+  // Every Eleven class, including any this page load didn't apply.
   const root = document.documentElement;
   for (const name of [...root.classList]) {
     if (name === 'eleven' || name.startsWith('eleven-')) root.classList.remove(name);

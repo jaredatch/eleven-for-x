@@ -281,15 +281,12 @@ html[data-eleven-settings] header[role="banner"] nav a[data-eleven-current] div:
   mask: var(--eleven-menu-icon) center / contain no-repeat;
 }
 
-/* The same link in the menu of X's new client, only where Eleven runs (the route is marked there
-   and nowhere else, see mark() in content/engine.ts). That menu is a flex column which scrolls and
-   isn't positioned, so both pseudo-elements stay in its flow, ordered after X's items: the icon
-   first, taking no room of its own, then the label over it. The measures are X's: 48px rows, a
-   28px icon inside 10px of padding, 20px to the label and 12px after it. X folds its items to
-   their icons with --x-sidebar-expanded (0 to 1), and the link folds with them. */
-html[data-eleven-client="new"][data-eleven-route]:not(.eleven-menu--eleven)
-  [data-app-frame-nav]
-  nav[aria-label] {
+/* The same link in the menu of X's new client. That menu is a flex column which scrolls and isn't
+   positioned, so both pseudo-elements stay in its flow, ordered after X's items: the icon first,
+   taking no room of its own, then the label over it. The measures are X's: 48px rows, a 28px icon
+   inside 10px of padding, 20px to the label and 12px after it. X folds its items to their icons
+   with --x-sidebar-expanded (0 to 1), and the link folds with them. */
+html[data-eleven-client="new"]:not(.eleven-menu--eleven) [data-app-frame-nav] nav[aria-label] {
   --eleven-open: var(--x-sidebar-expanded, 0);
 
   &::before,
@@ -349,7 +346,7 @@ html[data-eleven-client="new"][data-eleven-route]:not(.eleven-menu--eleven)
   }
 }
 
-html[data-eleven-client="new"][data-eleven-route][data-eleven-settings]
+html[data-eleven-client="new"][data-eleven-settings]
   [data-app-frame-nav]
   nav[aria-label]
   a[aria-current="page"] {
