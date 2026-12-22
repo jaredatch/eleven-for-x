@@ -6,7 +6,7 @@ import {
   onSettings,
   updateSettings,
 } from '../../content/engine.ts';
-import { menuCurrent } from '../../content/nav.ts';
+import { menuCurrent, newClientMenu } from '../../content/nav.ts';
 import {
   defaultServices,
   getServices,
@@ -30,16 +30,25 @@ import {
 import { loadStats } from '../../core/stats.ts';
 import { followingOrder, getTweet } from '../../core/tweets.ts';
 import { features } from '../../features/index.ts';
-import { UNSUPPORTED } from '../../x/client.ts';
+import { runsOn, UNSUPPORTED } from '../../x/client.ts';
 import { sel } from '../../x/selectors.ts';
 import { segmented } from '../controls.ts';
-import { applyTheme } from '../theme.ts';
+import { applyTheme, onThemeChange } from '../theme.ts';
 import base from '../ui.shadow.css';
 import { archiveServices } from './archives.ts';
 import { menuEditor } from './menus.ts';
 import { type Block, flatten, type Item, type Page, pages, type Row, type Table } from './pages.ts';
 import { repostRules } from './people.ts';
 import { previews } from './previews.ts';
+import {
+  itemWorks,
+  NOT_HERE,
+  noneWork,
+  outOfReach,
+  shownSettings,
+  shownState,
+  works,
+} from './support.ts';
 import css from './view.shadow.css';
 
 /**
@@ -78,6 +87,9 @@ const EYE_OFF = EYE.replace('</svg>', '<path d="M4.5 4.5l15 15"/></svg>');
 const CHEVRON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.25 4.25 16 12l-7.75 7.75"/></svg>';
 
+/** The column that holds X's menu, on either client. */
+const MENU_COLUMN = `${sel.banner}, ${newClientMenu.column}`;
+
 const byId = new Map(features.map((feature) => [feature.id, feature]));
 const noState = { on: false, options: {} as Record<string, OptionValue> };
 
@@ -92,7 +104,8 @@ let pageId = pages[0]?.id ?? '';
 let pending = false;
 
 function isOpen() {
-  return Boolean(host?.isConnected);
+  // On X's new client a view thrown out of the page is on its way back (see openSettings).
+  return Boolean(host && (host.isConnected || getClient() === 'new'));
 }
 
 function closeSettings() {
@@ -116,7 +129,19 @@ function featureOf(id: string): Feature {
   return feature;
 }
 
-const stateOf = (id: string) => getSettings().features[id] ?? noState;
+/** A feature as it is on this page (support.ts). Edits go to what is stored, never to this. */
+const stateOf = (id: string) => shownState(featureOf(id), getSettings().features[id] ?? noState);
+
+/** An item that doesn't work on this client: quiet, and nothing in it can be used. */
+function disable(el: HTMLElement) {
+  el.classList.remove('dim');
+  el.classList.add('na');
+  for (const control of el.querySelectorAll<HTMLButtonElement>('button:not(.q), input, select')) {
+    control.disabled = true;
+  }
+}
+
+const notHere = () => h('div', { class: 'desc' }, NOT_HERE);
 
 /** A row that is the feature's own switch, alone or joined with one of its choices. */
 const isSwitch = (row: Row) => !row.option || row.off !== undefined;
@@ -242,7 +267,8 @@ function warning(row: Row): HTMLElement | undefined {
     },
     'Use Recent',
   );
-  return h('div', { class: 'warn' }, 'Works when Following is in Recent order. ', fix);
+  const canFix = works(featureOf('following'), 'sort');
+  return h('div', { class: 'warn' }, 'Works when Following is in Recent order. ', canFix && fix);
 }
 
 /** A description with its linked phrases (an option's `links`) as links that open in a new tab. */
@@ -257,9 +283,10 @@ function linked(text: string, links: Record<string, string> = {}): (string | HTM
   return [text.slice(0, at), link, ...linked(text.slice(at + first.length), rest)];
 }
 
-function rowText(v: View, item: Row, key: string) {
+function rowText(v: View, item: Row, key: string, told: boolean) {
   const { label, description, links } = wording(item);
-  const note = isSwitch(item) ? v.notes.get(item.feature) : undefined;
+  const here = itemWorks(item);
+  const note = here && isSwitch(item) ? v.notes.get(item.feature) : undefined;
   return h(
     'div',
     { class: 'text' },
@@ -267,22 +294,32 @@ function rowText(v: View, item: Row, key: string) {
     description && h('div', { class: 'desc' }, ...linked(description, links)),
     note && h('div', { class: 'note' }, note),
     warning(item),
+    !here && !told && notHere(),
   );
 }
 
-function renderRow(v: View, row: Row, nested: boolean, parentOff: boolean): HTMLElement[] {
+/** `told`: a heading above already says that none of this works on X's new client. */
+function renderRow(
+  v: View,
+  row: Row,
+  nested: boolean,
+  parentOff: boolean,
+  told: boolean,
+): HTMLElement[] {
   const feature = featureOf(row.feature);
   const state = stateOf(row.feature);
   const option = row.option ? feature.options?.[row.option] : undefined;
   const key = row.option ? `${row.feature}.${row.option}` : row.feature;
   const { label } = wording(row);
+  const here = itemWorks(row);
   // An option of a feature that is switched off stays visible, and can be set up, but is dimmed.
   const off = parentOff || (!isSwitch(row) && feature.default !== 'options' && !state.on);
   const classes = ['row', nested && 'sub', off && 'dim', v.flash === row.feature && 'flash']
     .filter(Boolean)
     .join(' ');
+  const nestedTold = told || (!here && noneWork(row.children ?? []));
   const children = (row.children ?? []).flatMap((child) =>
-    renderItem(v, child, true, parentOff || !isActive(row)),
+    renderItem(v, child, true, parentOff || !isActive(row), nestedTold),
   );
 
   if (row.eye) {
@@ -300,7 +337,7 @@ function renderRow(v: View, row: Row, nested: boolean, parentOff: boolean): HTML
         'data-key': key,
         onclick: () => commit(row, setHidden(row, !hidden)),
       }),
-      rowText(v, row, key),
+      rowText(v, row, key, told),
       h(
         'span',
         { class: 'vis', 'aria-hidden': 'true' },
@@ -308,6 +345,7 @@ function renderRow(v: View, row: Row, nested: boolean, parentOff: boolean): HTML
         svg(hidden ? EYE_OFF : EYE),
       ),
     );
+    if (!here) disable(el);
     return [el, ...children];
   }
 
@@ -329,7 +367,9 @@ function renderRow(v: View, row: Row, nested: boolean, parentOff: boolean): HTML
     );
   } else if (option.type === 'choice') {
     const value = String(state.options[row.option ?? '']);
-    control = choiceControl(key, label, option.choices, value, option.neutral, (picked) =>
+    // Out of use, no choice takes the accent, not even where none stands for X's own way.
+    const neutral = here ? option.neutral : value;
+    control = choiceControl(key, label, option.choices, value, neutral, (picked) =>
       commit(row, setOption(feature, row.option ?? '', picked)),
     );
   } else {
@@ -372,11 +412,13 @@ function renderRow(v: View, row: Row, nested: boolean, parentOff: boolean): HTML
     fill();
     control = h('div', { class: 'range' }, input, output);
   }
-  return [h('div', { class: classes }, rowText(v, row, key), control), ...children];
+  const el = h('div', { class: classes }, rowText(v, row, key, told), control);
+  if (!here) disable(el);
+  return [el, ...children];
 }
 
 /** Several options with the same choices: one line each, one column per choice. */
-function renderTable(table: Table): HTMLElement {
+function renderTable(table: Table, told: boolean): HTMLElement {
   const feature = featureOf(table.table);
   const state = stateOf(table.table);
   const options = table.options.flatMap((key) => {
@@ -384,17 +426,20 @@ function renderTable(table: Table): HTMLElement {
     return option?.type === 'choice' ? [{ key, option }] : [];
   });
   const choices = options[0]?.option.choices ?? [];
-  const values = new Set(options.map(({ key }) => state.options[key]));
+  // The first line sets all the others, so it leaves out what doesn't work here.
+  const here = options.filter(({ key }) => works(feature, key));
+  const all = here.length ? here : options;
+  const values = new Set(all.map(({ key }) => state.options[key]));
   const line = (
     label: string,
     name: string,
     value: OptionValue | undefined,
     pick: (value: string) => void,
-    extra: { all?: boolean; hint?: string; icon?: string } = {},
+    extra: { all?: boolean; hint?: string; icon?: string; off?: boolean } = {},
   ) => [
     h(
       'span',
-      { class: extra.all ? 'tl all' : 'tl' },
+      { class: `tl${extra.all ? ' all' : ''}${extra.off ? ' na' : ''}` },
       extra.icon && h('span', { class: 'icon' }, svg(extra.icon)),
       label,
       extra.hint && h('small', {}, extra.hint),
@@ -405,10 +450,11 @@ function renderTable(table: Table): HTMLElement {
         name: `eleven-${name}`,
         'aria-label': `${label}: ${choice.label}`,
         'data-key': `${name}|${choice.value}`,
+        disabled: extra.off,
         onchange: () => pick(choice.value),
       });
       input.checked = choice.value === value;
-      return h('label', { class: 'tc' }, input);
+      return h('label', { class: extra.off ? 'tc na' : 'tc' }, input);
     }),
   ];
   return h(
@@ -425,8 +471,8 @@ function renderTable(table: Table): HTMLElement {
       table.all,
       `${table.table}-all`,
       values.size === 1 ? [...values][0] : undefined,
-      (picked) => commit(undefined, ...options.map(({ key }) => setOption(feature, key, picked))),
-      { all: true },
+      (picked) => commit(undefined, ...here.map(({ key }) => setOption(feature, key, picked))),
+      { all: true, off: !here.length, hint: here.length || told ? undefined : NOT_HERE },
     ),
     ...options.flatMap(({ key, option }) =>
       line(
@@ -434,7 +480,11 @@ function renderTable(table: Table): HTMLElement {
         `${table.table}.${key}`,
         state.options[key],
         (picked) => commit(undefined, setOption(feature, key, picked)),
-        { hint: option.description, icon: option.icon },
+        {
+          hint: here.length && !works(feature, key) ? NOT_HERE : option.description,
+          icon: option.icon,
+          off: !works(feature, key),
+        },
       ),
     ),
   );
@@ -619,10 +669,16 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
         'Opens a form on GitHub, with your Eleven version, browser and version of X filled in. Nothing is sent until you submit it.',
         problemLink('pill', 'report', 'Open form'),
       );
-    default:
+    default: {
+      // Whatever can't be seen or used here isn't reset from here either.
+      const reach = features.every((f) =>
+        [undefined, ...Object.keys(f.options ?? {})].every((key) => works(f, key)),
+      );
       return simpleRow(
         'Reset everything',
-        'Back to a fresh install: settings, rules for people, archive services and post menus.',
+        reach
+          ? 'Back to a fresh install: settings, rules for people, archive services and post menus.'
+          : 'Back to a fresh install. What isn’t on X’s new version yet is kept as you set it.',
         h(
           'button',
           {
@@ -631,10 +687,10 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
             'data-key': 'reset',
             onclick: () => {
               if (v.resetArmed) {
-                updateSettings(() => ({}));
-                updatePeople(() => ({}));
-                updateServices(() => defaultServices);
-                updateMenus(() => ({}));
+                updateSettings(outOfReach);
+                if (works(featureOf('reposts'))) updatePeople(() => ({}));
+                if (works(featureOf('archive'))) updateServices(() => defaultServices);
+                if (works(featureOf('post-menus'))) updateMenus(() => ({}));
                 pending = false;
               }
               v.resetArmed = !v.resetArmed;
@@ -644,21 +700,44 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
           v.resetArmed ? 'Click again to reset' : 'Reset',
         ),
       );
+    }
   }
 }
 
-function renderItem(v: View, item: Item, nested = false, parentOff = false): HTMLElement[] {
-  if ('custom' in item) return [renderCustom(v, item.custom, nested, parentOff)];
-  if ('table' in item) return [renderTable(item)];
-  return renderRow(v, item, nested, parentOff);
+function renderItem(
+  v: View,
+  item: Item,
+  nested = false,
+  parentOff = false,
+  told = false,
+): HTMLElement[] {
+  if ('custom' in item) {
+    const el = renderCustom(v, item.custom, nested, parentOff);
+    if (!itemWorks(item)) {
+      disable(el);
+      if (!told) el.querySelector(':scope > .text')?.append(notHere());
+    }
+    return [el];
+  }
+  if ('table' in item) return [renderTable(item, told)];
+  return renderRow(v, item, nested, parentOff, told);
 }
 
-function renderBlock(v: View, block: Block, heading = block.title, only?: Item[]): HTMLElement {
-  const eyes = flatten(block.items).filter((item): item is Row => 'eye' in item && !!item.eye);
+function renderBlock(
+  v: View,
+  block: Block,
+  heading = block.title,
+  only?: Item[],
+  pageTold = false,
+): HTMLElement {
+  const eyes = flatten(block.items).filter(
+    (item): item is Row => 'eye' in item && !!item.eye && itemWorks(item),
+  );
   const anyHidden = eyes.some(isHidden);
   const bulk =
     !only &&
     block.bulk &&
+    eyes.length > 0 &&
     (anyHidden || block.bulk === 'both') &&
     h(
       'button',
@@ -672,6 +751,9 @@ function renderBlock(v: View, block: Block, heading = block.title, only?: Item[]
     );
   const link = block.link;
   const shown = only ?? block.items;
+  // Without a heading to say it under, the rows say it.
+  const blockTold = !pageTold && !!heading && noneWork(shown);
+  const told = pageTold || blockTold;
   // A block holding only the bug-report link stays crisp while the rest of the settings dim.
   const live =
     shown.length > 0 && shown.every((item) => 'custom' in item && item.custom === 'report');
@@ -688,13 +770,16 @@ function renderBlock(v: View, block: Block, heading = block.title, only?: Item[]
           heading &&
             h('h3', {}, heading, !only && block.preview && v.previewMark(block.preview, heading)),
           !only && block.description && h('p', {}, block.description),
+          blockTold && h('p', {}, NOT_HERE),
         ),
         bulk,
       ),
     // A search result stands alone: its parent row may not be among them.
     ...(only
-      ? only.flatMap((item) => renderItem(v, { ...item, children: undefined } as Item))
-      : block.items.flatMap((item) => renderItem(v, item))),
+      ? only.flatMap((item) =>
+          renderItem(v, { ...item, children: undefined } as Item, false, false, told),
+        )
+      : block.items.flatMap((item) => renderItem(v, item, false, false, told))),
     !only &&
       link &&
       h(
@@ -723,8 +808,11 @@ function go(v: View, id: string) {
   if (detail) detail.scrollTop = 0;
 }
 
-/** The rows on `page` the reader has changed, as edits that put each back to its default. */
-function changes(page: Page): Change[] {
+/**
+ * The rows on `page` the reader has changed, as edits that put each back to its default: the ones
+ * that work on this client, or the ones that don't.
+ */
+function changes(page: Page, here = true): Change[] {
   const stored = getStored().features ?? {};
   const out: Change[] = [];
   for (const item of page.blocks.flatMap((block) => flatten(block.items))) {
@@ -735,11 +823,16 @@ function changes(page: Page): Change[] {
     const edits: Change[] = [];
     for (const key of keys) {
       const option = feature.options?.[key];
-      if (option && saved?.opts?.[key] !== undefined) {
+      if (option && saved?.opts?.[key] !== undefined && works(feature, key) === here) {
         edits.push(setOption(feature, key, option.default));
       }
     }
-    if (!('table' in item) && isSwitch(item) && saved?.on !== undefined) {
+    if (
+      !('table' in item) &&
+      isSwitch(item) &&
+      saved?.on !== undefined &&
+      works(feature) === here
+    ) {
       if (typeof feature.default === 'boolean') edits.push(setOn(feature, feature.default));
     }
     // One row, one change, however many values it holds.
@@ -763,8 +856,14 @@ function renderDetail(v: View): HTMLElement[] {
     },
     '←',
   );
-  const head = (title: string, intro: string) =>
-    h('div', { class: 'dhead' }, back, h('div', {}, h('h2', {}, title), h('p', {}, intro)));
+  const head = (title: string, intro: string, note?: string) =>
+    h(
+      'div',
+      { class: 'dhead' },
+      back,
+      h('div', {}, h('h2', {}, title), h('p', {}, intro), note && h('p', {}, note)),
+    );
+  const sitsOut = !runsOn(getClient());
   const out: HTMLElement[] = [];
 
   if (v.query) {
@@ -781,9 +880,10 @@ function renderDetail(v: View): HTMLElement[] {
   } else {
     const page = pages.find((p) => p.id === pageId) ?? pages[0];
     if (!page) return out;
-    out.push(head(page.title, page.intro));
-    // The welcome says what Eleven has already done, which on X's new client is nothing.
-    if (v.welcome && getClient() === 'old') {
+    const told = noneWork(page.blocks.flatMap((block) => block.items));
+    out.push(head(page.title, page.intro, told ? NOT_HERE : undefined));
+    // The welcome says what Eleven has already done, which is nothing where it sits the page out.
+    if (v.welcome && !sitsOut) {
       out.push(
         h(
           'div',
@@ -798,7 +898,7 @@ function renderDetail(v: View): HTMLElement[] {
         ),
       );
     }
-    if (getClient() === 'new') {
+    if (sitsOut) {
       out.push(
         h('div', { class: 'banner' }, `${UNSUPPORTED} Your settings are kept. `, problemLink()),
       );
@@ -811,7 +911,7 @@ function renderDetail(v: View): HTMLElement[] {
         ),
       );
     }
-    out.push(...page.blocks.map((block) => renderBlock(v, block)));
+    out.push(...page.blocks.map((block) => renderBlock(v, block, block.title, undefined, told)));
     const changed = changes(page);
     const version = chrome.runtime.getManifest().version;
     out.push(
@@ -831,7 +931,10 @@ function renderDetail(v: View): HTMLElement[] {
                 },
                 `Reset this page (${changed.length} changed)`,
               )
-            : 'This page is at Eleven’s defaults.',
+            : // Changes that can't be reset from here are no defaults, but not worth a line.
+              changes(page, false).length
+              ? undefined
+              : 'This page is at Eleven’s defaults.',
       ),
     );
   }
@@ -859,7 +962,7 @@ function renderDetail(v: View): HTMLElement[] {
 }
 
 function renderList(v: View): HTMLElement[] {
-  const settings = getSettings();
+  const settings = shownSettings(getSettings());
   const context = {
     rules: Object.values(getPeople()).filter((person) => person.reposts).length,
     menus: getMenus(),
@@ -897,7 +1000,9 @@ function renderList(v: View): HTMLElement[] {
             { class: 'status' },
             v.query
               ? `${found} ${found === 1 ? 'match' : 'matches'}`
-              : page.status(settings, context),
+              : noneWork(page.blocks.flatMap((block) => block.items))
+                ? NOT_HERE
+                : page.status(settings, context),
           ),
         ),
         h('span', { class: 'chevron' }, svg(CHEVRON)),
@@ -1056,12 +1161,68 @@ function previewController(
   return { mark, close };
 }
 
+/** How often one opening of the view is put back before X is left to have its way. */
+const MAX_RETURNS = 5;
+
+/**
+ * On X's new client React's first render empties <body>, and a view opened before it (a deep
+ * link, the keyboard) goes with the rest. It is put back as it was: the same node, so everything
+ * but the keyboard focus and what was scrolled is still in it. Closing the view aborts `signal`,
+ * so one the reader closed never comes back.
+ */
+function keepInPage(
+  own: HTMLElement,
+  root: ShadowRoot,
+  frame: HTMLElement,
+  place: () => void,
+  signal: AbortSignal,
+) {
+  let focused: HTMLElement | undefined;
+  const scrolled = new Map<Element, number>();
+  frame.addEventListener('focusin', (event) => {
+    focused = event.target as HTMLElement;
+  });
+  frame.addEventListener('focusout', () => {
+    // Being taken out of the page can look like losing focus: only count it while still in it.
+    queueMicrotask(() => {
+      if (own.isConnected && !root.activeElement) focused = undefined;
+    });
+  });
+  frame.addEventListener(
+    'scroll',
+    (event) => {
+      const pane = event.target as Element;
+      scrolled.set(pane, pane.scrollTop);
+    },
+    { capture: true, passive: true },
+  );
+
+  let returns = 0;
+  const observer = new MutationObserver(() => {
+    if (own.isConnected || getClient() !== 'new' || !document.body) return;
+    // Something keeps taking it out: closed, for good, rather than fought over.
+    if (++returns > MAX_RETURNS) return closeSettings();
+    document.body.append(own);
+    observer.observe(document.body, { childList: true });
+    document.documentElement.dataset.elevenSettings = '';
+    applyTheme(frame);
+    place();
+    for (const [pane, top] of scrolled) pane.scrollTop = top;
+    const elsewhere = document.activeElement !== document.body && document.activeElement !== own;
+    if (focused?.isConnected && !elsewhere) focused.focus({ preventScroll: true });
+  });
+  // <html> too, in case it is <body> itself that is replaced.
+  observer.observe(document.documentElement, { childList: true });
+  observer.observe(document.body, { childList: true });
+  signal.addEventListener('abort', () => observer.disconnect());
+}
+
 /**
  * Opens the settings. `focus` is a page id or a feature id (the page it lives on, with its rows
  * flashed), from a deep link.
  */
 export function openSettings(options: { focus?: string; welcome?: boolean } = {}) {
-  if (isOpen()) closeSettings();
+  if (host) closeSettings();
   controller = new AbortController();
   const { signal } = controller;
 
@@ -1149,7 +1310,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
     render() {
       const active = root.activeElement as HTMLElement | null;
       master.checked = getSettings().enabled;
-      frame.classList.toggle('disabled', !getSettings().enabled || getClient() === 'new');
+      frame.classList.toggle('disabled', !getSettings().enabled || !runsOn(getClient()));
       list.replaceChildren(...renderList(v));
       // A slider being dragged must not be rebuilt under the pointer.
       if (draggingRange) return;
@@ -1161,21 +1322,20 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   };
   view = v;
 
-  // X's theme is inline styles on <body>: follow it when it paints late or changes.
+  // Follow X's theme when it paints late or changes.
   applyTheme(frame);
-  const themeObserver = new MutationObserver(() => applyTheme(frame));
-  themeObserver.observe(document.body, { attributes: true, attributeFilter: ['style'] });
+  onThemeChange(() => applyTheme(frame), signal);
 
   // The view starts where X's content does: at the right edge of the column holding X's menu.
   // Without that column (signed out, or a window too narrow for it) it takes the whole window.
   const place = () => {
-    const right = document.querySelector(sel.banner)?.getBoundingClientRect().right ?? 0;
+    const right = document.querySelector(MENU_COLUMN)?.getBoundingClientRect().right ?? 0;
     const beside = right > 0 && innerWidth - right >= 600;
     frame.style.left = beside ? `${Math.round(right)}px` : '0';
     frame.classList.toggle('whole', !beside);
   };
   const resize = new ResizeObserver(place);
-  watch(sel.banner, (banner) => resize.observe(banner), signal);
+  watch(MENU_COLUMN, (column) => resize.observe(column), signal);
   window.addEventListener('resize', place, { signal });
   place();
 
@@ -1193,7 +1353,6 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   const offMenus = onMenusChanged(v.render);
   const offServices = onServicesChanged(v.render);
   signal.addEventListener('abort', () => {
-    themeObserver.disconnect();
     resize.disconnect();
     offSettings();
     offPeople();
@@ -1235,7 +1394,9 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
     'click',
     (event) => {
       const target = event.target as Element | null;
-      if (target?.closest?.(`${sel.banner} a[href]`)) closeSettings();
+      if (target?.closest?.(`:is(${MENU_COLUMN}) a[href], ${newClientMenu.openers}`)) {
+        closeSettings();
+      }
     },
     { capture: true, signal },
   );
@@ -1260,6 +1421,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   document.documentElement.dataset.elevenSettings = '';
   menuCurrent(true);
   v.render();
+  keepInPage(host, root, frame, place, signal);
 
   for (const feature of features) {
     feature
