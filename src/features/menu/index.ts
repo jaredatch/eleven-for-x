@@ -6,8 +6,20 @@ export default defineFeature({
   name: 'Left menu',
   description: 'Menu items you never use, and how wide the menu is.',
   default: 'options',
-  // Only Eleven's own link: the rest needs that client's menu.
-  newClient: ['eleven'],
+  // All hiding options work on X's new client; column width does not (X folds its own menu with
+  // --x-sidebar-expanded).
+  newClient: [
+    'explore',
+    'chat',
+    'calls',
+    'premium',
+    'money',
+    'creatorStudio',
+    'articles',
+    'history',
+    'chatDrawer',
+    'eleven',
+  ],
   keywords: [
     'navigation',
     'sidebar',
