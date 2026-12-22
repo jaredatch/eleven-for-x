@@ -1,15 +1,15 @@
-import { release, releaseAll, treat } from '../../core/collapse.ts';
-import { tweetIdOf } from '../../core/dom.ts';
+import { isShown, onShown, release, releaseAll, treat } from '../../core/collapse.ts';
 import { defineFeature } from '../../core/feature.ts';
 import type { Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
 import { answeredBy, getTweet, snowflakeTime, type TweetMeta } from '../../core/tweets.ts';
 import { accountAge, lopsidedFollows } from '../../core/users.ts';
-import { sel, viewerHandle } from '../../x/selectors.ts';
+import { xPage } from '../../x/page.ts';
+import { filterable, followViewer } from '../../x/surface.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
-/** The post a status page is about: X focuses it. */
-const focusedCell = `${sel.tweet}[tabindex="-1"]`;
+/** Links in the focused post to pages about itself. A post quoted in it has none. */
+const ownPages = 'a[href$="/analytics"], a[href$="/quotes"]';
 
 /**
  * The fewest seconds a person plausibly needs to post this reply: a few to notice the post and
@@ -67,6 +67,7 @@ export default defineFeature({
   description:
     'Highlights people you follow, and filters replies from the accounts switched on below.',
   default: true,
+  newClient: true,
   keywords: [
     'replies',
     'blue check',
@@ -140,25 +141,44 @@ export default defineFeature({
   }),
   note: filteredNote('reply-triage', ['reply', 'replies']),
   run(ctx) {
+    const page = xPage();
     let route: Route | undefined;
-    /** Replies hidden on the current post, for the "N hidden" line. */
-    const hidden = new Set<string>();
+    /** Replies hidden on the current post, mounted or not, for the "N hidden" line. */
+    let hidden = new Set<string>();
+    /** Replies seen below the current post: X may mount them again without it to compare with. */
+    let below = new Set<string>();
+    /** What was known on the last page, and a post of it. */
+    let left:
+      | { id?: string; hidden: Set<string>; below: Set<string>; post: Element | null }
+      | undefined;
     /** Posts where the reader asked to see what was hidden: collapse there instead. */
     const revealed = new Set<string>();
     const hiding = () => ctx.options.filtered === 'hide' && !revealed.has(route?.id ?? '');
 
+    /**
+     * The post the route is about, if it is mounted. Right after a navigation the last page can
+     * still be there, with the post that one was about: then there is none yet.
+     */
+    const focused = (): HTMLElement | undefined => {
+      const post = page.focused();
+      if (!post || route?.name !== 'status') return undefined;
+      const own = post
+        .querySelector(ownPages)
+        ?.getAttribute('href')
+        ?.match(/\/status\/(\d+)/)?.[1];
+      const id = own ?? page.idOf(post);
+      return id && id !== route.id ? undefined : post;
+    };
+
     /** The "N replies hidden · show" line under the focused post. */
     const summarize = () => {
+      const n = hiding() ? hidden.size : 0;
+      const post = n ? focused() : undefined;
       for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
-        if (!hidden.size || !hiding() || !el.querySelector(focusedCell)) {
-          delete el.dataset.elevenSummary;
-        }
+        if (el !== post) delete el.dataset.elevenSummary;
       }
-      if (!hidden.size || !hiding()) return;
-      const cell = document.querySelector(focusedCell)?.closest<HTMLElement>(sel.cell);
-      if (cell) {
-        const n = hidden.size;
-        cell.dataset.elevenSummary = `${n} ${n === 1 ? 'reply' : 'replies'} hidden · show`;
+      if (post) {
+        post.dataset.elevenSummary = `${n} ${n === 1 ? 'reply' : 'replies'} hidden · show`;
       }
     };
 
@@ -179,74 +199,94 @@ export default defineFeature({
       return undefined;
     };
 
-    const check = (cell: HTMLElement) => {
-      const article = cell.querySelector(sel.tweet);
-      const id = article && tweetIdOf(article);
-      const reply = id ? getTweet(id) : undefined;
-      const clear = () => {
-        if (id) hidden.delete(id);
-        delete cell.dataset.elevenHighlight;
-        release(cell, 'reply-triage');
-      };
-      if (route?.name !== 'status' || !id || !reply || id === route.id) return clear();
+    /** Whether a reply is highlighted, or why it is filtered. Neither leaves it alone. */
+    const judge = (reply: TweetMeta): { highlight?: true; reason?: string } => {
       // An ad among the replies stays as X shows it.
-      if (reply.promoted) return clear();
-
-      // Only replies below the focused post; the thread above it is context. X unmounts the
-      // focused post once it is far above, so the reply chain is asked first.
-      const focused = document.querySelector(focusedCell)?.closest(sel.cell);
-      const below =
-        repliesTo(reply, route.id) ||
-        (!!focused && !!(focused.compareDocumentPosition(cell) & Node.DOCUMENT_POSITION_FOLLOWING));
-      if (!below) return;
-
+      if (reply.promoted) return {};
       const handle = reply.handle.toLowerCase();
-      const author = (getTweet(route.id ?? '')?.handle ?? route.user ?? '').toLowerCase();
-      clear();
+      const author = (getTweet(route?.id ?? '')?.handle ?? route?.user ?? '').toLowerCase();
       // An exchange with @bot is noise wherever it happens, under @bot's own posts too: there
       // its answers aren't the author's thread, and don't make a request part of the conversation.
       const exchange = ctx.options.bot ? botRequest(reply) : undefined;
-      const botThread = !!exchange && getTweet(route.id ?? '')?.authorId === BOT_ID;
+      const botThread = !!exchange && getTweet(route?.id ?? '')?.authorId === BOT_ID;
       // Your replies and the author's own thread are context, never noise.
-      if (handle === viewerHandle() || (handle === author && !botThread)) return;
+      if (handle === viewer() || (handle === author && !botThread)) return {};
       // Following @bot doesn't make its answers to other people worth reading, so for those it
       // doesn't matter who follows whom. For every other rule a follow either way spares the
       // reply, and so does not knowing: X didn't say, and it may be someone the reader follows.
       if (exchange !== 'answer') {
-        if (reply.following || reply.followedBy) {
-          if (ctx.options.highlight) cell.dataset.elevenHighlight = '';
-          return;
-        }
-        if (reply.following === undefined || reply.followedBy === undefined) return;
+        if (reply.following || reply.followedBy) return { highlight: true };
+        if (reply.following === undefined || reply.followedBy === undefined) return {};
       }
       const reason = exchange
         ? exchange === 'request'
           ? 'asked @bot'
           : 'answered a request'
         : reasonToCollapse(reply);
-      if (!reason) return;
+      if (!reason) return {};
       // Someone the author (or you) answered is part of the conversation, as is everything
       // above that answer in its chain.
-      const insiders = new Set(
-        [!botThread && author, viewerHandle()].filter((h): h is string => !!h),
-      );
-      if (answeredBy(id, insiders)) return;
-      const treatment = hiding() ? 'hide' : 'collapse';
-      const label = `@${reply.handle} · ${reason} · show`;
-      if (treat(cell, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
-    };
-    const checkAll = () => {
-      for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) check(cell);
-      summarize();
+      const insiders = new Set([!botThread && author, viewer()].filter((h): h is string => !!h));
+      return answeredBy(reply.id, insiders) ? {} : { reason };
     };
 
-    // Clicking the summary line (the cell itself, not the post inside it) reveals this post's
-    // hidden replies as collapsed lines.
+    const check = (el: HTMLElement) => {
+      const id = page.idOf(el);
+      const reply = id ? getTweet(id) : undefined;
+      const clear = () => {
+        if (id) hidden.delete(id);
+        delete el.dataset.elevenHighlight;
+        release(el, 'reply-triage');
+      };
+      if (route?.name !== 'status' || !allowed(route)) return clear();
+      if (!id || !reply || id === route.id || reply.promoted) return clear();
+
+      // Only replies below the focused post; the thread above it is context. X unmounts the
+      // focused post once it is far above, so the reply chain is asked first.
+      if (!below.has(id)) {
+        const post = focused();
+        const follows =
+          !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+        if (!follows && !repliesTo(reply, route.id)) {
+          // Without the focused post there is no telling, so what was decided stands.
+          if (post) clear();
+          return;
+        }
+        below.add(id);
+      }
+
+      clear();
+      const { highlight, reason } = judge(reply);
+      if (highlight && ctx.options.highlight) el.dataset.elevenHighlight = '';
+      if (!reason) return;
+      // A reply the reader already opened stays open, so it isn't one of the hidden ones.
+      const treatment = hiding() && !isShown(id) ? 'hide' : 'collapse';
+      const label = `@${reply.handle} · ${reason} · show`;
+      if (treat(el, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
+    };
+    const checkAll = () => {
+      for (const el of document.querySelectorAll<HTMLElement>(page.post)) check(el);
+      // Hidden replies that aren't on the page now go by the same facts.
+      for (const id of hidden) {
+        const reply = getTweet(id);
+        if (!reply || !judge(reply).reason) hidden.delete(id);
+      }
+      summarize();
+    };
+    const allowed = filterable(ctx, checkAll);
+    const viewer = followViewer(ctx, checkAll);
+
+    // Clicking the summary line reveals this post's hidden replies as collapsed lines. The line
+    // is the ::after of the element with the count, so a click on it has that element as its
+    // target; so has one on the padding the element has on the new client, above the line.
     document.addEventListener(
       'click',
       (event) => {
         const target = event.target as HTMLElement | null;
         if (!target?.dataset?.elevenSummary || !route?.id) return;
+        const content = target.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+        const padding = Number.parseFloat(getComputedStyle(target).paddingBottom) || 0;
+        if (event.clientY < Math.floor(content + padding)) return;
         event.preventDefault();
         event.stopPropagation();
         revealed.add(route.id);
@@ -256,23 +296,37 @@ export default defineFeature({
       { capture: true, signal: ctx.signal },
     );
 
+    const stopListening = onShown((id) => {
+      hidden.delete(id);
+      summarize();
+    });
     ctx.onRoute((next) => {
+      if (!route || next.id !== route.id || next.name !== route.name) {
+        // Closing a photo comes back to a page that never left, with hidden replies that aren't
+        // mounted now. Any other page starts over.
+        const back = left?.id && left.id === next.id && left.post?.isConnected ? left : undefined;
+        const known = back ?? { hidden: new Set<string>(), below: new Set<string>() };
+        left = { id: route?.id, hidden, below, post: document.querySelector(page.post) };
+        ({ hidden, below } = known);
+      }
       route = next;
-      hidden.clear();
       checkAll();
     });
     ctx.onData(checkAll);
-    ctx.watch(sel.cell, (cell) => {
-      check(cell);
+    ctx.watch(page.post, (el) => {
+      check(el);
       summarize();
     });
+    // It comes back as a new element, without the line, and says which posts are below it.
+    ctx.watch(page.focusedPost, checkAll);
     return () => {
+      stopListening();
       for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
         delete el.dataset.elevenSummary;
       }
       releaseAll('reply-triage');
-      for (const cell of document.querySelectorAll<HTMLElement>('[data-eleven-highlight]')) {
-        delete cell.dataset.elevenHighlight;
+      for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-highlight]')) {
+        delete el.dataset.elevenHighlight;
       }
     };
   },
