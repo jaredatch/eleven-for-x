@@ -33,17 +33,22 @@ describe('Pacer', () => {
 });
 
 describe('surfaceOf', () => {
-  it('paces replies, timelines and search, nothing else', () => {
+  it('paces replies, timelines and search on both clients, and nothing else', () => {
     expect(surfaceOf('TweetDetail')).toBe('replies');
+    expect(surfaceOf('HomeTimeline')).toBe('timeline');
     expect(surfaceOf('HomeLatestTimeline')).toBe('timeline');
+    expect(surfaceOf('HomeLatestTimelineQuery')).toBe('timeline');
     expect(surfaceOf('ListLatestTweetsTimeline')).toBe('timeline');
     expect(surfaceOf('SearchTimeline')).toBe('search');
+    expect(surfaceOf('SearchByRawQuery')).toBe('search');
+    expect(surfaceOf('UserOriginalsTimeline')).toBeUndefined();
     expect(surfaceOf('UserByScreenName')).toBeUndefined();
+    expect(surfaceOf(undefined)).toBeUndefined();
   });
 });
 
 describe('extractBottomCursors', () => {
-  it('finds next-page cursors but not top or show-more ones', () => {
+  it('finds next-page cursors on the old client but not top or show-more ones', () => {
     const cursor = (cursorType: string, value: string) => ({
       entryId: `cursor-${cursorType.toLowerCase()}-1`,
       content: { __typename: 'TimelineTimelineCursor', cursorType, value },
@@ -70,5 +75,33 @@ describe('extractBottomCursors', () => {
       },
     };
     expect(extractBottomCursors(response)).toEqual(['next']);
+  });
+
+  it('finds snake_case bottom cursors on the new client and ignores top, gap and show-more', () => {
+    const cursor = (cursor_type: string, value: string) => ({
+      entry_id: `cursor-${cursor_type.toLowerCase()}-1`,
+      content: { __typename: 'TimelineTimelineCursor', cursor_type, value },
+    });
+    const response = {
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                entries: [
+                  cursor('Top', 'top-cursor'),
+                  cursor('Gap', 'gap-cursor'),
+                  cursor('ShowMore', 'show-more'),
+                  cursor('ShowMoreThreads', 'show-more-threads'),
+                  cursor('Bottom', ''),
+                  cursor('Bottom', 'bottom-cursor'),
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+    expect(extractBottomCursors(response)).toEqual(['bottom-cursor']);
   });
 });

@@ -12,6 +12,7 @@ import {
   receive,
   send,
 } from '../src/core/bridge.ts';
+import type { TimelineEntry, TweetMeta } from '../src/core/tweets.ts';
 import { installHooks } from '../src/page/hooks.ts';
 import { defaultPacerOptions } from '../src/page/pace.ts';
 
@@ -147,6 +148,255 @@ afterAll(() => {
   history.pushState = originals.pushState;
   history.replaceState = originals.replaceState;
   localStorage.removeItem(PAGE_CONFIG_KEY);
+});
+
+function apiUrl(operation: string, variables?: Record<string, unknown>) {
+  const url = new URL(`https://api.x.com/graphql/qid/${operation}`);
+  if (variables) url.searchParams.set('variables', JSON.stringify(variables));
+  return url.toString();
+}
+
+const newClientCursor = (cursor_type: string, value: string) => ({
+  __typename: 'TimelineTimelineCursor',
+  cursor_type,
+  value,
+});
+
+const sampleTweet = (id: string) => ({
+  __typename: 'Tweet',
+  rest_id: id,
+  core: {
+    user_results: {
+      result: {
+        __typename: 'User',
+        rest_id: `1000${id}`,
+        is_blue_verified: false,
+        core: { screen_name: `acct${id}` },
+      },
+    },
+  },
+  legacy: { full_text: `post ${id}`, conversation_id_str: id },
+});
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+}
+
+/** Exhausts the pacer through new-client fetch requests on one operation and returns the next cursor. */
+async function exhaustFetchPacer(
+  operation: string,
+  method: 'GET' | 'POST',
+  extraVars: Record<string, unknown> = {},
+) {
+  const prefix = `fetch-${++cursorRun}`;
+  const sendPage = async (cursor?: string, nextBottom?: string, top?: string) => {
+    const vars = cursor ? { ...extraVars, cursor } : { ...extraVars };
+    const cursors = [
+      ...(top ? [newClientCursor('Top', top)] : []),
+      ...(nextBottom ? [newClientCursor('Bottom', nextBottom)] : []),
+    ];
+    fetchSpy.mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: cursors }), { status: 200 }),
+    );
+    if (method === 'POST') {
+      await window.fetch(apiUrl(operation), {
+        method: 'POST',
+        body: JSON.stringify({ variables: vars, queryId: 'qid' }),
+      });
+    } else {
+      await window.fetch(apiUrl(operation, vars), { method: 'GET' });
+    }
+    await flushMicrotasks();
+  };
+
+  const topCursor = `${prefix}-top`;
+  await sendPage(undefined, `${prefix}-0`, topCursor);
+  for (let i = 0; i < defaultPacerOptions.limit; i++) {
+    await sendPage(`${prefix}-${i}`, `${prefix}-${i + 1}`, topCursor);
+  }
+  return {
+    nextCursor: `${prefix}-${defaultPacerOptions.limit}`,
+    topCursor,
+    sent: 1 + defaultPacerOptions.limit,
+  };
+}
+
+describe('new-client fetch hooks', () => {
+  it('reads SearchByRawQuery tweets and extracts HomeLatestTimelineQuery entries', async () => {
+    const tweets: TweetMeta[] = [];
+    const entries: TimelineEntry[] = [];
+    receive<TweetMeta[]>(events.tweets, (batch) => tweets.push(...batch), scope.signal);
+    receive<TimelineEntry[]>(events.entries, (batch) => entries.push(...batch), scope.signal);
+
+    const searchPayload = { data: { item: sampleTweet('101') } };
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(searchPayload), { status: 200 }));
+    const searchResponse = await window.fetch(
+      apiUrl('SearchByRawQuery', { rawQuery: 'hello', count: 20 }),
+      { method: 'GET' },
+    );
+    expect(searchResponse.bodyUsed).toBe(false);
+    expect(await searchResponse.json()).toEqual(searchPayload);
+    await flushMicrotasks();
+
+    expect(tweets.map((t) => t.id)).toEqual(['101']);
+
+    const followingPayload = {
+      data: {
+        entryId: 'tweet-202',
+        content: { itemContent: { tweet_results: { result: sampleTweet('202') } } },
+      },
+    };
+    fetchSpy.mockResolvedValueOnce(new Response(JSON.stringify(followingPayload), { status: 200 }));
+    const followingResponse = await window.fetch(apiUrl('HomeLatestTimelineQuery'), {
+      method: 'POST',
+      body: JSON.stringify({ variables: { count: 20 }, queryId: 'qid' }),
+    });
+    expect(followingResponse.bodyUsed).toBe(false);
+    expect(await followingResponse.json()).toEqual(followingPayload);
+    await flushMicrotasks();
+
+    expect(tweets.map((t) => t.id)).toEqual(['101', '202']);
+    expect(entries.flatMap((e) => e.ids)).toEqual(['202']);
+  });
+
+  it('passes init through untouched with nothing dropped', async () => {
+    setConfig({ followingRecent: true, repliesRanking: 'Recency' });
+    const controller = new AbortController();
+    const init = {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+      body: JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+      credentials: 'include' as const,
+      signal: controller.signal,
+      deferBounceCheck: true,
+    } as RequestInit;
+    const url = apiUrl('HomeLatestTimelineQuery');
+    const fakeResponse = new Response('{}', { status: 200 });
+    fetchSpy.mockResolvedValueOnce(fakeResponse);
+
+    const result = await window.fetch(url, init);
+    expect(result).toBe(fakeResponse);
+    const sentInit = fetchSpy.mock.calls[0]?.[1] as Record<string, unknown> | undefined;
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(url);
+    expect(sentInit).toBe(init);
+    expect(sentInit?.deferBounceCheck).toBe(true);
+    expect(sentInit?.signal).toBe(controller.signal);
+    expect(sentInit?.headers).toBe(init.headers);
+  });
+
+  it('does not half-apply old-client rewrites to new-client fetch requests', async () => {
+    setConfig({ followingRecent: true, repliesRanking: 'Recency' });
+
+    const detailWithString = apiUrl('TweetDetail', {
+      focalTweetId: '555',
+      rankingMode: 'Relevance',
+    });
+    const detailWithNull = apiUrl('TweetDetail', {
+      focalTweetId: '555',
+      rankingMode: null,
+    });
+    const sameOriginDetail = graphqlUrl('TweetDetail', {
+      focalTweetId: '555',
+      rankingMode: 'Relevance',
+    });
+    const followingUrl = apiUrl('HomeLatestTimelineQuery');
+    const followingBody = JSON.stringify({
+      variables: { count: 20, enableRanking: true },
+      queryId: 'qid',
+    });
+
+    await window.fetch(detailWithString, { method: 'GET' });
+    await window.fetch(detailWithNull, { method: 'GET' });
+    await window.fetch(sameOriginDetail, { method: 'GET' });
+    await window.fetch(followingUrl, { method: 'POST', body: followingBody });
+
+    expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual([
+      detailWithString,
+      detailWithNull,
+      sameOriginDetail,
+      followingUrl,
+    ]);
+    expect(fetchSpy.mock.calls[3]?.[1]?.body).toBe(followingBody);
+  });
+
+  it.each([
+    ['HomeTimeline', 'POST', 'timeline', { count: 20 }],
+    ['HomeLatestTimelineQuery', 'POST', 'timeline', { count: 20 }],
+    ['TweetDetail', 'GET', 'replies', { focalTweetId: '99' }],
+    ['SearchByRawQuery', 'GET', 'search', { rawQuery: 'cats' }],
+  ] as const)(
+    'paces %s (%s) on known bottom cursors, lets first pages and top cursors through, and sends held once',
+    async (operation, method, surface, extraVars) => {
+      setConfig({ pace: [surface] });
+      const pace = trackPace();
+      const { nextCursor, topCursor, sent } = await exhaustFetchPacer(operation, method, extraVars);
+      expect(counts().fetch).toBe(sent);
+      expect(pace.held).toEqual([]);
+
+      // First page (no cursor) and polling (Top cursor) go straight through.
+      const callPage = (cursor?: string) => {
+        const vars = cursor ? { ...extraVars, cursor } : { ...extraVars };
+        return method === 'POST'
+          ? window.fetch(apiUrl(operation), {
+              method: 'POST',
+              body: JSON.stringify({ variables: vars, queryId: 'qid' }),
+            })
+          : window.fetch(apiUrl(operation, vars), { method: 'GET' });
+      };
+
+      await callPage();
+      await callPage(topCursor);
+      expect(counts().fetch).toBe(sent + 2);
+      expect(pace.held).toEqual([]);
+
+      // Known Bottom cursor is held until paceRelease, then sent exactly once.
+      const heldPromise = callPage(nextCursor);
+      expect(counts().fetch).toBe(sent + 2);
+      expect(pace.held).toEqual([surface]);
+
+      send(events.paceRelease);
+      await heldPromise;
+      expect(counts().fetch).toBe(sent + 3);
+      expect(pace.cleared()).toBe(1);
+
+      send(events.paceRelease);
+      expect(counts().fetch).toBe(sent + 3);
+    },
+  );
+
+  it('does not pace UserOriginalsTimeline on the new client', async () => {
+    setConfig({ pace: ['timeline', 'replies', 'search'] });
+    const pace = trackPace();
+    const { nextCursor, sent } = await exhaustFetchPacer('UserOriginalsTimeline', 'GET', {
+      screenName: 'alice',
+    });
+
+    await window.fetch(
+      apiUrl('UserOriginalsTimeline', { screenName: 'alice', cursor: nextCursor }),
+      {
+        method: 'GET',
+      },
+    );
+    expect(counts().fetch).toBe(sent + 1);
+    expect(pace.held).toEqual([]);
+  });
+
+  it('never breaks X fetch when Eleven throws while inspecting or cloning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const response = new Response('{"ok":true}', { status: 200 });
+      vi.spyOn(response, 'clone').mockImplementation(() => {
+        throw new Error('clone failed');
+      });
+      fetchSpy.mockResolvedValueOnce(response);
+
+      const result = await window.fetch(apiUrl('HomeTimeline'), { method: 'POST', body: '{}' });
+      expect(result).toBe(response);
+      expect(await result.json()).toEqual({ ok: true });
+    } finally {
+      warn.mockRestore();
+    }
+  });
 });
 
 describe('request hooks', () => {
