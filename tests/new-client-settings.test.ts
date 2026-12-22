@@ -441,20 +441,14 @@ describe('what does not work on the new client', () => {
     view.toggleSettings();
   });
 
-  it('is kept by "Reset everything", which says so', async () => {
+  it('goes with everything else in "Reset everything"', async () => {
     const { view, saved } = await open('eleven');
     const { getPeople, updatePeople } = await import('../src/core/people.ts');
     updatePeople(() => ({ '1': { handle: 'someone', reposts: 'hide' } }));
-    expect(control('reset')?.closest('.row')?.textContent).toContain('is kept as you set it');
     control('reset')?.click();
     control('reset')?.click();
-    expect(saved()).toEqual({
-      menu: { opts: { chat: true, money: false, column: 'icons' } },
-      metrics: { opts: { likes: 'hide' } },
-      timestamps: { on: true },
-      grok: { opts: { posts: false } },
-    });
-    expect(getPeople()).toHaveProperty('1');
+    expect(saved() ?? {}).toEqual({});
+    expect(getPeople()).toEqual({});
     view.toggleSettings();
   });
 

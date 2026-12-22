@@ -6,7 +6,7 @@ import {
   stateOn,
   supports,
 } from '../../core/feature.ts';
-import type { ResolvedFeature, Settings, StoredSettings } from '../../core/settings.ts';
+import type { ResolvedFeature, Settings } from '../../core/settings.ts';
 import { features } from '../../features/index.ts';
 import { runsOn } from '../../x/client.ts';
 import { type CustomId, flatten, type Item } from './pages.ts';
@@ -75,20 +75,4 @@ export function shownSettings(settings: Settings): Settings {
     if (state) states[feature.id] = shownState(feature, state);
   }
   return { ...settingsOn(settings, features, client), features: states };
-}
-
-/** The part of the reader's settings that doesn't work here, which a reset leaves as it is. */
-export function outOfReach(stored: StoredSettings): StoredSettings {
-  const kept: NonNullable<StoredSettings['features']> = {};
-  for (const feature of features) {
-    const saved = stored.features?.[feature.id];
-    if (!saved) continue;
-    if (!works(feature)) {
-      kept[feature.id] = saved;
-      continue;
-    }
-    const opts = Object.entries(saved.opts ?? {}).filter(([key]) => !works(feature, key));
-    if (opts.length) kept[feature.id] = { opts: Object.fromEntries(opts) };
-  }
-  return Object.keys(kept).length ? { features: kept } : {};
 }
