@@ -6,6 +6,8 @@ export default defineFeature({
   name: 'Left menu',
   description: 'Menu items you never use, and how wide the menu is.',
   default: 'options',
+  // Only Eleven's own link: the rest needs that client's menu.
+  newClient: ['eleven'],
   keywords: [
     'navigation',
     'sidebar',
