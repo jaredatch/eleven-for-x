@@ -5,6 +5,7 @@ export default defineFeature({
   name: 'Grok',
   description: 'Hide Grok everywhere, or only where it gets in your way.',
   default: 'options',
+  newClient: ['nav', 'posts', 'cards'],
   keywords: ['ai', 'xai', 'imagine', 'explain', 'profile summary', 'hover card'],
   options: {
     nav: { type: 'toggle', default: true, label: 'Menu item and floating button' },

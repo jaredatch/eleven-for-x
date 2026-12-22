@@ -34,3 +34,89 @@ html.eleven-grok--search
   > div:has(> [data-testid="followups_search"]) {
   display: none !important;
 }
+
+/* X's new client: scoped to data-eleven-client="new" so nothing here can match on the old one.
+   Icons appear either inline (svg[data-icon]) or via the sprite (use[href]). */
+
+/* Left menu item, Grok links in menus (with their single-item row wrapper), and Grok's window in
+   the floating dock (found by its launcher icon so Chat stays and an open Grok panel is hidden
+   as a whole, not half-hidden). */
+html[data-eleven-client="new"].eleven-grok--nav [data-app-frame-nav] nav a[href$="/i/grok"],
+html[data-eleven-client="new"].eleven-grok--nav [role="menu"] a[href$="/i/grok"],
+html[data-eleven-client="new"].eleven-grok--nav
+  [role="menu"]
+  div:has(> a[href$="/i/grok"]:only-child),
+html[data-eleven-client="new"].eleven-grok--nav
+  [data-slot="xds-dock"]
+  [data-slot="xds-dock-window"]:has(
+    [data-slot="xds-dock-launcher"]
+      :is(svg[data-icon="icon-logo-grok"], use[href="#icon-logo-grok"])
+  ) {
+  display: none !important;
+}
+
+/* Post buttons (action bar on feed/reply/repost posts; header button beside ⋯ on the focused post,
+   whose single-child span wrapper goes too so the flex gap-1 doesn't double up) and Grok/Imagine
+   links outside a post's own text ([id$="-text"] on feed/reply posts, [dir="auto"][lang] on
+   focused and quoted posts too). Ads carry an element whose id ends in -promoted and are never
+   touched. */
+html[data-eleven-client="new"].eleven-grok--posts
+  article:not(article article):not(:has([id$="-promoted"])):not(
+    [role="article"]:has([id$="-promoted"]) *
+  )
+  button:has(svg[data-icon="icon-logo-grok"], use[href="#icon-logo-grok"]),
+html[data-eleven-client="new"].eleven-grok--posts
+  article:not(article article):not(:has([id$="-promoted"])):not(
+    [role="article"]:has([id$="-promoted"]) *
+  )
+  span:has(
+    > button:only-child svg[data-icon="icon-logo-grok"],
+    > button:only-child use[href="#icon-logo-grok"]
+  ),
+html[data-eleven-client="new"].eleven-grok--posts
+  article:not(article article):not(:has([id$="-promoted"])):not(
+    [role="article"]:has([id$="-promoted"]) *
+  )
+  :is(
+    a[href="/i/grok"],
+    a[href^="/i/grok/share/"],
+    a[href^="/i/imagine"],
+    a[href^="https://grok.com/imagine"],
+    a[href^="/i/grok-redirect"]
+  ):not([id$="-text"] *):not([dir="auto"][lang] *) {
+  display: none !important;
+}
+
+/* Hover card's Profile Summary button in a Base UI portal. Hover cards carry the account's
+   Following and Followers count links (menus in portals do not). Single-child wrappers go with
+   the button so its spacing does not stay behind. */
+html[data-eleven-client="new"].eleven-grok--cards
+  [data-base-ui-portal]:not(:has([role="menu"])):has(a[href$="/following"]):has(
+    a[href$="/verified_followers"],
+    a[href$="/followers"]
+  )
+  button:not([role="menuitem"]):has(svg[data-icon="icon-logo-grok"], use[href="#icon-logo-grok"]),
+html[data-eleven-client="new"].eleven-grok--cards
+  [data-base-ui-portal]:not(:has([role="menu"])):has(a[href$="/following"]):has(
+    a[href$="/verified_followers"],
+    a[href$="/followers"]
+  )
+  :is(div, span):has(
+    > button:not([role="menuitem"]):only-child svg[data-icon="icon-logo-grok"],
+    > button:not([role="menuitem"]):only-child use[href="#icon-logo-grok"]
+  ),
+html[data-eleven-client="new"].eleven-grok--cards
+  [data-base-ui-portal]:not(:has([role="menu"])):has(a[href$="/following"]):has(
+    a[href$="/verified_followers"],
+    a[href$="/followers"]
+  )
+  div:has(
+    > :is(div, span):only-child
+      > button:not([role="menuitem"]):only-child
+      svg[data-icon="icon-logo-grok"],
+    > :is(div, span):only-child
+      > button:not([role="menuitem"]):only-child
+      use[href="#icon-logo-grok"]
+  ) {
+  display: none !important;
+}
