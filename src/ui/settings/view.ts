@@ -1135,37 +1135,11 @@ const MAX_RETURNS = 5;
 
 /**
  * On X's new client React's first render empties <body>, and a view opened before it (a deep
- * link, the keyboard) goes with the rest. It is put back as it was: the same node, so everything
- * but the keyboard focus and what was scrolled is still in it. Closing the view aborts `signal`,
- * so one the reader closed never comes back.
+ * link, the keyboard) goes with the rest. The same node is put back, with all but the keyboard
+ * focus and what was scrolled still in it. Closing the view aborts `signal`, so one the reader
+ * closed never comes back.
  */
-function keepInPage(
-  own: HTMLElement,
-  root: ShadowRoot,
-  frame: HTMLElement,
-  place: () => void,
-  signal: AbortSignal,
-) {
-  let focused: HTMLElement | undefined;
-  const scrolled = new Map<Element, number>();
-  frame.addEventListener('focusin', (event) => {
-    focused = event.target as HTMLElement;
-  });
-  frame.addEventListener('focusout', () => {
-    // Being taken out of the page can look like losing focus: only count it while still in it.
-    queueMicrotask(() => {
-      if (own.isConnected && !root.activeElement) focused = undefined;
-    });
-  });
-  frame.addEventListener(
-    'scroll',
-    (event) => {
-      const pane = event.target as Element;
-      scrolled.set(pane, pane.scrollTop);
-    },
-    { capture: true, passive: true },
-  );
-
+function keepInPage(own: HTMLElement, frame: HTMLElement, place: () => void, signal: AbortSignal) {
   let returns = 0;
   const observer = new MutationObserver(() => {
     if (own.isConnected || getClient() !== 'new' || !document.body) return;
@@ -1176,9 +1150,6 @@ function keepInPage(
     document.documentElement.dataset.elevenSettings = '';
     applyTheme(frame);
     place();
-    for (const [pane, top] of scrolled) pane.scrollTop = top;
-    const elsewhere = document.activeElement !== document.body && document.activeElement !== own;
-    if (focused?.isConnected && !elsewhere) focused.focus({ preventScroll: true });
   });
   // <html> too, in case it is <body> itself that is replaced.
   observer.observe(document.documentElement, { childList: true });
@@ -1390,7 +1361,7 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   document.documentElement.dataset.elevenSettings = '';
   menuCurrent(true);
   v.render();
-  keepInPage(host, root, frame, place, signal);
+  keepInPage(host, frame, place, signal);
 
   for (const feature of features) {
     feature

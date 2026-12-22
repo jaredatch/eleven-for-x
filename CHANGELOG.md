@@ -21,7 +21,7 @@ X is moving accounts to a rewritten web client. Until now Eleven switched itself
 
 - A post is never folded over something X left out. A missing blue check, follow or follower count used to be read as "no".
 - Ads are left alone by every filter, on purpose now rather than by luck.
-- With replies set to Hide, the "N replies hidden" count was off after restoring a reply, opening a photo or moving to another post.
+- With replies set to Hide, the "N replies hidden" count was off after restoring a reply or moving to another post.
 - A group of collapsed replies you opened stays open when you scroll away and back.
 - A repost goes by the person named on it. With two people reposting the same post, the wrong one's rule could apply.
 

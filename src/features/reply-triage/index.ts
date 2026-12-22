@@ -144,13 +144,9 @@ export default defineFeature({
     const page = xPage();
     let route: Route | undefined;
     /** Replies hidden on the current post, mounted or not, for the "N hidden" line. */
-    let hidden = new Set<string>();
+    const hidden = new Set<string>();
     /** Replies seen below the current post: X may mount them again without it to compare with. */
-    let below = new Set<string>();
-    /** What was known on the last page, and a post of it. */
-    let left:
-      | { id?: string; hidden: Set<string>; below: Set<string>; post: Element | null }
-      | undefined;
+    const below = new Set<string>();
     /** Posts where the reader asked to see what was hidden: collapse there instead. */
     const revealed = new Set<string>();
     const hiding = () => ctx.options.filtered === 'hide' && !revealed.has(route?.id ?? '');
@@ -302,12 +298,8 @@ export default defineFeature({
     });
     ctx.onRoute((next) => {
       if (!route || next.id !== route.id || next.name !== route.name) {
-        // Closing a photo comes back to a page that never left, with hidden replies that aren't
-        // mounted now. Any other page starts over.
-        const back = left?.id && left.id === next.id && left.post?.isConnected ? left : undefined;
-        const known = back ?? { hidden: new Set<string>(), below: new Set<string>() };
-        left = { id: route?.id, hidden, below, post: document.querySelector(page.post) };
-        ({ hidden, below } = known);
+        hidden.clear();
+        below.clear();
       }
       route = next;
       checkAll();
