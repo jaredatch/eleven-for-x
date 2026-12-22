@@ -89,10 +89,20 @@ export const runsOn = (client: XClient): boolean => client === 'old' || newClien
 // The client the last x.com page load was on, for the toolbar popup (which can't see the page).
 // storage.local, this device only; not a setting, so Export/Import/Reset leave it alone.
 const KEY = 'client';
+const SAT_OUT = 'clientSatOut';
 
 export async function loadClient(): Promise<XClient> {
   const data = await chrome.storage.local.get(KEY);
   return data[KEY] === 'new' ? 'new' : 'old';
+}
+
+/**
+ * Whether that page was one Eleven sat out, for the popup's notice: it can't read x.com's debug
+ * switch. Goes away with the switch.
+ */
+export async function loadSatOut(): Promise<boolean> {
+  const data = await chrome.storage.local.get(SAT_OUT);
+  return typeof data[SAT_OUT] === 'boolean' ? data[SAT_OUT] : (await loadClient()) === 'new';
 }
 
 /** Every page load records what it found, so 'new' doesn't outlive the pages it was true on. */
@@ -102,7 +112,9 @@ export function saveClient(client: XClient): Promise<void> {
   saving = saving
     .catch(() => {})
     .then(async () => {
-      if ((await loadClient()) !== client) await chrome.storage.local.set({ [KEY]: client });
+      const satOut = !runsOn(client);
+      if ((await loadClient()) === client && (await loadSatOut()) === satOut) return;
+      await chrome.storage.local.set({ [KEY]: client, [SAT_OUT]: satOut });
     });
   return saving;
 }
