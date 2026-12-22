@@ -12,9 +12,9 @@ const SURFACES = new Map<string, PacedSurface>([
   ['HomeTimeline', 'timeline'],
   ['HomeLatestTimeline', 'timeline'],
   ['ListLatestTweetsTimeline', 'timeline'],
-  // X's new client: lists and profile tabs (old client uses UserTweets etc., not paced).
+  // The new client's lists, and a profile's Replies and Reposts. Its Posts tab holds nothing to
+  // filter (only the owner's own), so there is no reason to slow that down.
   ['ListTimeline', 'timeline'],
-  ['UserOriginalsTimeline', 'timeline'],
   ['UserRepliesTimeline', 'timeline'],
   ['UserRepostsTimeline', 'timeline'],
   ['SearchTimeline', 'search'],

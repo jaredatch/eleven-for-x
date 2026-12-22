@@ -323,7 +323,6 @@ describe('new-client fetch hooks', () => {
     ['HomeTimeline', 'POST', 'timeline', { count: 20 }],
     ['HomeLatestTimelineQuery', 'POST', 'timeline', { count: 20 }],
     ['ListTimeline', 'GET', 'timeline', { listId: '5', count: 20 }],
-    ['UserOriginalsTimeline', 'GET', 'timeline', { screenName: 'alice' }],
     ['UserRepliesTimeline', 'GET', 'timeline', { screenName: 'alice' }],
     ['UserRepostsTimeline', 'GET', 'timeline', { screenName: 'alice' }],
     ['TweetDetail', 'GET', 'replies', { focalTweetId: '99' }],
