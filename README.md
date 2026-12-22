@@ -59,7 +59,7 @@ That's about a third of it. [The rest is below](#what-it-does).
 
 Importantly, Eleven does NOT make requests of its own to X. It never likes, follows, blocks or posts for you. It just reads what X already loaded into the page and, for two settings, changes a parameter on a request X was already sending. You can read [the details](#how-eleven-stays-on-xs-good-side) if you like, including the few places where it does a little more than read.
 
-One catch: X is moving accounts to a new web client, and Eleven [doesn't work there yet](#xs-new-client).
+One catch: X is moving accounts to a new web client, and only [part of Eleven](#xs-new-client) works there so far.
 
 Eleven is unofficial. Not affiliated with, endorsed by, or sponsored by X Corp. Yada, yada.
 
@@ -232,7 +232,11 @@ Those are the only two. Eleven can't see your tabs, your history or other websit
 
 ### X's new client
 
-X is moving accounts to a rewritten web client. Eleven supports the current one. If your account is on the new one, Eleven notices, switches itself off, and says so in its settings and its toolbar popup. Your settings are kept. Supporting the new client is the next piece of work.
+X is moving accounts to a rewritten web client. Eleven runs on both, but not all of it has made the move yet.
+
+On the new one you get the reply filters, the bot filter, reposts per person, hiding Grok (in the menu, on posts and on hover cards) and hiding items in the left menu. The filters work in Home, search and under posts there, but not on lists or profiles yet.
+
+Everything else says "Not on X's new version yet" in the settings, and whatever you had set for it is kept for when it gets there.
 
 ## FAQ
 
