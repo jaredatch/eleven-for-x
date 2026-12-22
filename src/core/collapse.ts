@@ -56,8 +56,24 @@ const restored = new Set<string>();
 export function filtered(): Filtered[] {
   return [...log.values()].map((entry) => ({
     ...entry,
-    shown: restored.has(entry.id) || expanded.has(entry.id),
+    shown: isShown(entry.id),
   }));
+}
+
+/** Whether the reader has a filtered post back, from the list or from its collapsed line. */
+export const isShown = (id: string) => restored.has(id) || expanded.has(id);
+
+const shownListeners = new Set<(id: string) => void>();
+
+/** Calls `callback` whenever the reader brings a post back, on the page at the time or not. */
+export function onShown(callback: (id: string) => void) {
+  shownListeners.add(callback);
+  return () => shownListeners.delete(callback);
+}
+
+function shown(id: string) {
+  showContext(id);
+  for (const listener of shownListeners) listener(id);
 }
 
 /** Shows a filtered post again, for good: now if it is on the page, and whenever X mounts it. */
@@ -66,7 +82,7 @@ export function restore(id: string) {
   for (const el of document.querySelectorAll<HTMLElement>(`[data-eleven-for="${id}"]`)) {
     release(el, el.dataset.elevenCollapsed ?? el.dataset.elevenHidden ?? '');
   }
-  showContext(id);
+  shown(id);
 }
 
 /** Brings back the posts hidden along with post `id` (see `treat`'s `under`). */
@@ -241,7 +257,7 @@ function listen() {
         el.setAttribute('data-eleven-open', '');
         if (el.dataset.elevenFor) {
           expanded.add(el.dataset.elevenFor);
-          showContext(el.dataset.elevenFor);
+          shown(el.dataset.elevenFor);
         }
       }
       scheduleRegroup();
