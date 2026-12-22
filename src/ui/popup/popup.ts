@@ -1,6 +1,7 @@
 // The toolbar popup, shown away from x.com (on x.com the icon opens the in-page panel instead):
 // Eleven's on/off switch and a way to get to the settings. Also the manifest's Options page.
 import { h } from '../../core/dom.ts';
+import { detectBrowser, reportUrl } from '../../core/report.ts';
 import {
   isEnabled,
   loadSettings,
@@ -30,6 +31,28 @@ openButton.addEventListener('click', async () => {
   window.close();
 });
 
+const problemUrl = () =>
+  reportUrl({
+    version: chrome.runtime.getManifest().version,
+    client,
+    browser: detectBrowser(navigator.userAgent),
+  });
+
+const problemLink = () =>
+  h(
+    'a',
+    {
+      class: 'link',
+      href: problemUrl(),
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    },
+    'Report a problem',
+  );
+
+const footerLink = problemLink();
+const footer = h('footer', {}, footerLink);
+
 document.body.append(
   h(
     'header',
@@ -38,6 +61,7 @@ document.body.append(
     h('label', { class: 'switch', title: 'Turn all of Eleven on or off' }, master, h('span')),
   ),
   h('main', {}, status, openButton),
+  footer,
 );
 
 /** Opens the panel in an x.com tab: the current one, else the last one used, else a new one. */
@@ -66,12 +90,19 @@ async function openSettings() {
 
 function render() {
   const enabled = isEnabled(stored);
+  const unsupported = enabled && client === 'new';
   master.checked = enabled;
-  status.textContent = !enabled
-    ? 'Eleven is off. X.com looks the way X made it.'
-    : client === 'new'
-      ? UNSUPPORTED
-      : 'Settings live on X.com: open them from Eleven in X’s menu, or click this icon on an X.com tab.';
+  footerLink.href = problemUrl();
+  // When the notice already carries the link, don't repeat it right below the button.
+  footer.hidden = unsupported;
+  if (!enabled) {
+    status.textContent = 'Eleven is off. X.com looks the way X made it.';
+  } else if (unsupported) {
+    status.replaceChildren(`${UNSUPPORTED} `, problemLink());
+  } else {
+    status.textContent =
+      'Settings live on X.com: open them from Eleven in X’s menu, or click this icon on an X.com tab.';
+  }
 }
 
 onSettingsChanged((next) => {

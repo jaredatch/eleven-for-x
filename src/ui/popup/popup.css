@@ -49,6 +49,32 @@ main {
   font-size: 14px;
 }
 
+.link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+footer {
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+footer[hidden] {
+  display: none;
+}
+
 .primary {
   width: 100%;
   padding: 8px 16px;

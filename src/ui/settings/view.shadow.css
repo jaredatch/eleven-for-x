@@ -114,6 +114,14 @@ h1 {
   padding-bottom: 12px;
 }
 
+.lfoot {
+  flex: none;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .group {
   padding: 14px 16px 6px;
   font-size: 15px;
@@ -194,7 +202,7 @@ h1 {
   border-right: 1px solid var(--border);
 }
 
-.disabled .detail .block {
+.disabled .detail .block:not(.live) {
   opacity: 0.55;
 }
 
@@ -1000,12 +1008,19 @@ button.row.eye.sub {
   border: 1px solid var(--field);
   border-radius: 999px;
   background: var(--bg);
+  color: var(--fg);
   font-size: 13px;
   font-weight: 700;
+  text-decoration: none;
 }
 
 .pill:hover {
   background: var(--row-hover);
+}
+
+.pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .pill.danger {
