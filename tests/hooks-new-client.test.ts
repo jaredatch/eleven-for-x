@@ -1,16 +1,27 @@
 // What the page script reads on X's new client: posts are only filtered where the requests that
-// load more of them can be held, so those from a timeline it can't hold are left unread.
+// load more of them can be held, so those from a timeline it can't hold are left unread. And what it
+// adds from X's own store when a page's first posts came without a request.
 
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { events, receive } from '../src/core/bridge.ts';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defaultPageConfig, events, type PageConfig, receive, send } from '../src/core/bridge.ts';
 import type { TimelineEntry, TweetMeta } from '../src/core/tweets.ts';
 import { installHooks } from '../src/page/hooks.ts';
+import { defaultPacerOptions } from '../src/page/pace.ts';
+import {
+  cursorEntry,
+  entry,
+  FakeStore,
+  mountReact,
+  tweet as storeTweet,
+  unmountReact,
+} from './helpers/x-store.ts';
 
 const originalFetch = window.fetch;
 const scope = new AbortController();
 const tweets: string[] = [];
 const entries: string[] = [];
 let body: unknown;
+const network = vi.fn<typeof fetch>();
 
 const tweet = (id: string) => ({
   __typename: 'Tweet',
@@ -25,7 +36,8 @@ const tweet = (id: string) => ({
 const cursor = { __typename: 'TimelineTimelineCursor', cursor_type: 'Bottom', value: 'next' };
 
 beforeAll(() => {
-  window.fetch = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+  window.fetch = network;
+  network.mockImplementation(async () => new Response(JSON.stringify(body), { status: 200 }));
   installHooks('new');
   receive<TweetMeta[]>(
     events.tweets,
@@ -80,4 +92,93 @@ it.each(['HomeForYouTimeline', 'TweetDetailV2', 'UserTweets', 'UserLikesTimeline
 it('reads a post that comes on its own', async () => {
   await load('TweetResultByRestId', tweet('3'));
   expect(tweets).toEqual(['3']);
+});
+
+describe('a page whose first posts came without a request', () => {
+  // One for the page, as X has it.
+  const fake = new FakeStore();
+  const setConfig = (config: Partial<PageConfig>) =>
+    send(events.config, { ...defaultPageConfig, ...config });
+  const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+  const url = (operation: string, cursor: string) =>
+    `https://api.x.com/graphql/qid/${operation}?variables=${encodeURIComponent(JSON.stringify({ cursor }))}`;
+  /** X loads the pages behind these cursors, one after another. The last one may be held. */
+  const scroll = async (operation: string, cursors: string[]) => {
+    let last: Promise<Response> | undefined;
+    for (const cursor of cursors) {
+      last = window.fetch(url(operation, cursor));
+      await settled();
+    }
+    return { last };
+  };
+  const pages = (kind: string, type = 'Bottom') => {
+    const cursors = Array.from({ length: defaultPacerOptions.limit + 1 }, (_, i) => `${kind}-${i}`);
+    fake.add(
+      kind,
+      cursors.map((cursor) => cursorEntry(cursor, type)),
+    );
+    return cursors;
+  };
+  const sent = (operation: string, cursor: string) =>
+    network.mock.calls.filter(([to]) => to === url(operation, cursor)).length;
+
+  beforeEach(() => {
+    history.pushState(null, '', '/op/status/700');
+    fake.add('timeline', [entry(storeTweet('700', { author: 'op' }))]);
+    mountReact(fake.router);
+    setConfig({ pace: ['replies'] });
+    body = {};
+    network.mockClear();
+  });
+  afterEach(() => {
+    setConfig({});
+    unmountReact();
+    history.pushState(null, '', '/');
+  });
+
+  it('gets them from the store when asked, in the way of a response', () => {
+    send(events.postsWanted, ['700', '701']);
+    expect(tweets).toEqual(['700']);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it('holds the next page by a cursor no response had, and sends it exactly once', async () => {
+    const cursors = pages('unseen');
+    const last = cursors.at(-1) as string;
+    const held = await scroll('TweetDetail', cursors);
+    expect(sent('TweetDetail', last)).toBe(0);
+
+    send(events.paceRelease);
+    await held.last;
+    send(events.paceRelease);
+    await settled();
+    expect(sent('TweetDetail', last)).toBe(1);
+    expect(network).toHaveBeenCalledTimes(cursors.length);
+  });
+
+  it('lets cursors go that aren’t for the next page down, or that the store doesn’t have', async () => {
+    const other = ['a', 'b', 'c', 'd', 'e', 'f'].map((c) => `strange-${c}`);
+    await scroll('TweetDetail', [...pages('newer', 'Top'), ...other]);
+    expect(network).toHaveBeenCalledTimes(defaultPacerOptions.limit + 1 + other.length);
+  });
+
+  it('holds a request by any name once it has supplied posts, and only on that page', async () => {
+    history.pushState(null, '', '/op/status/702');
+    const before = pages('before');
+    await scroll('RenamedDetail', before); // Nothing supplied yet: nothing is filtered.
+    expect(network).toHaveBeenCalledTimes(before.length);
+
+    send(events.postsWanted, ['700']);
+    const after = pages('after');
+    await scroll('RenamedDetail', after);
+    expect(sent('RenamedDetail', after.at(-1) as string)).toBe(0);
+    send(events.paceRelease);
+    await settled();
+
+    history.pushState(null, '', '/op/status/701');
+    const elsewhere = pages('elsewhere');
+    await scroll('RenamedDetail', elsewhere);
+    expect(sent('RenamedDetail', elsewhere.at(-1) as string)).toBe(1);
+  });
 });

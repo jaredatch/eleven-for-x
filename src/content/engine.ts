@@ -36,6 +36,7 @@ import { addUsers, type UserMeta } from '../core/users.ts';
 import { features } from '../features/index.ts';
 import { followClient, saveClient, type XClient } from '../x/client.ts';
 import { setXPage } from '../x/page.ts';
+import { readStreamedPosts } from './streamed.ts';
 
 interface Running {
   controller: AbortController;
@@ -128,16 +129,14 @@ function pageConfig(settings: Settings): PageConfig {
   return config;
 }
 
-function start(feature: Feature, state: ResolvedFeature) {
-  const controller = new AbortController();
-  const { signal } = controller;
+/** What a feature gets besides its options, until `signal` aborts. */
+function contextFor(signal: AbortSignal): Omit<FeatureContext, 'options'> {
   const listen = <T>(set: Set<T>, callback: T) => {
     set.add(callback);
     signal.addEventListener('abort', () => set.delete(callback));
   };
 
-  const ctx: FeatureContext = {
-    options: state.options as FeatureContext['options'],
+  return {
     signal,
     watch: (selector, callback) => watch(selector, callback, signal),
     onRoute: (callback) => {
@@ -145,6 +144,14 @@ function start(feature: Feature, state: ResolvedFeature) {
       callback(route);
     },
     onData: (callback) => listen(dataListeners, callback),
+  };
+}
+
+function start(feature: Feature, state: ResolvedFeature) {
+  const controller = new AbortController();
+  const ctx: FeatureContext = {
+    ...contextFor(controller.signal),
+    options: state.options as FeatureContext['options'],
   };
 
   const entry: Running = { controller, key: JSON.stringify(state.options) };
@@ -168,6 +175,21 @@ function stop(id: string) {
   }
 }
 
+/** Reading of posts that came without a response (streamed.ts), while it is on. */
+let streamed: AbortController | undefined;
+
+function readStreamed(on: boolean) {
+  if (on === !!streamed) return;
+  streamed?.abort();
+  streamed = on ? new AbortController() : undefined;
+  if (!streamed) return;
+  try {
+    readStreamedPosts(contextFor(streamed.signal));
+  } catch (error) {
+    console.error('[eleven] could not look for streamed posts', error);
+  }
+}
+
 function refresh(next: StoredSettings) {
   stored = next;
   settings = resolve(stored, features);
@@ -183,6 +205,7 @@ function applySettings(client: XClient) {
     localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
   } catch {}
   send(events.config, config);
+  readStreamed(client === 'new' && here.enabled); // Before the features start.
 
   for (const feature of features) {
     if (!feature.run) continue;
@@ -262,6 +285,7 @@ function keepOnRoot() {
 function setClient(next: XClient) {
   // Started again for the other client, and all of them, so that they start in their order.
   for (const id of [...running.keys()]) stop(id);
+  readStreamed(false);
   client = next;
   setXPage(next);
   mark();
