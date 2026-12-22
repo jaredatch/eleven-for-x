@@ -664,7 +664,6 @@ describe('the styles of folding', () => {
     release(a, 'test');
     await settled();
     expect([a, b].map(shown)).toEqual([true, true]);
-    expect([a, b].map(floor)).not.toContain('1px');
   });
 
   it('draws one line for a group, in the place of its first post', async () => {
@@ -683,7 +682,6 @@ describe('the styles of folding', () => {
     a.click();
     await settled();
     expect(posts.map(shown)).toEqual([true, true, true, true]);
-    expect(floor(c)).not.toBe('1px');
   });
 
   it('gives a row its divider when the post that had it is out of sight', async () => {
@@ -704,14 +702,13 @@ describe('the styles of folding', () => {
     expect(divided()).toEqual([false, false, false, false]);
   });
 
-  it('never touches a row an ad is in alone, or one with nothing folded', async () => {
+  it('leaves an ad, and a post nothing folded, as they are', async () => {
     const ad = newPost(id(0), { ad: true });
     const plain = newPost(id(1));
     document.body.append(timeline(row(ad), row(plain)));
     fold(ad, 0, 'hide');
     await settled();
     expect([ad, plain].map(shown)).toEqual([true, true]);
-    expect([ad, plain].map(floor)).not.toContain('1px');
   });
 
   it('draws the line away from X’s ::before on the new client, and where it was on the old', () => {

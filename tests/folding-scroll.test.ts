@@ -1,6 +1,7 @@
 // A model of the new client's list: it mounts rows by index (the visible ones and a few around
-// them), measures each after Eleven had its turn, and moves the page along when a row above the
-// reader changes height. Nothing Eleven does may make that happen.
+// them), measures each as it adds it and again after Eleven had its turn, and moves the page along
+// when a row above the reader changes height. Nothing Eleven does may make that happen, and a row
+// that comes back must have its height from the start.
 import { afterEach, describe, expect, it } from 'vitest';
 import { releaseAll, type Treatment, treat } from '../src/core/collapse.ts';
 import { watch } from '../src/core/dom.ts';
@@ -18,8 +19,9 @@ const STEP = 7;
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 afterEach(() => {
-  setXPage('old');
   releaseAll('test');
+  setXPage('old');
+  document.documentElement.classList.remove('eleven');
   document.body.replaceChildren();
 });
 
@@ -28,6 +30,11 @@ function height(li: HTMLElement): number {
   if (!el) return 600;
   const { elevenHidden, elevenGrouped, elevenCollapsed, elevenOpen } = el.dataset;
   if (elevenHidden !== undefined || elevenGrouped !== undefined) return 1;
+  // Before Eleven had its turn, there are only the rules it left for posts it knows.
+  const css = document.querySelector<HTMLStyleElement>('#eleven-early')?.sheet?.cssRules ?? [];
+  for (const rule of [...css] as CSSStyleRule[]) {
+    if (el.matches(rule.selectorText)) return rule.style.display === 'none' ? 1 : 41;
+  }
   return elevenCollapsed !== undefined && elevenOpen === undefined ? 41 : 300;
 }
 
@@ -39,14 +46,16 @@ interface Scene {
   answers?: (i: number) => boolean;
   /** Start at this row, as after going back to a page, and scroll up first. */
   from?: number;
+  route?: 'status' | 'home';
 }
 
 /** Scrolls all the way and back; returns the rows that changed height above the reader. */
-async function scrolled({ overscan, treatment, answers, from }: Scene) {
+async function scrolled({ overscan, treatment, answers, from, route = 'status' }: Scene) {
   base += 1000;
   setXPage('new');
-  document.documentElement.dataset.elevenRoute = 'status';
-  history.replaceState(null, '', `/author/status/${base + 999}`);
+  document.documentElement.classList.add('eleven');
+  document.documentElement.dataset.elevenRoute = route;
+  history.replaceState(null, '', route === 'status' ? `/author/status/${base + 999}` : '/home');
   addTweets(
     Array.from({ length: ROWS }, (_, i): TweetMeta => {
       const replyToId = answers?.(i) ? `${base + i - 1}` : undefined;
@@ -108,6 +117,9 @@ async function scrolled({ overscan, treatment, answers, from }: Scene) {
         list.insertBefore(li, next === undefined ? null : (rows.get(next) ?? null));
         rows.set(i, li);
         moved = true;
+        if (heights.has(i) && height(li) !== heightOf(i)) {
+          changed.push(`${i}: back at ${height(li)}, was ${heightOf(i)}`);
+        }
       }
       if (!moved) return; // Same rows as before: nobody has anything to do.
       await settled();
@@ -170,6 +182,16 @@ describe('no row changes height above the reader', () => {
       treatment: (i) => (i % 7 > 4 || i % 11 > 6 ? 'collapse' : i % 13 === 3 ? 'hide' : 'show'),
     });
     expect(changed).toEqual([]);
+  });
+
+  it('collapsed and hidden posts on Home, where nothing is grouped', async () => {
+    const { changed, line } = await scrolled({
+      overscan: 1,
+      route: 'home',
+      treatment: (i) => (i % 5 === 1 ? 'hide' : i % 5 > 2 ? 'collapse' : 'show'),
+    });
+    expect(changed).toEqual([]);
+    expect(line).toBeUndefined();
   });
 
   it.each([1, 5])('answers to folded replies (%i)', async (overscan) => {
