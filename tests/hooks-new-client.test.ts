@@ -58,6 +58,10 @@ async function load(operation: string, response: unknown) {
 it.each([
   'HomeTimeline',
   'HomeTimelineQuery',
+  'ListTimeline',
+  'UserOriginalsTimeline',
+  'UserRepliesTimeline',
+  'UserRepostsTimeline',
   'TweetDetail',
   'TweetDetailQuery',
   'SearchByRawQuery',
@@ -66,7 +70,7 @@ it.each([
   expect(tweets).toEqual(['1']);
 });
 
-it.each(['HomeForYouTimeline', 'TweetDetailV2', 'UserTweets'])(
+it.each(['HomeForYouTimeline', 'TweetDetailV2', 'UserTweets', 'UserLikesTimeline'])(
   'leaves the posts of %s unread: nothing holds its next page',
   async (operation) => {
     await load(operation, [tweet('2'), cursor]);

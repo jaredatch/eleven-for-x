@@ -4,10 +4,16 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { restore } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
-import type { Feature, OptionSchema, OptionValue } from '../src/core/feature.ts';
+import {
+  type Feature,
+  type OptionSchema,
+  type OptionValue,
+  settingsOn,
+} from '../src/core/feature.ts';
 import { LISTS_KEY } from '../src/core/lists.ts';
 import { updatePeople } from '../src/core/people.ts';
 import { parseRoute, type Route } from '../src/core/route.ts';
+import { resolve } from '../src/core/settings.ts';
 import { addTweets, type TweetMeta } from '../src/core/tweets.ts';
 import { addUsers } from '../src/core/users.ts';
 import bots from '../src/features/bots/index.ts';
@@ -373,7 +379,14 @@ describe.each<XClient>(['old', 'new'])('Reply triage on the %s client', (which) 
     const reply = tweet({ replyToId: root.id });
     show(rowOf(root), rowOf(reply));
     const { go } = start(replyTriage, '/home');
-    for (const path of ['/search', '/someone', '/i/lists/5', '/notifications']) {
+    for (const path of [
+      '/search',
+      '/someone',
+      '/someone/with_replies',
+      '/someone/reposts',
+      '/i/lists/5',
+      '/notifications',
+    ]) {
       go(path);
       await settled();
       expect(state(reply)).toBe('');
@@ -433,14 +446,58 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
       await settled();
       return state(flagged) !== '';
     };
-    for (const path of ['/home', '/search', '/a/status/5', '/a/status/5/photo/1']) {
+    for (const path of [
+      '/home',
+      '/search',
+      '/a/status/5',
+      '/a/status/5/photo/1',
+      '/i/lists/5',
+      '/i/lists/5/',
+      '/a',
+      '/a/',
+      '/a/with_replies',
+      '/a/with_replies/',
+      '/a/reposts',
+      '/a/reposts/',
+    ]) {
       expect(await where(path), path).toBe(true);
     }
-    const left = ['/a', '/a/with_replies', '/i/lists/5', '/a/status/5/quotes', '/explore'];
+    const left = [
+      '/i/lists/5/members',
+      '/i/lists/5/followers',
+      '/i/lists/5/info',
+      '/i/lists/create',
+      '/a/likes',
+      '/a/media',
+      '/a/highlights',
+      '/a/articles',
+      '/a/followers',
+      '/a/following',
+      '/a/verified_followers',
+      '/a/status/5/quotes',
+      '/explore',
+    ];
     for (const path of [...left, '/notifications', '/i/communities/5']) {
       expect(await where(path), path).toBe(which === 'old');
     }
     expect(await where('/i/bookmarks')).toBe(false);
+  });
+
+  it('spares the profile owner on every profile tab, while filtering flagged others', async () => {
+    const owner = tweet({ handle: `Owner${which}` });
+    const bot = tweet();
+    await flag(owner, bot);
+    show(rowOf(owner), rowOf(bot, { repostedBy: owner.handle }));
+    const { go } = start(bots, `/${owner.handle}`);
+    for (const path of [
+      `/${owner.handle}`,
+      `/${owner.handle}/with_replies`,
+      `/${owner.handle}/reposts`,
+    ]) {
+      go(path);
+      await settled();
+      expect([owner, bot].map(state), path).toEqual(['', 'flagged as spam']);
+    }
   });
 });
 
@@ -544,7 +601,7 @@ describe.each<XClient>(['old', 'new'])('Reposts and quotes on the %s client', (w
     expect(state(self)).toBe('');
   });
 
-  it('filters Home, lists on the old client only, and nothing else', async () => {
+  it('filters Home and lists on both clients, and nothing else', async () => {
     const post = reposted('Ann');
     show(rowOf(post, { repostedBy: 'Ann' }));
     const { go } = start(reposts, '/home');
@@ -553,9 +610,13 @@ describe.each<XClient>(['old', 'new'])('Reposts and quotes on the %s client', (w
       await settled();
       return [state(post) !== '', control() !== null];
     };
-    expect(await at('/home')).toEqual([true, true]);
-    expect(await at('/i/lists/5')).toEqual([which === 'old', which === 'old']);
-    for (const path of ['/search', '/a', '/a/status/5']) {
+    for (const path of ['/home', '/i/lists/5', '/i/lists/5/']) {
+      expect(await at(path), path).toEqual([true, true]);
+    }
+    for (const path of ['/i/lists/5/members', '/i/lists/5/followers', '/i/lists/create']) {
+      expect(await at(path), path).toEqual([which === 'old', which === 'old']);
+    }
+    for (const path of ['/search', '/a', '/a/with_replies', '/a/reposts', '/a/status/5']) {
       expect(await at(path), path).toEqual([false, false]);
     }
   });
@@ -632,6 +693,84 @@ describe('several posts in one row of the new client', () => {
     start(reposts, '/home', { quotes: 'collapse' });
     await settled();
     expect(state(self)).toBe('');
+  });
+
+  it('folds one post in a profile replies row without hiding the other or breaking the row', async () => {
+    const coreCss = readFileSync('src/core/core.css', 'utf8');
+    const style = h('style', {}, coreCss);
+    document.head.append(style);
+    document.documentElement.classList.add('eleven');
+    try {
+      const answered = tweet();
+      const answer = tweet({ replyToId: answered.id, handle: 'ProfileOwner' });
+      const otherAnswered = tweet();
+      const flaggedAnswer = tweet({ replyToId: otherAnswered.id });
+      await flag(answered, flaggedAnswer);
+
+      const mount = () =>
+        show(
+          row(
+            newPost(answered.id, { handle: answered.handle }),
+            newPost(answer.id, { handle: answer.handle }),
+          ),
+          row(
+            newPost(otherAnswered.id, { handle: otherAnswered.handle }),
+            newPost(flaggedAnswer.id, { handle: flaggedAnswer.handle }),
+          ),
+        );
+      mount();
+      const first = start(bots, '/ProfileOwner/with_replies', { filtered: 'collapse' });
+      for (let round = 0; round < 2; round++) {
+        await settled();
+        expect([answered, answer].map(state)).toEqual(['flagged as spam', '']);
+        expect(getComputedStyle(elOf(answer)).display).not.toBe('none');
+        expect(getComputedStyle(xPage().row(elOf(answered)) as Element).minHeight).toBe('1px');
+        mount();
+      }
+      first.stop();
+
+      // Hide: hiding the answered post keeps the answer visible; hiding the trailing post gives
+      // the remaining visible post the row's bottom divider.
+      mount();
+      start(bots, '/ProfileOwner/with_replies', { filtered: 'hide' });
+      await settled();
+      expect([answered, answer, otherAnswered, flaggedAnswer].map(state)).toEqual([
+        'hidden',
+        '',
+        '',
+        'hidden',
+      ]);
+      expect(getComputedStyle(elOf(answered)).display).toBe('none');
+      expect(getComputedStyle(elOf(answer)).display).not.toBe('none');
+      expect(getComputedStyle(elOf(otherAnswered)).display).not.toBe('none');
+      expect(getComputedStyle(elOf(otherAnswered)).borderBottomStyle).toBe('solid');
+      expect(getComputedStyle(elOf(flaggedAnswer)).display).toBe('none');
+      expect(getComputedStyle(xPage().row(elOf(answered)) as Element).minHeight).toBe('1px');
+    } finally {
+      style.remove();
+      document.documentElement.classList.remove('eleven');
+    }
+  });
+
+  it('declares timeline pacing on the new client when Bots or Reposts is on', () => {
+    const botsOnly = settingsOn(
+      resolve({ features: { bots: { on: true }, reposts: { on: false } } }, [bots, reposts]),
+      [bots, reposts],
+      'new',
+    );
+    expect(bots.page?.(botsOnly.features.bots?.options as never)?.pace).toContain('timeline');
+
+    const repostsOnly = settingsOn(
+      resolve(
+        { features: { bots: { on: false }, reposts: { on: true, opts: { reposts: 'collapse' } } } },
+        [bots, reposts],
+      ),
+      [bots, reposts],
+      'new',
+    );
+    expect(reposts.page?.(repostsOnly.features.reposts?.options as never)?.pace).toContain(
+      'timeline',
+    );
   });
 });
 

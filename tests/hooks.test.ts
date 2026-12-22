@@ -322,6 +322,10 @@ describe('new-client fetch hooks', () => {
   it.each([
     ['HomeTimeline', 'POST', 'timeline', { count: 20 }],
     ['HomeLatestTimelineQuery', 'POST', 'timeline', { count: 20 }],
+    ['ListTimeline', 'GET', 'timeline', { listId: '5', count: 20 }],
+    ['UserOriginalsTimeline', 'GET', 'timeline', { screenName: 'alice' }],
+    ['UserRepliesTimeline', 'GET', 'timeline', { screenName: 'alice' }],
+    ['UserRepostsTimeline', 'GET', 'timeline', { screenName: 'alice' }],
     ['TweetDetail', 'GET', 'replies', { focalTweetId: '99' }],
     ['SearchByRawQuery', 'GET', 'search', { rawQuery: 'cats' }],
   ] as const)(
@@ -364,22 +368,22 @@ describe('new-client fetch hooks', () => {
     },
   );
 
-  it('does not pace UserOriginalsTimeline on the new client', async () => {
-    setConfig({ pace: ['timeline', 'replies', 'search'] });
-    const pace = trackPace();
-    const { nextCursor, sent } = await exhaustFetchPacer('UserOriginalsTimeline', 'GET', {
-      screenName: 'alice',
-    });
+  it.each(['UserTweets', 'UserLikesTimeline'])(
+    'does not pace %s on the new client',
+    async (operation) => {
+      setConfig({ pace: ['timeline', 'replies', 'search'] });
+      const pace = trackPace();
+      const { nextCursor, sent } = await exhaustFetchPacer(operation, 'GET', {
+        screenName: 'alice',
+      });
 
-    await window.fetch(
-      apiUrl('UserOriginalsTimeline', { screenName: 'alice', cursor: nextCursor }),
-      {
+      await window.fetch(apiUrl(operation, { screenName: 'alice', cursor: nextCursor }), {
         method: 'GET',
-      },
-    );
-    expect(counts().fetch).toBe(sent + 1);
-    expect(pace.held).toEqual([]);
-  });
+      });
+      expect(counts().fetch).toBe(sent + 1);
+      expect(pace.held).toEqual([]);
+    },
+  );
 
   it('never breaks X fetch when Eleven throws while inspecting or cloning', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
