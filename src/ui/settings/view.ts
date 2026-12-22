@@ -40,15 +40,7 @@ import { menuEditor } from './menus.ts';
 import { type Block, flatten, type Item, type Page, pages, type Row, type Table } from './pages.ts';
 import { repostRules } from './people.ts';
 import { previews } from './previews.ts';
-import {
-  itemWorks,
-  NOT_HERE,
-  noneWork,
-  outOfReach,
-  shownSettings,
-  shownState,
-  works,
-} from './support.ts';
+import { itemWorks, NOT_HERE, noneWork, shownSettings, shownState, works } from './support.ts';
 import css from './view.shadow.css';
 
 /**
@@ -669,16 +661,10 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
         'Opens a form on GitHub, with your Eleven version, browser and version of X filled in. Nothing is sent until you submit it.',
         problemLink('pill', 'report', 'Open form'),
       );
-    default: {
-      // Whatever can't be seen or used here isn't reset from here either.
-      const reach = features.every((f) =>
-        [undefined, ...Object.keys(f.options ?? {})].every((key) => works(f, key)),
-      );
+    default:
       return simpleRow(
         'Reset everything',
-        reach
-          ? 'Back to a fresh install: settings, rules for people, archive services and post menus.'
-          : 'Back to a fresh install. What isn’t on X’s new version yet is kept as you set it.',
+        'Back to a fresh install: settings, rules for people, archive services and post menus.',
         h(
           'button',
           {
@@ -687,10 +673,10 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
             'data-key': 'reset',
             onclick: () => {
               if (v.resetArmed) {
-                updateSettings(outOfReach);
-                if (works(featureOf('reposts'))) updatePeople(() => ({}));
-                if (works(featureOf('archive'))) updateServices(() => defaultServices);
-                if (works(featureOf('post-menus'))) updateMenus(() => ({}));
+                updateSettings(() => ({}));
+                updatePeople(() => ({}));
+                updateServices(() => defaultServices);
+                updateMenus(() => ({}));
                 pending = false;
               }
               v.resetArmed = !v.resetArmed;
@@ -700,7 +686,6 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
           v.resetArmed ? 'Click again to reset' : 'Reset',
         ),
       );
-    }
   }
 }
 
