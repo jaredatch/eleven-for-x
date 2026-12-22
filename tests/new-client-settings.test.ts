@@ -136,6 +136,14 @@ describe('the Eleven link in the menu', () => {
     expect(click(40, 130, more), 'an item of X’s').toBe(false);
   });
 
+  it('works while More is open, with X’s invisible focus guards after the items', async () => {
+    const { nav, click } = await menu();
+    const guard = nav.appendChild(document.createElement('span'));
+    box(guard, 0, 1, 0, 1);
+    expect(click(40, 130)).toBe(true);
+    expect(click(40, 20)).toBe(false);
+  });
+
   it('moves with the scrolled menu', async () => {
     const { click } = await menu(30);
     expect(click(40, 80)).toBe(true);
