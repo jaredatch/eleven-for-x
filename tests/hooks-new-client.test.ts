@@ -144,6 +144,7 @@ describe('a page whose first posts came without a request', () => {
   });
 
   it('holds the next page by a cursor no response had, and sends it exactly once', async () => {
+    send(events.postsWanted, ['700']);
     const cursors = pages('unseen');
     const last = cursors.at(-1) as string;
     const held = await scroll('TweetDetail', cursors);
@@ -158,9 +159,17 @@ describe('a page whose first posts came without a request', () => {
   });
 
   it('lets cursors go that aren’t for the next page down, or that the store doesn’t have', async () => {
+    send(events.postsWanted, ['700']);
     const other = ['a', 'b', 'c', 'd', 'e', 'f'].map((c) => `strange-${c}`);
     await scroll('TweetDetail', [...pages('newer', 'Top'), ...other]);
     expect(network).toHaveBeenCalledTimes(defaultPacerOptions.limit + 1 + other.length);
+  });
+
+  it('leaves the store alone where it supplied nothing', async () => {
+    history.pushState(null, '', '/op/status/703');
+    const { reads } = fake;
+    await scroll('TweetDetail', pages('polled', 'Top'));
+    expect(fake.reads).toBe(reads);
   });
 
   it('holds a request by any name once it has supplied posts, and only on that page', async () => {
@@ -173,6 +182,13 @@ describe('a page whose first posts came without a request', () => {
     const after = pages('after');
     await scroll('RenamedDetail', after);
     expect(sent('RenamedDetail', after.at(-1) as string)).toBe(0);
+    send(events.paceRelease);
+    await settled();
+
+    history.pushState(null, '', '/op/status/702/photo/1');
+    const photo = pages('photo');
+    await scroll('RenamedDetail', photo);
+    expect(sent('RenamedDetail', photo.at(-1) as string)).toBe(0);
     send(events.paceRelease);
     await settled();
 

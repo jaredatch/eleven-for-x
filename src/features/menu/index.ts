@@ -1,3 +1,4 @@
+import { setMeasured } from '../../core/classes.ts';
 import { defineFeature, type FeatureContext } from '../../core/feature.ts';
 import { xPage } from '../../x/page.ts';
 import { sel } from '../../x/selectors.ts';
@@ -20,16 +21,17 @@ function followOldMenu(ctx: Watch, setWidth: (width: string) => void) {
 /**
  * The new client's menu can't shrink to its contents: X sizes the box they are in on its own
  * (`container-type: size`, by which it drops items in a short window). So the widest item is
- * measured, and the menu capped to fit it.
+ * measured, and the menu capped to fit it. The width is remembered for the next page.
  */
-function fitNewMenu(ctx: Watch, setWidth: (width: string) => void) {
+function fitNewMenu(ctx: Pick<FeatureContext, 'watch' | 'signal'>) {
   let widest = 0;
   const measure = (nav: HTMLElement) => {
     const side = nav.closest<HTMLElement>(newSidebar);
     if (!side) return;
     // The cap is off while this reads, for the width an item has with room to spare. It is back
     // before anything is painted.
-    setWidth('none');
+    const { style } = document.documentElement;
+    style.setProperty(WIDTH, 'none');
     const { paddingLeft, paddingRight } = getComputedStyle(nav);
     const padding = (Number.parseFloat(paddingLeft) || 0) + (Number.parseFloat(paddingRight) || 0);
     const room = nav.clientWidth - padding;
@@ -42,7 +44,8 @@ function fitNewMenu(ctx: Watch, setWidth: (width: string) => void) {
       // Only ever wider: an item X moves in or out of More shouldn't move the page.
       widest = Math.max(widest, Math.ceil(side.offsetWidth - room + pill));
     }
-    setWidth(widest ? `${widest}px` : '');
+    style.removeProperty(WIDTH);
+    if (widest) setMeasured(WIDTH, `${widest}px`);
   };
   // Its size changes with the window and when X opens or folds it.
   const sizes = new ResizeObserver((entries) => {
@@ -51,20 +54,32 @@ function fitNewMenu(ctx: Watch, setWidth: (width: string) => void) {
     }
   });
   const items = new MutationObserver(([change]) => measure(change?.target as HTMLElement));
-  ctx.watch(`${newSidebar} nav[aria-label]`, (nav) => {
+  ctx.watch(newMenu, (nav) => {
     sizes.observe(nav);
     // The menu stops growing at its cap, while its items go on until it is open.
     if (nav.firstElementChild) sizes.observe(nav.firstElementChild);
     items.observe(nav, { childList: true });
   });
+  // Labels take another width once X's font is there, and nothing observed changes size with them.
+  document.fonts?.addEventListener(
+    'loadingdone',
+    () => {
+      for (const nav of document.querySelectorAll<HTMLElement>(newMenu)) measure(nav);
+    },
+    { signal: ctx.signal },
+  );
   return () => {
     sizes.disconnect();
     items.disconnect();
+    setMeasured(WIDTH);
   };
 }
 
 /** The box X gives the new client's menu its width with. */
 const newSidebar = '[data-app-frame-nav] > div';
+const newMenu = `${newSidebar} nav[aria-label]`;
+
+const WIDTH = '--eleven-menu-width';
 
 export default defineFeature({
   id: 'menu',
@@ -125,13 +140,12 @@ export default defineFeature({
   },
   run(ctx) {
     if (ctx.options.column !== 'condensed') return;
-    const root = document.documentElement;
-    const setWidth = (width: string) => root.style.setProperty('--eleven-menu-width', width);
-    const stop =
-      xPage().client === 'new' ? fitNewMenu(ctx, setWidth) : followOldMenu(ctx, setWidth);
+    if (xPage().client === 'new') return fitNewMenu(ctx);
+    const { style } = document.documentElement;
+    const stop = followOldMenu(ctx, (width) => style.setProperty(WIDTH, width));
     return () => {
       stop();
-      root.style.removeProperty('--eleven-menu-width');
+      style.removeProperty(WIDTH);
     };
   },
 });

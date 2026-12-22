@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { present } from '../src/core/classes.ts';
+import { apply, applyCached, present } from '../src/core/classes.ts';
 import { settingsOn, supports } from '../src/core/feature.ts';
 import { resolve } from '../src/core/settings.ts';
 import menu from '../src/features/menu/index.ts';
@@ -268,6 +268,7 @@ describe('menu feature registration for X’s new client', () => {
       },
     );
     setXPage('new');
+    apply(present(settingsOn(resolve({}, [menu]), [menu], 'new'), [menu]), 'new');
     const state = settingsOn(resolve({}, [menu]), [menu], 'new').features.menu;
     const cleanup = menu.run?.({
       options: state?.options as never,
@@ -281,7 +282,15 @@ describe('menu feature registration for X’s new client', () => {
     const resize = () => resized([{ target: document.querySelector('nav') as HTMLElement }]);
     return { cleanup, resize };
   }
-  const width = () => root.style.getPropertyValue('--eleven-menu-width');
+  /** What the next page starts with too. Nothing is left on <html> itself, which X wipes. */
+  const width = () => {
+    expect(root.style.getPropertyValue('--eleven-menu-width')).toBe('');
+    const kept = JSON.parse(localStorage.getItem('eleven:presentation:new') ?? '{}').measured;
+    const css = document.getElementById('eleven-vars')?.textContent ?? '';
+    const value = /--eleven-menu-width:([^;]*);/.exec(css)?.[1] ?? '';
+    expect(kept?.['--eleven-menu-width'] ?? '').toBe(value);
+    return value;
+  };
 
   it('caps the condensed menu to its widest item', () => {
     drawMenu({ home: 81, notifications: 138.4 });
@@ -296,6 +305,34 @@ describe('menu feature registration for X’s new client', () => {
     expect(width()).toBe('242px');
     if (typeof cleanup === 'function') cleanup();
     expect(width()).toBe('');
+  });
+
+  it('starts the next page with that width, whatever settings change meanwhile', () => {
+    drawMenu({ home: 81, benachrichtigungen: 170 });
+    const { cleanup } = runCondensed();
+    apply({ classes: ['eleven'], vars: {} }, 'new');
+    expect(width()).toBe('242px');
+    document.getElementById('eleven-vars')?.replaceChildren();
+    applyCached('new');
+    expect(width()).toBe('242px');
+    if (typeof cleanup === 'function') cleanup();
+    expect(width()).toBe('');
+  });
+
+  it('measures again once X’s font has loaded', () => {
+    const fonts = new EventTarget();
+    Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+    try {
+      drawMenu({ home: 81, notifications: 120 });
+      const { cleanup } = runCondensed();
+      expect(width()).toBe('192px');
+      drawMenu({ home: 81, notifications: 139 });
+      fonts.dispatchEvent(new Event('loadingdone'));
+      expect(width()).toBe('211px');
+      if (typeof cleanup === 'function') cleanup();
+    } finally {
+      Reflect.deleteProperty(document, 'fonts');
+    }
   });
 
   it('measures nothing until X’s menu is open: not as icons, nor on its way from them', () => {

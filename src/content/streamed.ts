@@ -11,7 +11,7 @@ import { filterable } from '../x/surface.ts';
 // response (events.tweets) before the question returns, so before the page is painted.
 
 /**
- * How often to ask for a post, and the pauses between: 50 ms, doubling up to a second, some 13
+ * How often to ask for a post, and the pauses between: 50 ms, doubling up to a second, some 11
  * seconds in all. The posts are there before X's code has started, and so before its store is.
  */
 const ROUNDS = 16;

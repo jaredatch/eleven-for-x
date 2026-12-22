@@ -13,6 +13,8 @@ import type { Settings } from './settings.ts';
 export interface Presentation {
   classes: string[];
   vars: Record<string, string>;
+  /** Variables a feature measured on the page (setMeasured). */
+  measured?: Record<string, string>;
 }
 
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -45,6 +47,7 @@ export function present(settings: Settings, features: readonly Feature[]): Prese
 const cacheKey = (client: XClient) =>
   client === 'new' ? 'eleven:presentation:new' : 'eleven:presentation';
 let applied: Presentation = { classes: [], vars: {} };
+let appliedOn: XClient = 'old';
 let varsStyle: HTMLStyleElement | undefined;
 
 /**
@@ -57,15 +60,36 @@ export function apply(next: Presentation, client: XClient) {
   for (const name of applied.classes) if (!keep.has(name)) root.classList.remove(name);
   root.classList.add(...next.classes);
 
-  varsStyle ??= Object.assign(document.createElement('style'), { id: 'eleven-vars' });
-  if (!varsStyle.isConnected) root.append(varsStyle);
-  const declarations = Object.entries(next.vars).map(([name, value]) => `${name}:${value};`);
-  varsStyle.textContent = `:root{${declarations.join('')}}`;
+  applied = { ...next, measured: next.measured ?? applied.measured };
+  appliedOn = client;
+  drawVars();
+  save();
+}
 
-  applied = next;
+function drawVars() {
+  varsStyle ??= Object.assign(document.createElement('style'), { id: 'eleven-vars' });
+  if (!varsStyle.isConnected) document.documentElement.append(varsStyle);
+  const all = Object.entries({ ...applied.vars, ...applied.measured });
+  const declarations = all.map(([name, value]) => `${name}:${value};`);
+  varsStyle.textContent = `:root{${declarations.join('')}}`;
+}
+
+function save() {
   try {
-    localStorage.setItem(cacheKey(client), JSON.stringify(next));
+    localStorage.setItem(cacheKey(appliedOn), JSON.stringify(applied));
   } catch {}
+}
+
+/**
+ * Sets a variable to what a feature measured on the page, or drops it. It is kept with the rest,
+ * so the next page starts with it instead of moving once it has been measured again.
+ */
+export function setMeasured(name: string, value?: string) {
+  if (applied.measured?.[name] === value) return;
+  const { [name]: _, ...others } = applied.measured ?? {};
+  applied = { ...applied, measured: value ? { ...others, [name]: value } : others };
+  drawVars();
+  save();
 }
 
 /** Puts back what is missing of the applied presentation, when X has wiped <html>. */
