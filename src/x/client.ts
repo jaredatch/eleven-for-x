@@ -1,6 +1,8 @@
-// Which of X's web clients this page is. Eleven supports the old one only: on the rewritten
-// client X is rolling out it switches itself off (the page script installs no hooks, the content
-// script applies no classes and starts no features). The signal lives here and nowhere else.
+// Which of X's web clients this page is, and whether Eleven runs on it. Eleven supports the old
+// one. On the rewritten client X is rolling out it switches itself off (the page script installs
+// no hooks, the content script applies no classes and starts no features) unless the debug switch
+// below is on, and then only features that say they support it run (`newClient` in
+// core/feature.ts). The signal lives here and nowhere else.
 //
 // X serves the new client in two forms:
 //   server-rendered  <html data-app-env data-app-version data-app-language …> from the start
@@ -68,6 +70,21 @@ export function followClient(callback: (client: XClient) => void) {
     { once: true },
   );
 }
+
+/**
+ * Debug switch for the work on the new client: localStorage.setItem('eleven:new-client', '1') on
+ * x.com, then reload. Off by default.
+ */
+export function newClientOn(): boolean {
+  try {
+    return localStorage.getItem('eleven:new-client') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Whether Eleven does anything on this client. If not, it sits the page out and says so. */
+export const runsOn = (client: XClient): boolean => client === 'old' || newClientOn();
 
 // The client the last x.com page load was on, for the toolbar popup (which can't see the page).
 // storage.local, this device only; not a setting, so Export/Import/Reset leave it alone.

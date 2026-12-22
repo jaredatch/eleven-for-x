@@ -5,9 +5,9 @@
 // is, which is at once or while its first tags are parsed, before any of X's code. installHooks()
 // does nothing the second time, so an answer that changes is safe.
 
-import { followClient } from '../x/client.ts';
+import { followClient, runsOn } from '../x/client.ts';
 import { installHooks } from './hooks.ts';
 
 followClient((client) => {
-  if (client === 'old') installHooks();
+  if (runsOn(client)) installHooks(client);
 });

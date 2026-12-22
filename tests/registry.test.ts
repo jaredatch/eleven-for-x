@@ -35,4 +35,16 @@ describe('feature registry', () => {
       expect(Object.keys(feature.options ?? {}).length).toBeGreaterThan(0);
     }
   });
+
+  it('can leave out what a feature says does not work on the new client', () => {
+    for (const { id, options = {}, newClient } of features) {
+      if (!newClient || newClient === true) continue;
+      for (const key of newClient)
+        expect(options, `${id} has no option ${key}`).toHaveProperty(key);
+      for (const [key, option] of Object.entries(options)) {
+        if (newClient.includes(key) || option.type === 'toggle') continue;
+        expect(option.neutral, `${id}: ${key} needs a neutral value, or support`).toBeDefined();
+      }
+    }
+  });
 });

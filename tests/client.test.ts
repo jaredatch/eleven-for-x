@@ -62,7 +62,10 @@ describe('unapply', () => {
   it('takes every Eleven class off <html>, keeps X’s, and leaves the cache for the old client', () => {
     const root = document.documentElement;
     root.className = 'x-own eleven-stale--from-elsewhere elevenish';
-    apply({ classes: ['eleven', 'eleven-metrics'], vars: { '--eleven-layout-width': '700px' } });
+    apply(
+      { classes: ['eleven', 'eleven-metrics'], vars: { '--eleven-layout-width': '700px' } },
+      'old',
+    );
     const cached = localStorage.getItem('eleven:presentation');
 
     unapply();
