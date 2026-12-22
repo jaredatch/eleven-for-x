@@ -11,15 +11,15 @@ const SURFACES = new Map<string, PacedSurface>([
   ['TweetDetail', 'replies'],
   ['HomeTimeline', 'timeline'],
   ['HomeLatestTimeline', 'timeline'],
-  ['HomeLatestTimelineQuery', 'timeline'],
   ['ListLatestTweetsTimeline', 'timeline'],
   ['SearchTimeline', 'search'],
   ['SearchByRawQuery', 'search'],
 ]);
 
-/** Which paced surface an operation loads, if any. */
+/** Which paced surface an operation loads, if any. The new client ends some names in "Query". */
 export function surfaceOf(operation: string | undefined): PacedSurface | undefined {
-  return operation ? SURFACES.get(operation) : undefined;
+  if (!operation) return undefined;
+  return SURFACES.get(operation) ?? SURFACES.get(operation.replace(/Query$/, ''));
 }
 
 /**

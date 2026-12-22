@@ -234,7 +234,7 @@ Those are the only two. Eleven can't see your tabs, your history or other websit
 
 X is moving accounts to a rewritten web client. Eleven runs on both, but not all of it has made the move yet.
 
-On the new one you get the reply filters, the bot filter, reposts per person, hiding Grok (in the menu, on posts and on hover cards) and hiding items in the left menu. The filters work in Home, search and under posts there, but not on lists or profiles yet.
+On the new one you get the reply filters, the bot filter, reposts per person, hiding Grok (in the menu, on posts and on hover cards) and hiding items in the left menu. The filters work in Home, search and under posts there, but not on lists or profiles yet. If you open a post straight from a link, X may send its first replies along with the page itself, and those stay unfiltered.
 
 Everything else says "Not on X's new version yet" in the settings, and whatever you had set for it is kept for when it gets there.
 

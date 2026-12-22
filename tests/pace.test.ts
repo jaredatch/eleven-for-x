@@ -41,6 +41,8 @@ describe('surfaceOf', () => {
     expect(surfaceOf('HomeLatestTimeline')).toBe('timeline');
     expect(surfaceOf('HomeLatestTimelineQuery')).toBe('timeline');
     expect(surfaceOf('ListLatestTweetsTimeline')).toBe('timeline');
+    expect(surfaceOf('HomeTimelineQuery')).toBe('timeline');
+    expect(surfaceOf('TweetDetailQuery')).toBe('replies');
     expect(surfaceOf('SearchTimeline')).toBe('search');
     expect(surfaceOf('SearchByRawQuery')).toBe('search');
     expect(surfaceOf('UserOriginalsTimeline')).toBeUndefined();
