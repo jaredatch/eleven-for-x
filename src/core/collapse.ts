@@ -21,8 +21,8 @@
  *
  * A post X mounts again is a new node without attributes, so features treat it again from
  * `watch`. That runs in the microtask after X's code adds the row, and grouping in one right
- * behind it: after anything X measures while it is still adding the row, before the browser lays
- * out the page and tells X's ResizeObserver the row's size.
+ * behind it: before the browser paints, but after X has measured the row, which is why its height
+ * is known ahead (early.ts).
  *
  * Everything treated is also logged, so the settings panel can list what was filtered and why,
  * and bring a post back, and counted for the running totals there (core/stats.ts).
@@ -30,6 +30,7 @@
 
 import { type Part, xPage } from '../x/page.ts';
 import { recheck } from './dom.ts';
+import { type Early, meet, setEarly } from './early.ts';
 import { arrange, forgetRuns, openRun, pruneRuns, type Run, runOf, splitRun } from './runs.ts';
 import { countFiltered } from './stats.ts';
 import { getTweet } from './tweets.ts';
@@ -109,10 +110,10 @@ let listening = false;
 const folds = new Map<string, { owner: string; line: boolean }>();
 /** Reply hidden because the post it answers is folded → that post. */
 const answers = new Map<string, string>();
-/** The posts mounted at the last pass → the place of their row in the list. */
-let mounted = new Map<string, string | undefined>();
-/** The same for every post met on this page, to tell when X rearranges the list. */
-const places = new Map<string, string>();
+/** Every post met on this page: its address, and the place of its row in the list. */
+const met = new Map<string, { href?: string; at?: string }>();
+/** The posts mounted at the last pass. */
+let mounted = new Set<string>();
 /** The page all of that is about. */
 let where = '';
 let regrouping = false;
@@ -123,8 +124,8 @@ const folded = (id: string) => folds.has(id) && !expanded.has(id) && !restored.h
 function forget() {
   folds.clear();
   answers.clear();
-  places.clear();
-  mounted = new Map();
+  met.clear();
+  mounted = new Set();
   forgetRuns();
 }
 
@@ -215,20 +216,34 @@ function hideAnswers(parts: Part[], onStatus: boolean) {
 
 const statusId = () => location.pathname.match(/\/status\/(\d+)/)?.[1];
 
-/** Brings what is remembered in line with the page, or starts over. */
-function takeStock(lists: Part[][], onStatus: boolean) {
+/** Brings what is remembered in line with the page, or starts over. Returns what is mounted. */
+function takeStock(lists: Part[][]) {
   const page = xPage();
   // A photo opened over a post has an address of its own; it is still that post's page.
   const here = statusId() ?? location.pathname;
-  const now = new Map<string, string | undefined>();
-  const posts = lists.flat().filter(({ kind }) => kind === 'post');
-  if (page.client === 'new') for (const { el, at } of posts) now.set(page.idOf(el) ?? '', at);
-  // X sorted the replies again, or put one in or took one out: what is remembered of the rows
-  // that aren't mounted may be wrong, and could leave a run without its line.
-  const moved = [...now].some(([id, at]) => places.has(id) && places.get(id) !== at);
-  if (page.client === 'old' || !onStatus || here !== where || moved) forget();
+  if (page.client === 'old' || here !== where) forget();
   where = here;
-  for (const [id, at] of now) if (at !== undefined) places.set(id, at);
+
+  const now = new Set<string>();
+  if (page.client === 'new') {
+    let moved = false;
+    const posts = lists.flat().filter(({ kind }) => kind === 'post');
+    for (const { el, at } of posts) {
+      const id = page.idOf(el);
+      if (!id) continue;
+      now.add(id);
+      const last = met.get(id);
+      moved ||= last?.at !== undefined && last.at !== at;
+      met.set(id, { href: el.dataset.href, at });
+    }
+    // X sorted the replies again, or put one in or took one out: the order runs and answers were
+    // met in may be wrong for the rows that aren't mounted, and could leave a run without its line.
+    if (moved) {
+      forgetRuns();
+      answers.clear();
+      for (const [id, post] of met) if (!now.has(id)) post.at = undefined;
+    }
+  }
 
   for (const { el } of lists.flat()) {
     const { elevenFor: id, elevenCollapsed, elevenHidden, elevenUnder } = el.dataset;
@@ -244,12 +259,29 @@ function regroup() {
   regrouping = false;
   const onStatus = document.documentElement.dataset.elevenRoute === 'status';
   const lists = xPage().timelines();
-  const now = takeStock(lists, onStatus);
+  const now = takeStock(lists);
   for (const parts of lists) hideAnswers(parts, onStatus);
   pruneRuns((id) => folded(id) && folds.get(id)?.line === true);
   for (const parts of lists) groupRuns(parts, onStatus);
   mounted = now;
   nameLines();
+  setEarly(foldedShapes());
+  meet();
+}
+
+/** What there is to see of each folded post, on the page or not, by its address. */
+function foldedShapes(): Map<string, Early> {
+  const shapes = new Map<string, Early>();
+  const add = (id: string, shape: Early) => {
+    const href = met.get(id)?.href;
+    if (href) shapes.set(href, shape);
+  };
+  for (const [id, { line }] of folds) {
+    const run = runOf(id);
+    if (folded(id)) add(id, line && (!run || run.leader === id) ? 'line' : 'gone');
+  }
+  for (const [id, root] of answers) if (folded(root)) add(id, 'gone');
+  return shapes;
 }
 
 function groupRuns(parts: Part[], onStatus: boolean) {
