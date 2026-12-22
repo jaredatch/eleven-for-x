@@ -562,7 +562,7 @@ function problemUrl() {
   });
 }
 
-function problemLink(className = 'link', key?: string) {
+function problemLink(className = 'link', key?: string, text = 'Report a problem') {
   return h(
     'a',
     {
@@ -572,7 +572,7 @@ function problemLink(className = 'link', key?: string) {
       rel: 'noopener noreferrer',
       'data-key': key,
     },
-    'Report a problem',
+    text,
   );
 }
 
@@ -615,9 +615,9 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
       return backupRow();
     case 'report':
       return simpleRow(
-        'Bug report',
-        'Opens a pre-filled form on GitHub (requires a GitHub account). Includes only your Eleven version, browser and X client; nothing is sent until you submit.',
-        problemLink('pill', 'report'),
+        'Report a problem',
+        'Opens a form on GitHub, with your Eleven version, browser and version of X filled in. Nothing is sent until you submit it.',
+        problemLink('pill', 'report', 'Open form'),
       );
     default:
       return simpleRow(
@@ -1078,7 +1078,6 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
   });
   const master = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Eleven on' });
   const list = h('nav', { class: 'list', 'aria-label': 'Settings pages' });
-  const footerReport = problemLink();
   const detail = h('div', { class: 'detail' });
   const frame = h(
     'div',
@@ -1115,7 +1114,6 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
         ),
         h('div', { class: 'searchwrap' }, search),
         list,
-        h('div', { class: 'lfoot' }, footerReport),
       ),
       detail,
     ),
@@ -1152,7 +1150,6 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
       const active = root.activeElement as HTMLElement | null;
       master.checked = getSettings().enabled;
       frame.classList.toggle('disabled', !getSettings().enabled || getClient() === 'new');
-      footerReport.href = problemUrl();
       list.replaceChildren(...renderList(v));
       // A slider being dragged must not be rebuilt under the pointer.
       if (draggingRange) return;

@@ -125,7 +125,7 @@ describe('Report a problem links in settings and popup', () => {
     delete document.documentElement.dataset.elevenSettings;
   });
 
-  it('renders working links in settings footer, Eleven page, and new-client notice', async () => {
+  it('renders working links on the Eleven page and in the new-client notice', async () => {
     let activeClient: XClient = 'old';
     vi.stubGlobal(
       'ResizeObserver',
@@ -147,22 +147,17 @@ describe('Report a problem links in settings and popup', () => {
     const root = host?.shadowRoot;
     expect(root).toBeTruthy();
 
-    // Main list footer has the link outside .detail .block.
-    const listLink = root?.querySelector<HTMLAnchorElement>('.lfoot a');
-    expect(listLink?.textContent).toBe('Report a problem');
-    expect(listLink?.target).toBe('_blank');
-    expect(listLink?.rel).toBe('noopener noreferrer');
-    expect(new URL(listLink?.href ?? '').searchParams.get('client')).toBe('Old client');
-
-    // Eleven page has the Bug report row in a .block.live section.
+    // The Eleven page has a row for it in a .block.live section.
     const rowLink = root?.querySelector<HTMLAnchorElement>('.detail .block.live a.pill');
-    expect(rowLink?.textContent).toBe('Report a problem');
+    expect(rowLink?.textContent).toBe('Open form');
+    expect(rowLink?.target).toBe('_blank');
+    expect(rowLink?.rel).toBe('noopener noreferrer');
     expect(new URL(rowLink?.href ?? '').searchParams.get('client')).toBe('Old client');
 
     // Old client has no unsupported banner.
     expect(root?.querySelector('.banner')).toBeNull();
 
-    // Reopen on the new client: settings dim, but notice + list footer + report block stay live.
+    // Reopen on the new client: settings dim, but the notice and the report row stay live.
     activeClient = 'new';
     openSettings({ focus: 'eleven' });
     const newRoot = document.getElementById('eleven-settings-host')?.shadowRoot;
@@ -176,9 +171,6 @@ describe('Report a problem links in settings and popup', () => {
     expect(bannerLink?.rel).toBe('noopener noreferrer');
     expect(new URL(bannerLink?.href ?? '').searchParams.get('client')).toBe('New client');
 
-    const newListLink = newRoot?.querySelector<HTMLAnchorElement>('.lfoot a');
-    expect(new URL(newListLink?.href ?? '').searchParams.get('client')).toBe('New client');
-
     const newRowLink = newRoot?.querySelector<HTMLAnchorElement>('.detail .block.live a.pill');
     expect(new URL(newRowLink?.href ?? '').searchParams.get('client')).toBe('New client');
 
@@ -189,7 +181,7 @@ describe('Report a problem links in settings and popup', () => {
       search.dispatchEvent(new Event('input'));
     }
     const searchLink = newRoot?.querySelector<HTMLAnchorElement>('.detail .block.live a.pill');
-    expect(searchLink?.textContent).toBe('Report a problem');
+    expect(searchLink?.textContent).toBe('Open form');
     if (search) {
       search.value = '';
       search.dispatchEvent(new Event('input'));
