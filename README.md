@@ -35,9 +35,9 @@ Think of it like Reddit Enhancement Suite (RES), but for X. That's the goal.
 
 Eleven has quite a few tricks up its sleeve at this point. Some of my favorites:
 
-- **[Reply filters](#filter-the-replies).** Open a big post and the replies are readable. Replies that look like bots fold down to one line that says why ("replied in 2s"), and people you follow get a highlight.
+- **[Reply filters](#filter-the-replies).** On a post's page, replies that look like bots fold down to one line that says why ("replied in 2s"), and people you follow get a highlight.
 - **[Bots and AI slop](#bots-and-ai-slop).** Posts from accounts flagged for spam or AI-written replies collapse to a line, wherever they show up.
-- **[Reposts, per person](#reposts-per-person).** Like someone's posts but not the forty things they repost a day? Collapse or hide just their reposts, without muting them.
+- **[Reposts, per person](#reposts-per-person).** Like someone's posts but not the forty things they repost a day? Fold just their reposts to a line, and still open the good ones.
 - **[Why this post?](#why-this-post)** A small mark on posts X suggested in For you. Point at it and it tells you why the post is there.
 - **[Copy as Markdown](#copy-as-markdown).** A post, a whole thread or a full article, straight from the Share menu to your clipboard or a file.
 - **[View Archived](#archived-links).** A link under news cards that opens an archived copy of the page.
@@ -58,6 +58,8 @@ That's about a third of it. [The rest is below](#what-it-does).
 </p>
 
 Importantly, Eleven does NOT make requests of its own to X. It never likes, follows, blocks or posts for you. It just reads what X already loaded into the page and, for two settings, changes a parameter on a request X was already sending. You can read [the details](#how-eleven-stays-on-xs-good-side) if you like, including the few places where it does a little more than read.
+
+One catch: X is moving accounts to a new web client, and Eleven [doesn't work there yet](#xs-new-client).
 
 Eleven is unofficial. Not affiliated with, endorsed by, or sponsored by X Corp. Yada, yada.
 
@@ -84,7 +86,7 @@ Replies are the noisiest part of X, so this is where Eleven does the most. On a 
 
 Each folded reply leaves one line that says why ("replied in 2s", "unverified", "3 weeks old") with a "show" link, and three or more in a row fold into a single line. Your own replies, the author's thread, and anyone the author answered are left alone. The first three filters are on by default. In the settings this is called Reply triage.
 
-<p align="center"><img src="assets/screenshots/reply-triage.png" width="600" alt="Replies under a post: nine folded into a single &quot;9 replies collapsed&quot; line, and one more folded on its own, marked &quot;unverified&quot; with a &quot;show&quot; link"></p>
+<p align="center"><img src="assets/screenshots/reply-triage.png" width="600" alt="Made-up replies under a post: two folded to a line marked &quot;flagged as AI slop&quot;, one marked &quot;replied in 2s&quot;, each with a &quot;show&quot; link, and two people's replies left open, one with the blue stripe of someone you follow"></p>
 
 ### Bots and AI slop
 
@@ -92,11 +94,13 @@ Eleven collapses posts from accounts that have been flagged for spam or AI-writt
 
 ### Reposts, per person
 
-Some people write great posts and repost everything they see. Point at any repost, click "Reposts from @name" at its top right, and choose Show, Collapse or Hide for that one person. Their own posts and replies aren't affected, and X's mute is never involved. Your rules are listed on the People page.
+Some people write great posts and repost everything they see. X lets you turn one person's reposts off from their profile. Eleven can fold them to a line instead, so you can still open the good ones.
 
-You can also collapse or hide all reposts and quote posts in Home and lists, and then use the same menu to make exceptions. In the settings this is Reposts and quotes. Off by default.
+Switch on Reposts and quotes under Filters first. Then point at any repost, click "Reposts from @name" at its top right, and choose Show, Collapse or Hide for that one person. Their own posts and replies aren't affected. Your rules are listed on the People page.
 
-<p align="center"><img src="assets/screenshots/reposts-per-person.png" width="600" alt="A repost with &quot;Reposts from @name&quot; at its top right and a small menu offering Default, Show, Collapse and Hide"></p>
+Once it's on, everyone's reposts in Home and lists collapse unless you set Reposts to Show. Quote posts can collapse or hide too. Off by default.
+
+<p align="center"><img src="assets/screenshots/reposts-per-person.png" width="600" alt="A made-up repost with &quot;Reposts from @noahwalks&quot; at its top right and a small menu offering Default, Show, Collapse and Hide, with Collapse picked and two more reposts folded to a line"></p>
 
 ### See what got filtered
 
