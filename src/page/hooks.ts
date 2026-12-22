@@ -56,7 +56,12 @@ export function installHooks(client: XClient) {
       const users = extractUsers(response);
       if (users.length) send(events.users, users);
       if (!TWEET_OPERATIONS.test(operation)) return;
-      if (surfaceOf(operation)) rememberCursors(extractBottomCursors(response));
+      const cursors = extractBottomCursors(response);
+      if (surfaceOf(operation)) rememberCursors(cursors);
+      // On the new client posts are only filtered where X's requests are paced (x/surface.ts), by
+      // the page they are on. Should X rename one of those requests, its next pages couldn't be
+      // held: its posts then go unread, and so stay as X shows them.
+      else if (client === 'new' && cursors.length) return;
       const tweets = extractTweets(response);
       debug(operation, tweets.length, 'tweets');
       if (tweets.length) send(events.tweets, tweets);
