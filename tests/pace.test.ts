@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { startPacePill } from '../src/content/pace.ts';
+import { events, receive, send } from '../src/core/bridge.ts';
 import { extractBottomCursors, Pacer, surfaceOf } from '../src/page/pace.ts';
 
 const options = { limit: 3, windowMs: 10_000, graceMs: 1_000 };
@@ -33,17 +35,22 @@ describe('Pacer', () => {
 });
 
 describe('surfaceOf', () => {
-  it('paces replies, timelines and search, nothing else', () => {
+  it('paces replies, timelines and search on both clients, and nothing else', () => {
     expect(surfaceOf('TweetDetail')).toBe('replies');
+    expect(surfaceOf('HomeTimeline')).toBe('timeline');
     expect(surfaceOf('HomeLatestTimeline')).toBe('timeline');
+    expect(surfaceOf('HomeLatestTimelineQuery')).toBe('timeline');
     expect(surfaceOf('ListLatestTweetsTimeline')).toBe('timeline');
     expect(surfaceOf('SearchTimeline')).toBe('search');
+    expect(surfaceOf('SearchByRawQuery')).toBe('search');
+    expect(surfaceOf('UserOriginalsTimeline')).toBeUndefined();
     expect(surfaceOf('UserByScreenName')).toBeUndefined();
+    expect(surfaceOf(undefined)).toBeUndefined();
   });
 });
 
 describe('extractBottomCursors', () => {
-  it('finds next-page cursors but not top or show-more ones', () => {
+  it('finds next-page cursors on the old client but not top or show-more ones', () => {
     const cursor = (cursorType: string, value: string) => ({
       entryId: `cursor-${cursorType.toLowerCase()}-1`,
       content: { __typename: 'TimelineTimelineCursor', cursorType, value },
@@ -70,5 +77,64 @@ describe('extractBottomCursors', () => {
       },
     };
     expect(extractBottomCursors(response)).toEqual(['next']);
+  });
+
+  it('finds snake_case bottom cursors on the new client and ignores top, gap and show-more', () => {
+    const cursor = (cursor_type: string, value: string) => ({
+      entry_id: `cursor-${cursor_type.toLowerCase()}-1`,
+      content: { __typename: 'TimelineTimelineCursor', cursor_type, value },
+    });
+    const response = {
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                entries: [
+                  cursor('Top', 'top-cursor'),
+                  cursor('Gap', 'gap-cursor'),
+                  cursor('ShowMore', 'show-more'),
+                  cursor('ShowMoreThreads', 'show-more-threads'),
+                  cursor('Bottom', ''),
+                  cursor('Bottom', 'bottom-cursor'),
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+    expect(extractBottomCursors(response)).toEqual(['bottom-cursor']);
+  });
+});
+
+describe('startPacePill', () => {
+  let scope = new AbortController();
+
+  afterEach(() => {
+    scope.abort();
+    scope = new AbortController();
+  });
+
+  it('shows the pill when held, removes it on paceCleared, and releases on click', () => {
+    startPacePill(scope.signal);
+    let released = 0;
+    receive(events.paceRelease, () => released++, scope.signal);
+
+    send(events.paceHeld, 'search');
+    const host = document.getElementById('eleven-pace-host');
+    expect(host?.shadowRoot?.querySelector('button')?.textContent).toBe('Show more results');
+
+    send(events.paceCleared);
+    expect(document.getElementById('eleven-pace-host')).toBeNull();
+
+    send(events.paceHeld, 'timeline');
+    const button = document
+      .getElementById('eleven-pace-host')
+      ?.shadowRoot?.querySelector('button') as HTMLButtonElement | null;
+    expect(button?.textContent).toBe('Show more posts');
+    button?.click();
+    expect(document.getElementById('eleven-pace-host')).toBeNull();
+    expect(released).toBe(1);
   });
 });

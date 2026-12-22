@@ -7,23 +7,24 @@ import type { PacedSurface } from '../core/bridge.ts';
  * request (never drops or invents one) until the reader asks for more.
  */
 
+const SURFACES = new Map<string, PacedSurface>([
+  ['TweetDetail', 'replies'],
+  ['HomeTimeline', 'timeline'],
+  ['HomeLatestTimeline', 'timeline'],
+  ['HomeLatestTimelineQuery', 'timeline'],
+  ['ListLatestTweetsTimeline', 'timeline'],
+  ['SearchTimeline', 'search'],
+  ['SearchByRawQuery', 'search'],
+]);
+
 /** Which paced surface an operation loads, if any. */
 export function surfaceOf(operation: string | undefined): PacedSurface | undefined {
-  if (operation === 'TweetDetail') return 'replies';
-  if (
-    operation === 'HomeTimeline' ||
-    operation === 'HomeLatestTimeline' ||
-    operation === 'ListLatestTweetsTimeline'
-  ) {
-    return 'timeline';
-  }
-  if (operation === 'SearchTimeline') return 'search';
-  return undefined;
+  return operation ? SURFACES.get(operation) : undefined;
 }
 
 /**
- * Cursors that load the next page down. Top cursors (X polling for newer posts) and "show more"
- * buttons aren't infinite scroll, so they're never paced.
+ * Cursors that load the next page down. Top cursors (X polling for newer posts), gap cursors,
+ * and "show more" buttons aren't infinite scroll, so they're never paced.
  */
 export function extractBottomCursors(response: unknown): string[] {
   const cursors: string[] = [];
@@ -36,10 +37,14 @@ export function extractBottomCursors(response: unknown): string[] {
     }
     if (!value || typeof value !== 'object') continue;
     const o = value as Record<string, unknown>;
+    const cursorType = o.cursorType ?? o.cursor_type;
     if (
-      o.cursorType === 'Bottom' &&
+      cursorType === 'Bottom' &&
       typeof o.value === 'string' &&
-      (o.__typename === 'TimelineTimelineCursor' || o.itemType === 'TimelineTimelineCursor')
+      o.value !== '' &&
+      (o.__typename === 'TimelineTimelineCursor' ||
+        o.itemType === 'TimelineTimelineCursor' ||
+        o.item_type === 'TimelineTimelineCursor')
     ) {
       cursors.push(o.value);
     }
