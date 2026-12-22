@@ -43,3 +43,43 @@ html.eleven-reposts
 html.eleven-reposts article[data-eleven-reposts]:hover [data-testid="socialContext"] {
   white-space: nowrap;
 }
+
+/* X's new client: the post itself holds the padding, the "reposted" line starts below it, and
+   the link is the post's ::after. So is the line a collapsed post shows as (core.css), so the
+   link is only there while the post isn't one. */
+html.eleven-reposts
+div[data-eleven-reposts]:is(:not([data-eleven-collapsed]), [data-eleven-open]):hover::after {
+  content: attr(data-eleven-reposts);
+  position: absolute;
+  top: var(--spacing-vertical, 12px);
+  inset-inline-end: var(--spacing-horizontal, 16px);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--x-fg-secondary, var(--eleven-secondary));
+  font:
+    13px / 16px
+    var(
+      --font-chirp,
+      TwitterChirp,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      sans-serif
+    );
+  cursor: pointer;
+}
+
+/* X's line gives way to it here too, by an ellipsis Eleven has to add. */
+html.eleven-reposts div[data-eleven-reposts]:hover > article > [id$="-social"] {
+  max-width: calc(100% - 232px);
+}
+
+html.eleven-reposts div[data-eleven-reposts]:hover > article > [id$="-social"] > div {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
