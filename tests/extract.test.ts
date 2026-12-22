@@ -279,6 +279,151 @@ describe('mentions', () => {
   });
 });
 
+// The same facts as X's new client sends them (late 2026): snake_case around the post, and the
+// post's own `legacy` split up.
+describe('the new client', () => {
+  const account = (id: string, extra: object = {}) => ({
+    __typename: 'User',
+    rest_id: id,
+    core: { name: 'Someone', screen_name: `user${id}` },
+    verification: { is_blue_verified: true },
+    relationship_perspectives: { following: false, followed_by: true, muting: false },
+    relationship_counts: { following: 12, followers: 340 },
+    ...extra,
+  });
+  const newPost = (id: string, author: object, extra: object = {}) => ({
+    __typename: 'Tweet',
+    rest_id: id,
+    core: { user_results: { result: author } },
+    details: { full_text: `post ${id}`, created_at_ms: 1797940000000, display_text_range: [0, 6] },
+    legacy: { conversation_id_str: '100', entities: {}, lang: 'en' },
+    mention_entities: [],
+    url_entities: [],
+    ...extra,
+  });
+  const item = (result: object, extra: object = {}) => ({
+    __typename: 'TimelineTimelineItem',
+    client_event_info: { component: 'for_you_simclusters', element: 'tweet' },
+    itemContent: { __typename: 'TimelineTweet', tweet_results: { result }, ...extra },
+  });
+
+  it('gives the same facts about a reply', () => {
+    const reply = newPost('200', account('10'), {
+      details: {
+        full_text: '@author @bot look https://t.co/abc',
+        created_at_ms: 1797940000000,
+        display_text_range: [8, 34],
+      },
+      reply_to_results: { __typename: 'TweetResults', rest_id: '100' },
+      reply_to_user_results: { rest_id: '20', result: { __typename: 'User', rest_id: '20' } },
+      quoted_tweet_results: { rest_id: '300', result: newPost('300', account('30')) },
+      mention_entities: [
+        { id_str: '20', indices: [0, 7], screen_name: 'author' },
+        { id_str: '99', indices: [8, 12], screen_name: 'bot' },
+      ],
+      url_entities: [{ url: 'https://t.co/abc', expanded_url: 'https://example.com/a' }],
+      card: {
+        legacy: {
+          name: 'summary',
+          url: 'https://t.co/abc',
+          binding_values: [{ key: 'domain', value: { string_value: 'example.com' } }],
+        },
+      },
+    });
+    const found = extractTweets(item(reply));
+    expect(found.map((t) => t.id).sort()).toEqual(['200', '300']);
+    expect(found.find((t) => t.id === '200')).toEqual({
+      id: '200',
+      authorId: '10',
+      handle: 'user10',
+      blueVerified: true,
+      orgVerified: false,
+      following: false,
+      followedBy: true,
+      authorFollowing: 12,
+      authorFollowers: 340,
+      createdAt: 1797940000000,
+      conversationId: '100',
+      replyToId: '100',
+      replyToUserId: '20',
+      quoteOf: '300',
+      mentions: ['99'],
+      card: { tco: 'https://t.co/abc', url: 'https://example.com/a', domain: 'example.com' },
+      text: '@author @bot look https://t.co/abc',
+    });
+  });
+
+  it('gives a gold check, a repost and a long post’s whole text', () => {
+    const verification = { is_blue_verified: false, verified_type: 'Business' };
+    const original = newPost('400', account('40', { verification }), {
+      note_tweet: { note_tweet_results: { result: { text: 'the whole of the post' } } },
+    });
+    const holder = { rest_id: '400', result: original };
+    const repost = newPost('401', account('41'), { legacy: { retweeted_status_results: holder } });
+    const byId = Object.fromEntries(extractTweets(item(repost)).map((t) => [t.id, t]));
+    expect(byId['401']?.repostOf).toBe('400');
+    expect(byId['400']).toMatchObject({
+      blueVerified: false,
+      orgVerified: true,
+      text: 'the whole of the post',
+    });
+  });
+
+  it('claims no mention when X didn’t say where a post’s own text starts', () => {
+    const part = newPost('500', account('50'), {
+      details: { full_text: '@bot thanks' },
+      mention_entities: [{ id_str: '99', indices: [0, 4], screen_name: 'bot' }],
+    });
+    expect(extractTweets(part)[0]?.mentions).toBeUndefined();
+  });
+
+  it('marks ads the same way', () => {
+    const entries = [
+      {
+        entry_id: 'conversationthread-1',
+        content: {
+          items: [
+            { entry_id: 'conversationthread-1-tweet-1', item: item(newPost('1', account('10'))) },
+            {
+              entry_id: 'conversationthread-1-promoted-tweet-2-abc',
+              item: item(newPost('2', account('20'))),
+            },
+          ],
+        },
+      },
+      {
+        entry_id: 'tweet-3',
+        content: item(newPost('3', account('30')), { promotedMetadata: { impression_id: 'a' } }),
+      },
+    ];
+    const ads = extractTweets(entries).filter((t) => t.promoted);
+    expect(ads.map((t) => t.id).sort()).toEqual(['2', '3']);
+  });
+
+  it('gives timeline entries with what put them there', () => {
+    const id = '2102856251558527162';
+    const [entry] = extractEntries([
+      { entry_id: `tweet-${id}`, content: item(newPost(id, account('10'))) },
+      { entry_id: 'cursor-bottom-1', content: { cursor_type: 'Bottom', value: 'abc' } },
+    ]);
+    expect(entry).toEqual({
+      time: Date.parse('2026-09-23T20:22:54.208Z'),
+      ids: [id],
+      source: 'for_you_simclusters',
+    });
+  });
+
+  it('gives an account’s age by its id when it leaves the date out', () => {
+    const [young] = extractUsers(account('2102856251558527162'));
+    expect(young?.createdAt).toBe(Date.parse('2026-09-23T20:22:54.208Z'));
+    const core = { screen_name: 'dated', created_at_ms: 1700000000000 };
+    expect(extractUsers(account('2102856251558527162', { core }))[0]?.createdAt).toBe(
+      1700000000000,
+    );
+    expect(extractUsers(account('123456789'))[0]?.createdAt).toBeUndefined();
+  });
+});
+
 describe('extractUsers', () => {
   it('reads the account X looks up for a hover card', () => {
     // As captured live from UserByScreenName, 2026-11-11.

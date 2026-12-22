@@ -1,4 +1,5 @@
 import { known } from './known.ts';
+import { snowflakeTime } from './tweets.ts';
 
 /**
  * Facts about an account, read from X's own API responses by the page script: authors of loaded
@@ -33,6 +34,17 @@ export function getUser(handle: string): UserMeta | undefined {
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * When an account was made, from its id. Since 2016 these are snowflakes like a post's, 18 or 19
+ * digits long. Older accounts have short ids that say nothing, and neither does an id whose date
+ * can't be right.
+ */
+export function joinedFromId(id: string, now = Date.now()): number | undefined {
+  if (!/^\d{18,19}$/.test(id)) return undefined;
+  const joined = snowflakeTime(id);
+  return joined > Date.UTC(2015, 0) && joined < now + DAY ? joined : undefined;
+}
 
 /** How old an account is, in the unit that reads naturally: "5 days old", "3 weeks old"… */
 export function accountAge(createdAt: number, now = Date.now()): string {

@@ -6,10 +6,12 @@ import {
   type TweetCard,
   type TweetMeta,
 } from '../core/tweets.ts';
-import type { UserMeta } from '../core/users.ts';
+import { joinedFromId, type UserMeta } from '../core/users.ts';
 
-// X's GraphQL shapes drift, so everything here is read defensively and fields are looked up in
-// both their current and former locations.
+// X's GraphQL shapes drift, and its old and new web clients each have their own, so everything
+// here is read defensively and fields are looked up in every place they are known to be. The new
+// client writes names in snake_case and splits a post's `legacy` into `details`, `*_entities` and
+// `reply_to_*`; what the two have in common is read once.
 
 type Json = Record<string, unknown>;
 
@@ -30,15 +32,22 @@ function unwrap(result: unknown): Json | undefined {
   return o;
 }
 
+/** The id of the post or account in a `{ result }` holder. The new client's holders name it too. */
+function heldId(holder: unknown): string | undefined {
+  const o = obj(holder);
+  return str(unwrap(o?.result)?.rest_id) ?? str(o?.rest_id);
+}
+
 /**
  * Accounts the author @mentioned in the text. A reply's text starts with the handles of everyone
- * it replies to, which X adds itself; display_text_range starts after them.
+ * it replies to, which X adds itself; display_text_range starts after them. Without it the two
+ * can't be told apart.
  */
-function mentionsIn(legacy: Json): string[] | undefined {
-  const mentions = obj(legacy.entities)?.user_mentions;
-  if (!Array.isArray(mentions)) return undefined;
-  const range = legacy.display_text_range;
-  const start = (Array.isArray(range) ? num(range[0]) : undefined) ?? 0;
+function mentionsIn(tweet: Json, legacy: Json): string[] | undefined {
+  const mentions = obj(legacy.entities)?.user_mentions ?? tweet.mention_entities;
+  const range = obj(tweet.details)?.display_text_range ?? legacy.display_text_range;
+  const start = Array.isArray(range) ? num(range[0]) : undefined;
+  if (!Array.isArray(mentions) || start === undefined) return undefined;
   const ids = new Set<string>();
   for (const mention of mentions) {
     const { id_str, indices } = obj(mention) ?? {};
@@ -58,9 +67,11 @@ function cardFrom(tweet: Json, legacy: Json): TweetCard | undefined {
   if (!card || !tco || !str(card.name)?.startsWith('summary')) return undefined;
 
   const note = obj(obj(obj(tweet.note_tweet)?.note_tweet_results)?.result);
-  const links = [obj(legacy.entities)?.urls, obj(note?.entity_set)?.urls].flatMap((urls) =>
-    Array.isArray(urls) ? urls : [],
-  );
+  const links = [
+    obj(legacy.entities)?.urls,
+    tweet.url_entities,
+    obj(note?.entity_set)?.urls,
+  ].flatMap((urls) => (Array.isArray(urls) ? urls : []));
   const url = str(links.map(obj).find((link) => link?.url === tco)?.expanded_url);
   if (!url) return undefined;
 
@@ -73,16 +84,25 @@ function userFrom(user: Json): UserMeta {
   const core = obj(user.core);
   const legacy = obj(user.legacy);
   const counts = obj(user.relationship_counts);
+  const id = str(user.rest_id) ?? '';
   return known<UserMeta>(
     {
-      id: str(user.rest_id) ?? '',
+      id,
       handle: str(core?.screen_name) ?? str(legacy?.screen_name) ?? '',
     },
     {
-      createdAt: time(core?.created_at ?? legacy?.created_at),
+      // The new client leaves the date out for nearly everyone.
+      createdAt:
+        num(core?.created_at_ms) ??
+        time(core?.created_at ?? legacy?.created_at) ??
+        joinedFromId(id),
       following: num(counts?.following ?? legacy?.friends_count),
       followers: num(counts?.followers ?? legacy?.followers_count),
-      followedBy: bool(obj(user.relationship_perspectives)?.followed_by ?? legacy?.followed_by),
+      followedBy: bool(
+        obj(user.relationship_perspectives)?.followed_by ??
+          legacy?.followed_by ??
+          user.is_followed_by,
+      ),
     },
   );
 }
@@ -95,7 +115,7 @@ function checksOf(user: Json): Pick<TweetMeta, 'blueVerified' | 'orgVerified'> {
   const verification = obj(user.verification);
   const legacy = obj(user.legacy);
   const type = str(verification?.verified_type) ?? str(legacy?.verified_type);
-  const blueVerified = bool(user.is_blue_verified);
+  const blueVerified = bool(user.is_blue_verified ?? verification?.is_blue_verified);
   const verified = bool(verification?.verified ?? legacy?.verified);
   const said = type !== undefined || blueVerified !== undefined || verified !== undefined;
   return {
@@ -111,6 +131,7 @@ function checksOf(user: Json): Pick<TweetMeta, 'blueVerified' | 'orgVerified'> {
 function tweetFrom(tweet: Json): TweetMeta | undefined {
   const id = str(tweet.rest_id);
   const legacy = obj(tweet.legacy) ?? {};
+  const details = obj(tweet.details);
   const user = obj(obj(obj(tweet.core)?.user_results)?.result);
   if (!id || !user) return undefined;
   const author = userFrom(user);
@@ -121,37 +142,40 @@ function tweetFrom(tweet: Json): TweetMeta | undefined {
       id,
       authorId: author.id,
       handle: author.handle,
-      // Long posts keep their full text in note_tweet; legacy.full_text is truncated.
+      // Long posts keep their full text in note_tweet; full_text is truncated.
       text:
         str(obj(obj(obj(tweet.note_tweet)?.note_tweet_results)?.result)?.text) ??
+        str(details?.full_text) ??
         str(legacy.full_text) ??
         '',
     },
     {
       ...checksOf(user),
       following: bool(
-        obj(user.relationship_perspectives)?.following ?? obj(user.legacy)?.following,
+        obj(user.relationship_perspectives)?.following ??
+          obj(user.legacy)?.following ??
+          user.is_following,
       ),
       followedBy: author.followedBy,
       authorCreatedAt: author.createdAt,
       authorFollowing: author.following,
       authorFollowers: author.followers,
-      createdAt: time(legacy.created_at),
+      createdAt: num(details?.created_at_ms) ?? time(legacy.created_at),
       conversationId: str(legacy.conversation_id_str),
-      replyToId: str(legacy.in_reply_to_status_id_str),
-      replyToUserId: str(legacy.in_reply_to_user_id_str),
-      repostOf: str(unwrap(obj(legacy.retweeted_status_result)?.result)?.rest_id),
+      replyToId: heldId(tweet.reply_to_results) ?? str(legacy.in_reply_to_status_id_str),
+      replyToUserId: heldId(tweet.reply_to_user_results) ?? str(legacy.in_reply_to_user_id_str),
+      repostOf: heldId(legacy.retweeted_status_result ?? legacy.retweeted_status_results),
       quoteOf:
-        str(unwrap(obj(tweet.quoted_status_result)?.result)?.rest_id) ??
+        heldId(tweet.quoted_status_result ?? tweet.quoted_tweet_results) ??
         str(legacy.quoted_status_id_str),
-      mentions: mentionsIn(legacy),
+      mentions: mentionsIn(tweet, legacy),
       card: cardFrom(tweet, legacy),
     },
   );
 }
 
 /** Visits every object anywhere in a GraphQL response. */
-function walk(response: unknown, visit: (o: Json) => void) {
+export function walk(response: unknown, visit: (o: Json) => void) {
   const stack: unknown[] = [response];
   while (stack.length) {
     const value = stack.pop();
@@ -172,10 +196,10 @@ function walk(response: unknown, visit: (o: Json) => void) {
  * (`promoted-tweet-…`, `conversationthread-…-promoted-tweet-…`).
  */
 function adIn(o: Json): string | undefined {
-  const promoted = str(o.entryId)?.includes('promoted-tweet');
+  const promoted = str(o.entryId ?? o.entry_id)?.includes('promoted-tweet');
   const item = promoted ? obj((obj(o.content) ?? obj(o.item))?.itemContent) : o;
   if (!promoted && !obj(o.promotedMetadata)) return undefined;
-  return str(unwrap(obj(item?.tweet_results)?.result)?.rest_id);
+  return heldId(item?.tweet_results);
 }
 
 /** Finds every tweet anywhere in a GraphQL response, including reposted and quoted ones. */
@@ -226,7 +250,8 @@ export function operationOf(url: string): string | undefined {
  * Timeline entries carry their position in their id: `tweet-<id>` for a post or repost,
  * `home-conversation-<newest id>` for a thread. That keeps a thread's older parent with its
  * new reply, and places a repost by when it was reposted. For you entries also name the
- * recommender that picked them (`clientEventInfo.component`).
+ * recommender that picked them (`clientEventInfo.component`). The new client writes both names
+ * in snake_case.
  */
 export function extractEntries(response: unknown): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
@@ -239,12 +264,13 @@ export function extractEntries(response: unknown): TimelineEntry[] {
     }
     const o = obj(value);
     if (!o) continue;
-    const match = str(o.entryId)?.match(/^(?:tweet|[a-z-]*conversation)-(\d+)$/);
+    const match = str(o.entryId ?? o.entry_id)?.match(/^(?:tweet|[a-z-]*conversation)-(\d+)$/);
     if (match?.[1] && o.content) {
       const ids = extractTweets(o.content).flatMap((t) =>
         t.repostOf ? [t.id, t.repostOf] : [t.id],
       );
-      const source = str(obj(obj(o.content)?.clientEventInfo)?.component);
+      const content = obj(o.content);
+      const source = str(obj(content?.clientEventInfo ?? content?.client_event_info)?.component);
       if (ids.length)
         entries.push(known<TimelineEntry>({ time: snowflakeTime(match[1]), ids }, { source }));
       continue;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { archiveUrl, validService } from '../src/core/archives.ts';
 import { snowflakeTime } from '../src/core/tweets.ts';
-import { accountAge, lopsidedFollows } from '../src/core/users.ts';
+import { accountAge, joinedFromId, lopsidedFollows } from '../src/core/users.ts';
 import { archiveTarget } from '../src/features/archive/index.ts';
 import { isNewsSite } from '../src/features/archive/sites.ts';
 import { articleAge, articleDate } from '../src/features/article-date/index.ts';
@@ -61,6 +61,21 @@ describe('articleAge', () => {
   });
   it('follows the date with the age', () => {
     expect(articleDate(now - 4 * 24 * HOUR, now)).toMatch(/2026.* · 4 days ago$/);
+  });
+});
+
+describe('joinedFromId', () => {
+  const now = Date.parse('2026-12-22T00:00:00Z');
+  it.each([
+    ['a 19-digit id', '2102856251558527162', '2026-09-23'],
+    ['an 18-digit id', '800000000000000000', '2016-11-19'],
+    ['a short id: an old account', '1234567890', undefined],
+    ['a date before such ids existed', '100000000000000000', undefined],
+    ['a date still to come', '9000000000000000000', undefined],
+    ['anything else', 'abc', undefined],
+  ])('%s', (_, id, day) => {
+    const joined = joinedFromId(id, now);
+    expect(joined && new Date(joined).toISOString().slice(0, 10)).toBe(day);
   });
 });
 
