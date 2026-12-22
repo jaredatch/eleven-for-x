@@ -8,7 +8,7 @@ import {
   receive,
   send,
 } from '../core/bridge.ts';
-import { apply, applyCached, present, reapply, unapply } from '../core/classes.ts';
+import { apply, applyCached, present, reapply } from '../core/classes.ts';
 import { watch } from '../core/dom.ts';
 import { type Feature, type FeatureContext, settingsOn } from '../core/feature.ts';
 import { debug } from '../core/log.ts';
@@ -34,7 +34,7 @@ import {
 } from '../core/tweets.ts';
 import { addUsers, type UserMeta } from '../core/users.ts';
 import { features } from '../features/index.ts';
-import { followClient, runsOn, saveClient, type XClient } from '../x/client.ts';
+import { followClient, saveClient, type XClient } from '../x/client.ts';
 import { setXPage } from '../x/page.ts';
 
 interface Running {
@@ -177,19 +177,12 @@ function refresh(next: StoredSettings) {
 
 function applySettings(client: XClient) {
   const here = settingsOn(settings, features, client);
-  // A page Eleven sits out: no classes, no features, and a page config with everything off. No
-  // cache is written, so the next page Eleven runs on starts from what was last true there.
-  if (!runsOn(client)) {
-    unapply();
-    send(events.config, defaultPageConfig);
-  } else {
-    apply(present(here, features), client);
-    const config = pageConfig(here);
-    try {
-      localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
-    } catch {}
-    send(events.config, config);
-  }
+  apply(present(here, features), client);
+  const config = pageConfig(here);
+  try {
+    localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
+  } catch {}
+  send(events.config, config);
 
   for (const feature of features) {
     if (!feature.run) continue;
@@ -211,8 +204,7 @@ function navigated() {
 
 /**
  * Eleven's own attributes on <html>. `data-eleven-client="new"` is the gate for what doesn't
- * follow the master switch: the Eleven link in X's menu (core.css, nav.ts). The route is there
- * only where features run.
+ * follow the master switch: the Eleven link in X's menu (core.css, nav.ts).
  */
 function mark() {
   if (!client) return;
@@ -223,7 +215,7 @@ function mark() {
     else dataset[name] = value;
   };
   set('elevenClient', client === 'new' ? 'new' : undefined);
-  set('elevenRoute', runsOn(client) ? route.name : undefined);
+  set('elevenRoute', route.name);
 }
 
 /**
@@ -280,14 +272,9 @@ function setClient(next: XClient) {
   }
   saveClient(next).catch(() => {});
   if (ready) return refresh(stored);
-  if (runsOn(next)) {
-    applyCached(next);
-    send(events.config, cachedPageConfig(next));
-  } else {
-    unapply();
-    send(events.config, defaultPageConfig);
-  }
-  // The settings may already be open (a deep link), with or without the notice.
+  applyCached(next);
+  send(events.config, cachedPageConfig(next));
+  // The settings may already be open (a deep link), drawn for the other client.
   emit(settingsListeners);
 }
 

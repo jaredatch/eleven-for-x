@@ -24,7 +24,7 @@ import { extractPosts, PostStore } from './posts.ts';
 
 let installed = false;
 
-/** Installs every hook, once, and only on a client Eleven runs on (see index.ts). */
+/** Installs every hook, once (see index.ts). `client` says which cached config to start from. */
 export function installHooks(client: XClient) {
   if (installed) return;
   installed = true;

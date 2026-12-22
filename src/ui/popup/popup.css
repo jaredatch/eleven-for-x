@@ -71,10 +71,6 @@ footer {
   line-height: 16px;
 }
 
-footer[hidden] {
-  display: none;
-}
-
 .primary {
   width: 100%;
   padding: 8px 16px;

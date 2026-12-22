@@ -199,7 +199,6 @@ describe('menu feature registration for X’s new client', () => {
   ] as const;
 
   it('supports every hiding option on the new client and leaves column width off', () => {
-    localStorage.setItem('eleven:new-client', '1');
     expect(supports(menu, 'new')).toBe(true);
     for (const key of supported) expect(supports(menu, 'new', key), key).toBe(true);
     expect(supports(menu, 'new', 'column')).toBe(false);
@@ -222,7 +221,6 @@ describe('menu feature registration for X’s new client', () => {
   });
 
   it('does not run the condensed-width observer on the new client', () => {
-    localStorage.setItem('eleven:new-client', '1');
     const state = settingsOn(resolve({}, [menu]), [menu], 'new').features.menu;
     expect(state?.options.column).toBe('default');
     const watch = vi.fn();

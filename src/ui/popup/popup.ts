@@ -10,13 +10,12 @@ import {
   saveSettings,
   withEnabled,
 } from '../../core/settings.ts';
-import { loadClient, loadSatOut, UNSUPPORTED, type XClient } from '../../x/client.ts';
+import { loadClient, type XClient } from '../../x/client.ts';
 import './popup.css';
 
 let stored: StoredSettings = {};
-/** The client the last x.com page was on, and whether Eleven sat it out. */
+/** The client the last x.com page was on. */
 let client: XClient = 'old';
-let satOut = false;
 
 const master = h('input', { type: 'checkbox', role: 'switch', 'aria-label': 'Eleven on' });
 master.addEventListener('change', () => {
@@ -26,6 +25,11 @@ master.addEventListener('change', () => {
 });
 
 const status = h('p', { class: 'status' });
+const missing = h(
+  'p',
+  { class: 'status', hidden: true },
+  'Some features aren’t on X’s new version yet.',
+);
 const openButton = h('button', { type: 'button', class: 'primary' }, 'Open settings');
 openButton.addEventListener('click', async () => {
   await openSettings();
@@ -39,20 +43,11 @@ const problemUrl = () =>
     browser: detectBrowser(navigator.userAgent),
   });
 
-const problemLink = () =>
-  h(
-    'a',
-    {
-      class: 'link',
-      href: problemUrl(),
-      target: '_blank',
-      rel: 'noopener noreferrer',
-    },
-    'Report a problem',
-  );
-
-const footerLink = problemLink();
-const footer = h('footer', {}, footerLink);
+const problemLink = h(
+  'a',
+  { class: 'link', target: '_blank', rel: 'noopener noreferrer' },
+  'Report a problem',
+);
 
 document.body.append(
   h(
@@ -61,8 +56,8 @@ document.body.append(
     h('h1', {}, 'Eleven'),
     h('label', { class: 'switch', title: 'Turn all of Eleven on or off' }, master, h('span')),
   ),
-  h('main', {}, status, openButton),
-  footer,
+  h('main', {}, status, missing, openButton),
+  h('footer', {}, problemLink),
 );
 
 /** Opens the panel in an x.com tab: the current one, else the last one used, else a new one. */
@@ -91,19 +86,12 @@ async function openSettings() {
 
 function render() {
   const enabled = isEnabled(stored);
-  const unsupported = enabled && satOut;
   master.checked = enabled;
-  footerLink.href = problemUrl();
-  // When the notice already carries the link, don't repeat it right below the button.
-  footer.hidden = unsupported;
-  if (!enabled) {
-    status.textContent = 'Eleven is off. X.com looks the way X made it.';
-  } else if (unsupported) {
-    status.replaceChildren(`${UNSUPPORTED} `, problemLink());
-  } else {
-    status.textContent =
-      'Settings live on X.com: open them from Eleven in X’s menu, or click this icon on an X.com tab.';
-  }
+  problemLink.href = problemUrl();
+  status.textContent = enabled
+    ? 'Settings live on X.com: open them from Eleven in X’s menu, or click this icon on an X.com tab.'
+    : 'Eleven is off. X.com looks the way X made it.';
+  missing.hidden = !enabled || client !== 'new';
 }
 
 onSettingsChanged((next) => {
@@ -125,9 +113,9 @@ chrome.tabs
   })
   .catch(() => {});
 
-Promise.all([loadClient(), loadSatOut()])
+loadClient()
   .then((next) => {
-    [client, satOut] = next;
+    client = next;
     render();
   })
   .catch(() => {});

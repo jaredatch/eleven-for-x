@@ -17,8 +17,6 @@ export const newClientMenu = {
 
 const page = document.documentElement;
 const onNewClient = () => page.dataset.elevenClient === 'new';
-/** The route is only marked where Eleven runs, so it tells whether the link is drawn there. */
-const newClientRuns = () => onNewClient() && page.dataset.elevenRoute !== undefined;
 /** The height of one of X's items on the new client, and of the link's (core.css). */
 const NEW_ROW = 48;
 
@@ -58,8 +56,7 @@ export function startMenuLink(toggle: () => void) {
     if (!nav.matches(onNewClient() ? newClientMenu.nav : sel.menuNav)) return false;
     // Hidden in the settings (Menu and sidebar).
     if (page.classList.contains('eleven-menu--eleven')) return false;
-    // Not drawn on X's new client where Eleven is switched off (x/client.ts).
-    if (onNewClient()) return newClientRuns() && onNewRow(nav, event);
+    if (onNewClient()) return onNewRow(nav, event);
     const last = nav.lastElementChild;
     return !!last && event.clientY >= last.getBoundingClientRect().bottom;
   };
@@ -158,7 +155,7 @@ function learnIcons() {
  * sets it with a class, and names the size nowhere the link could take it from.
  */
 function matchNewLabels() {
-  const label = newClientRuns() && document.querySelector(`${newClientMenu.nav} [data-label]`);
+  const label = document.querySelector(`${newClientMenu.nav} [data-label]`);
   if (!label) return;
   const { fontSize, letterSpacing } = getComputedStyle(label);
   page.style.setProperty('--eleven-menu-size', fontSize);
