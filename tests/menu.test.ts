@@ -184,7 +184,7 @@ beforeEach(() => {
       rule.selectorText.includes('eleven-menu--column-'),
   );
   expect(newClientRules.length).toBe(3);
-  expect(newClientWidthRules.length).toBe(3);
+  expect(newClientWidthRules.length).toBe(2);
 });
 
 afterEach(() => {
@@ -231,98 +231,121 @@ describe('menu feature registration for X’s new client', () => {
     expect(present(onOld, [menu]).classes).toContain('eleven-menu--column-condensed');
   });
 
-  it('does not run the condensed-width observer on the new client', () => {
+  /** The new client's menu, with each item's label drawn in `room` px (28px icon, 20px padding). */
+  function drawMenu(labels: Record<string, number>, room: number) {
+    setBody(
+      `<div data-app-frame-nav><div id="side"><div><nav aria-label="Primary">${Object.keys(labels)
+        .map((l) => `<a href="/${l}"><span id="${l}"><span id="${l}-label">${l}</span></span></a>`)
+        .join('')}</nav></div></div></div>`,
+    );
+    const size = (id: string | Element, sizes: Record<string, number>) => {
+      const el = typeof id === 'string' ? document.getElementById(id) : id;
+      for (const [k, value] of Object.entries(sizes))
+        Object.defineProperty(el, k, { value, configurable: true });
+    };
+    size('side', { offsetWidth: room + 48 + 24 });
+    for (const [l, width] of Object.entries(labels)) {
+      size(document.querySelector(`a[href="/${l}"]`)!, {
+        offsetWidth: room + 48,
+        offsetHeight: 48,
+      });
+      size(l, { offsetWidth: 48 + Math.min(width, room) });
+      size(`${l}-label`, { scrollWidth: width, clientWidth: Math.min(width, room) });
+    }
+  }
+
+  function runCondensed() {
+    let resized = (_: { target: Element }[]) => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: typeof resized) {
+          resized = callback;
+        }
+        observe(target: Element) {
+          resized([{ target }]);
+        }
+        disconnect() {}
+      },
+    );
     setXPage('new');
     const state = settingsOn(resolve({}, [menu]), [menu], 'new').features.menu;
-    expect(state?.options.column).toBe('condensed');
-    const watch = vi.fn();
     const cleanup = menu.run?.({
       options: state?.options as never,
-      watch,
+      watch: (selector, callback) => {
+        for (const el of document.querySelectorAll<HTMLElement>(selector)) callback(el);
+      },
       onRoute: vi.fn(),
       onData: vi.fn(),
       signal: new AbortController().signal,
     });
-    expect(cleanup).toBeUndefined();
-    expect(watch).not.toHaveBeenCalled();
+    const resize = () => resized([{ target: document.querySelector('nav') as HTMLElement }]);
+    return { cleanup, resize };
+  }
+  const width = () => root.style.getPropertyValue('--eleven-menu-width');
+
+  it('caps the condensed menu to its widest label, also one that is cut short', () => {
+    drawMenu({ home: 81, notifications: 139 }, 184);
+    const { cleanup, resize } = runCondensed();
+    expect(width()).toBe('211px');
+    // A longer label than there is room for, as in another language.
+    drawMenu({ home: 81, benachrichtigungen: 170 }, 139);
+    resize();
+    expect(width()).toBe('242px');
+    // A narrower menu later doesn't pull the page back in.
+    drawMenu({ home: 81 }, 170);
+    resize();
+    expect(width()).toBe('242px');
+    if (typeof cleanup === 'function') cleanup();
+    expect(width()).toBe('');
+  });
+
+  it('measures nothing while X shows icons only', () => {
+    drawMenu({ home: 0, notifications: 0 }, 0);
+    const { cleanup } = runCondensed();
+    expect(width()).toBe('');
+    if (typeof cleanup === 'function') cleanup();
   });
 });
 
 describe('menu width (column) on X’s new client', () => {
-  const sidebarMarkup = () => `
-    <div id="sidebar" data-app-frame-nav class="group/sidebar relative flex">
-      <nav aria-label="Primary" class="flex flex-col p-[12px]">
-        <a id="item-home" class="group/sidebar-item flex h-[48px]" href="/home">Home</a>
-        <a id="item-notifications" class="group/sidebar-item flex h-[48px]" href="/notifications">Notifications</a>
-        <button id="item-more" class="group/sidebar-item flex h-[48px]" type="button">More</button>
-      </nav>
-    </div>
-  `;
-
-  const matchingWidthRules = (el: Element) =>
-    newClientWidthRules.filter((rule) => el.matches(rule.selectorText));
-
-  /** Evaluates a calc(80px + Npx * var(--x-sidebar-expanded, 0)) declaration at a given flag value. */
-  const evalWidth = (decl: string, expanded: 0 | 1): number => {
-    const match = decl.match(/^calc\((\d+)px\s*\+\s*(\d+)px\s*\*\s*var\(--x-sidebar-expanded/);
-    expect(match, `unexpected width formula: ${decl}`).not.toBeNull();
-    return Number(match?.[1]) + Number(match?.[2]) * expanded;
+  const rulesOn = (id: string) => {
+    const el = document.getElementById(id) as HTMLElement;
+    return newClientWidthRules.filter((rule) => el.matches(rule.selectorText));
   };
+  const draw = () =>
+    setBody(`
+      <div id="frame" data-app-frame-nav>
+        <div id="side"><div id="rail"><nav id="menu" aria-label="Primary"></nav></div></div>
+      </div>
+    `);
 
-  it('sets --x-sidebar-open: 0 !important on .group/sidebar in icons mode, without hitting sidebar items', () => {
+  it('uses X’s own switch for icons, on the menu’s box and nothing else', () => {
+    draw();
     setClient('new', ['column-icons']);
-    setBody(sidebarMarkup());
-
-    const sidebar = document.getElementById('sidebar')!;
-    const rules = matchingWidthRules(sidebar);
-    expect(rules).toHaveLength(1);
-    expect(rules[0]?.style.getPropertyValue('--x-sidebar-open').trim()).toBe('0');
-    expect(rules[0]?.style.getPropertyPriority('--x-sidebar-open')).toBe('important');
-
-    for (const id of ['item-home', 'item-notifications', 'item-more']) {
-      expect(matchingWidthRules(document.getElementById(id)!), id).toEqual([]);
-    }
+    const [rule, ...others] = rulesOn('side');
+    expect(others).toEqual([]);
+    expect(rule?.style.getPropertyValue('--x-sidebar-open').trim()).toBe('0');
+    expect(rule?.style.getPropertyPriority('--x-sidebar-open')).toBe('important');
+    for (const id of ['frame', 'rail', 'menu']) expect(rulesOn(id), id).toEqual([]);
   });
 
-  it('narrows .group/sidebar in condensed mode while expanded, and stays 80px when X shows icons only', () => {
-    setBody(sidebarMarkup());
-    const sidebar = document.getElementById('sidebar')!;
-
-    // With Creator Studio shown (200px row + 24px nav padding).
+  it('only caps the width for condensed, so X’s icons-only menu keeps its own', () => {
+    draw();
     setClient('new', ['column-condensed']);
-    const shown = matchingWidthRules(sidebar);
-    expect(shown).toHaveLength(1);
-    const shownDecl = shown[0]?.style.getPropertyValue('width') ?? '';
-    expect(shown[0]?.style.getPropertyPriority('width')).toBe('important');
-    expect(evalWidth(shownDecl, 1)).toBeGreaterThanOrEqual(224);
-    expect(evalWidth(shownDecl, 1)).toBeLessThan(256);
-    expect(evalWidth(shownDecl, 0)).toBe(80);
-
-    // With Creator Studio hidden (default; Notifications is 187px + 24px nav padding).
-    setClient('new', ['column-condensed', 'creator-studio']);
-    const hidden = matchingWidthRules(sidebar);
-    expect(hidden).toHaveLength(2);
-    const lastDecl = hidden.at(-1)?.style.getPropertyValue('width') ?? '';
-    expect(hidden.at(-1)?.style.getPropertyPriority('width')).toBe('important');
-    expect(evalWidth(lastDecl, 1)).toBeGreaterThanOrEqual(211);
-    expect(evalWidth(lastDecl, 1)).toBeLessThan(evalWidth(shownDecl, 1));
-    expect(evalWidth(lastDecl, 0)).toBe(80);
-
-    for (const id of ['item-home', 'item-notifications', 'item-more']) {
-      expect(matchingWidthRules(document.getElementById(id)!), id).toEqual([]);
-    }
+    const [rule, ...others] = rulesOn('side');
+    expect(others).toEqual([]);
+    expect(rule?.style.getPropertyValue('max-width')).toContain('--eleven-menu-width');
+    expect(rule?.style.getPropertyValue('width')).toBe('');
   });
 
-  it('matches nothing on default width or on the old client', () => {
-    setBody(sidebarMarkup());
-    const sidebar = document.getElementById('sidebar')!;
-
+  it('leaves the default width and the old client alone', () => {
+    draw();
     setClient('new', ['column-default']);
-    expect(matchingWidthRules(sidebar)).toEqual([]);
-
-    for (const opt of ['column-icons', 'column-condensed']) {
-      setClient('old', [opt, 'creator-studio']);
-      expect(matchingWidthRules(sidebar), opt).toEqual([]);
+    expect(rulesOn('side')).toEqual([]);
+    for (const option of ['column-icons', 'column-condensed']) {
+      setClient('old', [option]);
+      expect(rulesOn('side'), option).toEqual([]);
     }
   });
 });
@@ -585,7 +608,7 @@ describe('Eleven link click area when trailing menu items are hidden', () => {
     setClient('new', ['column-condensed']);
     root.dataset.elevenRoute = 'home';
     setBody(`
-      <div data-app-frame-nav class="group/sidebar">
+      <div data-app-frame-nav>
         <nav aria-label="Primary" style="padding: 12px">
           <a id="w-home" href="/home"><span data-label="Home">Home</span></a>
           <button id="w-more" aria-haspopup="menu" type="button"><span data-label="More">More</span></button>
@@ -606,7 +629,7 @@ describe('Eleven link click area when trailing menu items are hidden', () => {
       return toggle.mock.calls.length === 1;
     };
 
-    // Condensed (216px sidebar -> 192px items inside 12px padding: x 12..204).
+    // Condensed (12px of padding around 192px items: x 12..204).
     nav.getBoundingClientRect = () => new DOMRect(0, 0, 216, 300);
     home.getBoundingClientRect = () => new DOMRect(12, 12, 192, 48);
     more.getBoundingClientRect = () => new DOMRect(12, 60, 192, 48);
@@ -615,7 +638,7 @@ describe('Eleven link click area when trailing menu items are hidden', () => {
     expect(click(11, 120)).toBe(false);
     expect(click(204, 120)).toBe(false);
 
-    // Icons (80px sidebar -> 48px circular items at x 12..60, leaving an 8px strip at 60..68).
+    // Icons (48px round items: x 12..60).
     setClient('new', ['column-icons']);
     nav.getBoundingClientRect = () => new DOMRect(0, 0, 80, 300);
     home.getBoundingClientRect = () => new DOMRect(12, 12, 48, 48);

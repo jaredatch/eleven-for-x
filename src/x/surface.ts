@@ -18,17 +18,14 @@ const postPage = /^\/\w+\/status\/\d+\/?(?:(?:photo|video)\/\d+\/?)?$/;
 /** A list's own timeline on the new client (not its members, followers or other sub-pages). */
 const listPage = /^\/i\/lists\/\d+\/?$/;
 
-/**
- * Profile tabs whose requests are known and held on the new client: posts, replies and reposts.
- * Likes, media, highlights, articles, followers and other sub-pages stay off.
- */
-const profilePage = /^\/\w+(?:\/(?:with_replies|reposts))?\/?$/;
+/** The two tabs of a profile on the new client that hold other people's posts and are paced. */
+const profilePage = /^\/\w+\/(?:with_replies|reposts)\/?$/;
 
 /**
  * Says whether a feature may filter posts on a route. The old client: anywhere. The new one: only
  * where X's requests for more are known and held (page/pace.ts) and its rows have been seen,
- * which is Home's For you and Following, lists, a profile's posts, replies and reposts tabs, a
- * post's page and search.
+ * which is Home's For you and Following, lists, a profile's Replies and Reposts, a post's page and
+ * search.
  *
  * Which of Home's tabs is open isn't in the address, so `changed` is called when that changes.
  * Until the tabs are there, Home could be showing a pinned list and nothing is filtered.

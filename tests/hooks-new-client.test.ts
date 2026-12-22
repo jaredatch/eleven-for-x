@@ -59,7 +59,6 @@ it.each([
   'HomeTimeline',
   'HomeTimelineQuery',
   'ListTimeline',
-  'UserOriginalsTimeline',
   'UserRepliesTimeline',
   'UserRepostsTimeline',
   'TweetDetail',

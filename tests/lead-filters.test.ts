@@ -453,8 +453,6 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
       '/a/status/5/photo/1',
       '/i/lists/5',
       '/i/lists/5/',
-      '/a',
-      '/a/',
       '/a/with_replies',
       '/a/with_replies/',
       '/a/reposts',
@@ -467,6 +465,7 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
       '/i/lists/5/followers',
       '/i/lists/5/info',
       '/i/lists/create',
+      '/a',
       '/a/likes',
       '/a/media',
       '/a/highlights',
@@ -483,17 +482,13 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
     expect(await where('/i/bookmarks')).toBe(false);
   });
 
-  it('spares the profile owner on every profile tab, while filtering flagged others', async () => {
+  it('spares the profile owner on their own profile, while filtering flagged others', async () => {
     const owner = tweet({ handle: `Owner${which}` });
     const bot = tweet();
     await flag(owner, bot);
     show(rowOf(owner), rowOf(bot, { repostedBy: owner.handle }));
     const { go } = start(bots, `/${owner.handle}`);
-    for (const path of [
-      `/${owner.handle}`,
-      `/${owner.handle}/with_replies`,
-      `/${owner.handle}/reposts`,
-    ]) {
+    for (const path of [`/${owner.handle}/with_replies`, `/${owner.handle}/reposts`]) {
       go(path);
       await settled();
       expect([owner, bot].map(state), path).toEqual(['', 'flagged as spam']);
