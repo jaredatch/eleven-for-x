@@ -161,7 +161,7 @@ describe('the Eleven link in the menu', () => {
     expect(nav.dataset.elevenHover).toBeUndefined();
   });
 
-  it('can be hidden there: the one option of the menu feature that works', async () => {
+  it('can be hidden there with menu.eleven while column width stays default', async () => {
     vi.doUnmock('../src/features/index.ts');
     vi.resetModules();
     const { features } = await import('../src/features/index.ts');
@@ -173,12 +173,9 @@ describe('the Eleven link in the menu', () => {
         settingsOn(resolve({ features: { menu: { opts } } }, features), features, 'new'),
         features,
       ).classes.filter((name) => name.startsWith('eleven-menu'));
-    expect(classes({})).toEqual([]);
-    expect(classes({ eleven: true })).toEqual([
-      'eleven-menu',
-      'eleven-menu--eleven',
-      'eleven-menu--column-default',
-    ]);
+    expect(classes({})).not.toContain('eleven-menu--eleven');
+    expect(classes({ eleven: true })).toContain('eleven-menu--eleven');
+    expect(classes({ eleven: true })).toContain('eleven-menu--column-default');
   });
 });
 

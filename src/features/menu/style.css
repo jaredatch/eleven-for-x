@@ -107,3 +107,74 @@ html.eleven-menu--column-icons header[role="banner"]:has(nav a [dir]:not([aria-l
       center / contain no-repeat;
   }
 }
+
+/* X's new client: scoped to data-eleven-client="new" so nothing here can match on the old one.
+   Left-menu items are direct links inside [data-app-frame-nav] nav[aria-label]. */
+html[data-eleven-client="new"].eleven-menu--explore
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a[href="/explore"],
+html[data-eleven-client="new"].eleven-menu--chat
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a:is([href="/i/chat"], [href="/messages"]),
+html[data-eleven-client="new"].eleven-menu--calls
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a[href="/i/calls"],
+html[data-eleven-client="new"].eleven-menu--premium
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a:is([href="/i/premium"], [href^="/i/premium_sign_up"], [href^="/i/verified-orgs"]),
+html[data-eleven-client="new"].eleven-menu--money
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a[href="/i/money"],
+html[data-eleven-client="new"].eleven-menu--creator-studio
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a[href^="/i/jf/creators/studio"],
+html[data-eleven-client="new"].eleven-menu--articles
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a[href="/compose/articles"],
+html[data-eleven-client="new"].eleven-menu--history
+  :is([data-app-frame-nav] nav[aria-label], [role="menu"])
+  a[href="/i/history"] {
+  display: none !important;
+}
+
+/* Rows in the More menu ([role="menu"]) each sit in their own single-child wrapper div. */
+html[data-eleven-client="new"].eleven-menu--explore
+  [role="menu"]
+  div:has(> a[href="/explore"]:only-child),
+html[data-eleven-client="new"].eleven-menu--chat
+  [role="menu"]
+  div:has(> a[href="/i/chat"]:only-child, > a[href="/messages"]:only-child),
+html[data-eleven-client="new"].eleven-menu--calls
+  [role="menu"]
+  div:has(> a[href="/i/calls"]:only-child),
+html[data-eleven-client="new"].eleven-menu--premium
+  [role="menu"]
+  div:has(
+    > a[href="/i/premium"]:only-child,
+    > a[href^="/i/premium_sign_up"]:only-child,
+    > a[href^="/i/verified-orgs"]:only-child
+  ),
+html[data-eleven-client="new"].eleven-menu--money
+  [role="menu"]
+  div:has(> a[href="/i/money"]:only-child),
+html[data-eleven-client="new"].eleven-menu--creator-studio
+  [role="menu"]
+  div:has(> a[href^="/i/jf/creators/studio"]:only-child),
+html[data-eleven-client="new"].eleven-menu--articles
+  [role="menu"]
+  div:has(> a[href="/compose/articles"]:only-child),
+html[data-eleven-client="new"].eleven-menu--history
+  [role="menu"]
+  div:has(> a[href="/i/history"]:only-child) {
+  display: none !important;
+}
+
+/* Chat's window in the floating dock, found by its launcher icon so Grok stays and the whole
+   window (launcher, unread badge and panel) hides together. */
+html[data-eleven-client="new"].eleven-menu--chat-drawer
+  [data-slot="xds-dock"]
+  [data-slot="xds-dock-window"]:has(
+    [data-slot="xds-dock-launcher"] :is(svg[data-icon="icon-chat"], use[href="#icon-chat"])
+  ) {
+  display: none !important;
+}
