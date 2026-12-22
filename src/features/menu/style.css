@@ -178,3 +178,23 @@ html[data-eleven-client="new"].eleven-menu--chat-drawer
   ) {
   display: none !important;
 }
+
+/* Icons width: flip X's own flag on the sidebar element, so X draws its own icon-only menu and
+   the Eleven link (core.css) folds with it. Select the class token (.group\/sidebar) so nothing
+   hits the group/sidebar-item links inside. */
+html[data-eleven-client="new"].eleven-menu--column-icons .group\/sidebar {
+  --x-sidebar-open: 0 !important;
+}
+
+/* Condensed width: X sizes the sidebar as calc(80px + 176px * var(--x-sidebar-expanded)), so a
+   smaller expanded width narrows the full menu while staying 80px whenever X itself shows icons
+   only (--x-sidebar-expanded = 0). Nav padding is 24px across; Creator Studio's row content is
+   200px, Notifications' 187px. */
+html[data-eleven-client="new"].eleven-menu--column-condensed .group\/sidebar {
+  width: calc(80px + 148px * var(--x-sidebar-expanded, 0)) !important;
+}
+
+html[data-eleven-client="new"].eleven-menu--column-condensed.eleven-menu--creator-studio
+  .group\/sidebar {
+  width: calc(80px + 136px * var(--x-sidebar-expanded, 0)) !important;
+}

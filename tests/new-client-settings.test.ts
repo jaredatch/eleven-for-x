@@ -165,7 +165,7 @@ describe('the Eleven link in the menu', () => {
     expect(nav.dataset.elevenHover).toBeUndefined();
   });
 
-  it('can be hidden there with menu.eleven while column width stays default', async () => {
+  it('can be hidden there with menu.eleven while column width stays condensed', async () => {
     vi.doUnmock('../src/features/index.ts');
     vi.resetModules();
     const { features } = await import('../src/features/index.ts');
@@ -179,7 +179,7 @@ describe('the Eleven link in the menu', () => {
       ).classes.filter((name) => name.startsWith('eleven-menu'));
     expect(classes({})).not.toContain('eleven-menu--eleven');
     expect(classes({ eleven: true })).toContain('eleven-menu--eleven');
-    expect(classes({ eleven: true })).toContain('eleven-menu--column-default');
+    expect(classes({ eleven: true })).toContain('eleven-menu--column-condensed');
   });
 });
 
