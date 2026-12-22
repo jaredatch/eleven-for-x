@@ -49,6 +49,8 @@ html {
 }
 
 html.eleven {
+  /* A folded post's line on the new client: 10px, a 20px line of text, 10px, a 1px border. */
+  --eleven-line-height: 41px;
   --eleven-border: rgba(128, 128, 128, 0.25);
   --eleven-post-hover: rgba(128, 128, 128, 0.06);
   --eleven-secondary: rgb(113, 118, 123);
@@ -121,6 +123,12 @@ html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open]) {
 }
 
 html.eleven [role="article"][data-eleven-collapsed]:not([data-eleven-open])::after {
+  /* One line whatever it says: the height is also given to posts X is still adding (early.ts). */
+  box-sizing: border-box;
+  height: var(--eleven-line-height);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   /* Where a post's text starts: past its padding, the 40px avatar and the 8px gap. */
   padding-inline: calc(var(--spacing-horizontal, 16px) + 48px) var(--spacing-horizontal, 16px);
   border-bottom-color: var(--x-border-divider, var(--eleven-border));
@@ -152,8 +160,9 @@ html.eleven
 }
 
 /* X measures a row and ignores one with no height, which leaves its old height as a gap. A row
-   with anything left to see is taller than this already, so it keeps its own height. */
-html.eleven li[data-index]:has([role="article"]:is([data-eleven-hidden], [data-eleven-grouped])) {
+   with anything to see is taller than this already. For every row with a post, since a post can
+   be out of sight before it has any of Eleven's attributes (early.ts). */
+html.eleven li[data-index]:has([role="article"]) {
   min-height: 1px;
 }
 
