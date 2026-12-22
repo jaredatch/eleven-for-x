@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '../src/core/bridge.ts';
 import { h } from '../src/core/dom.ts';
+import type { StoredSettings } from '../src/core/settings.ts';
 import { focusedPost, post, row, timeline } from './helpers/x-new.ts';
 import {
   entry,
@@ -51,7 +52,7 @@ const line = (id: string) =>
   document.querySelector<HTMLElement>(`[data-href$="/status/${id}"]`)?.dataset.elevenCollapsed;
 
 /** Opens a page of a client directly, with both of Eleven's scripts on it. */
-async function open(client: 'new' | 'old', path: string, enabled = true) {
+async function open(client: 'new' | 'old', path: string, settings: StoredSettings = {}) {
   for (const target of [document, window]) {
     const add = target.addEventListener;
     const spy = vi.spyOn(target, 'addEventListener').mockImplementation(((
@@ -80,7 +81,7 @@ async function open(client: 'new' | 'old', path: string, enabled = true) {
     root.setAttribute('data-app-env', 'prod');
     root.setAttribute('data-app-version', 'a1b2c3');
   }
-  await chrome.storage.sync.set({ settings: enabled ? {} : { disabled: true } });
+  await chrome.storage.sync.set({ settings });
   vi.resetModules();
   const { installHooks } = await import('../src/page/hooks.ts');
   installHooks(client);
@@ -182,6 +183,16 @@ describe('on a post’s page of the new client', () => {
     expect(questions.filter((ids) => ids.includes(MISSING))).toHaveLength(asked);
   });
 
+  it('asks nothing while no feature filters posts', async () => {
+    mountReact(fake.router);
+    await open('new', `/op/status/${OP}`, {
+      features: { bots: { on: false }, 'reply-triage': { on: false } },
+    });
+    show(PLAIN);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(questions).toEqual([]);
+  });
+
   it('asks nothing about a post a response had', async () => {
     mountReact(fake.router);
     await open('new', `/op/status/${OP}`);
@@ -205,7 +216,7 @@ it.each([
 ] as const)('does nothing, given %s', async (_what, client, path, enabled) => {
   fake.add('detail', [entry(answer(PLAIN))]);
   mountReact(fake.router);
-  await open(client, path, enabled);
+  await open(client, path, enabled ? {} : { disabled: true });
   show(PLAIN);
   if (client === 'old') {
     const link = h('a', { href: `/someone/status/${PLAIN}` }, h('time'));

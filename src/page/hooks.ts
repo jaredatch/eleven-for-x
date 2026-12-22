@@ -81,14 +81,19 @@ export function installHooks(client: XClient) {
   // whose requests for more are held, and here no request has shown what those are called. So where
   // posts were supplied, any request with a cursor for the next page down is held, by any name.
   const store = client === 'new' ? new XStore() : undefined;
-  /** The pages, by path, where the store supplied posts. */
+  /** The pages where the store supplied posts. */
   const supplied = new Set<string>();
+  /** A post's page stays the same one with a photo of it open. */
+  const pageKey = () => {
+    const { name, id, path } = parseRoute(location.pathname);
+    return name === 'status' ? `status ${id}` : path;
+  };
   if (store) {
     receive<string[]>(events.postsWanted, (ids) => {
       const { tweets, users } = store.posts(ids);
       debug('Store:', tweets.length, 'posts for', ids.length, 'asked');
       if (!tweets.length) return;
-      supplied.add(location.pathname);
+      supplied.add(pageKey());
       if (users.length) send(events.users, users);
       send(events.tweets, tweets);
     });
@@ -96,7 +101,7 @@ export function installHooks(client: XClient) {
 
   /** The surface of a page the store supplied posts on. */
   function suppliedSurface(): PacedSurface | undefined {
-    if (!supplied.has(location.pathname)) return undefined;
+    if (!supplied.has(pageKey())) return undefined;
     const { name } = parseRoute(location.pathname);
     return name === 'status' ? 'replies' : name === 'search' ? 'search' : 'timeline';
   }
@@ -200,12 +205,14 @@ export function installHooks(client: XClient) {
    */
   function holdSurface(url: string, body: unknown): PacedSurface | undefined {
     try {
-      const surface = surfaceOf(operationOf(url)) ?? suppliedSurface();
+      const fromStore = suppliedSurface();
+      const surface = surfaceOf(operationOf(url)) ?? fromStore;
       if (!surface || !config.pace.includes(surface)) return undefined;
       const cursor = cursorOf(url, body);
       if (!cursor) return undefined;
-      // A first page that came with the HTML had its cursor there too.
-      if (!bottomCursors.has(cursor) && !store?.isBottom(cursor)) return undefined;
+      // A first page that came with the HTML had its cursor there too. Only then is the store
+      // asked: looking there takes long enough to notice, and X polls with new cursors all day.
+      if (!bottomCursors.has(cursor) && !(fromStore && store?.isBottom(cursor))) return undefined;
       if (held.size) return surface; // Already waiting on the reader; queue behind it.
       if (pacer.allow(Date.now())) return undefined;
       return surface;

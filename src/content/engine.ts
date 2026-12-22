@@ -205,7 +205,8 @@ function applySettings(client: XClient) {
     localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
   } catch {}
   send(events.config, config);
-  readStreamed(client === 'new' && here.enabled); // Before the features start.
+  // Before the features start, and only while one of them filters posts.
+  readStreamed(client === 'new' && config.pace.length > 0);
 
   for (const feature of features) {
     if (!feature.run) continue;
