@@ -10,7 +10,7 @@ export default defineFeature({
   options: {
     nav: { type: 'toggle', default: true, label: 'Menu item and floating button' },
     posts: { type: 'toggle', default: true, label: 'Buttons and suggestions on posts' },
-    cards: { type: 'toggle', default: true, label: 'Profile Summary on profile cards' },
+    cards: { type: 'toggle', default: true, label: 'Profile Summary on profiles and cards' },
     compose: { type: 'toggle', default: true, label: 'Image generation in the composer' },
     search: { type: 'toggle', default: true, label: 'Summaries at the top of search' },
   },

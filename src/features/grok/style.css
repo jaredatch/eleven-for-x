@@ -120,3 +120,14 @@ html[data-eleven-client="new"].eleven-grok--cards
   ) {
   display: none !important;
 }
+
+/* The same button at the top of a profile, beside search: on the old client, then the new one. The
+   Grok logo by "Show translation" isn't a button and stays. */
+html.eleven-grok--cards[data-eleven-route="profile"]
+  [data-testid="primaryColumn"]
+  button:has(path[d^="M12.745 20.54l10.97-8.19"]):not([data-testid="tweet"] *),
+html[data-eleven-client="new"].eleven-grok--cards[data-eleven-route="profile"]
+  main
+  button:has(svg[data-icon="icon-logo-grok"], use[href="#icon-logo-grok"]):not(article *) {
+  display: none !important;
+}
