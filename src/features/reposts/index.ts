@@ -5,13 +5,16 @@ import {
   treat,
   treatmentChoices,
 } from '../../core/collapse.ts';
-import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { getPeople, onPeopleChanged } from '../../core/people.ts';
+import type { Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
-import { getTweet, type Reposter, reposterOf } from '../../core/tweets.ts';
+import { getTweet, type Reposter, reposterOf, type TweetMeta } from '../../core/tweets.ts';
+import { getUser } from '../../core/users.ts';
 import { closeMenu } from '../../ui/menu.ts';
+import { xPage } from '../../x/page.ts';
 import { sel } from '../../x/selectors.ts';
+import { filterable } from '../../x/surface.ts';
 import { openRepostMenu } from './menu.ts';
 
 const hasRepostRules = () =>
@@ -22,6 +25,8 @@ export default defineFeature({
   name: 'Reposts and quotes',
   description: 'Collapse or hide reposts and quote posts in Home and lists.',
   default: false,
+  // Lists aren't filtered there yet (x/surface.ts).
+  newClient: true,
   keywords: ['retweets', 'quote tweets', 'reposted', 'filter', 'per person', 'mute reposts'],
   options: {
     reposts: {
@@ -45,32 +50,49 @@ export default defineFeature({
   }),
   note: filteredNote('reposts', ['repost or quote post', 'reposts and quote posts']),
   run(ctx) {
-    let active = false;
+    const page = xPage();
+    let route: Route | undefined;
 
-    /** The account that reposted the post in `article`, unless it is a repost of their own. */
-    const reposterIn = (article: Element, id: string): Reposter | undefined => {
-      // A repost shows the original post under a "reposted" line. X's data says who reposted it.
+    /** The account that reposted a post into this timeline, unless it is their own post. */
+    const reposterIn = (el: HTMLElement, tweet: TweetMeta): Reposter | undefined => {
+      // A repost shows the original post under a "reposted" line, which names who reposted it.
+      // Two people can repost the same post, so X's data has to be about this one.
       // Reposting your own post is just a bump, so it's left alone.
-      const reposter = article.querySelector(sel.socialContext) ? reposterOf(id) : undefined;
-      const self = reposter?.handle.toLowerCase() === getTweet(id)?.handle.toLowerCase();
-      return self ? undefined : reposter;
+      const handle = page.reposter(el);
+      if (!handle || handle.toLowerCase() === tweet.handle.toLowerCase()) return undefined;
+      const latest = reposterOf(tweet.id);
+      if (latest?.handle.toLowerCase() === handle.toLowerCase()) return latest;
+      return getUser(handle);
     };
 
-    const check = (cell: HTMLElement) => {
-      const article = cell.querySelector<HTMLElement>(sel.tweet);
-      const id = article && tweetIdOf(article);
+    /** The box with the "reposted" line at its top, which the link to a person's rule goes on. */
+    const boxOf = (el: HTMLElement) =>
+      el.matches('[role="article"]') ? el : el.querySelector<HTMLElement>(sel.tweet);
+
+    /** Whoever wrote the post quoted in this one, by X's data or by the quote's address. */
+    const quotedHandle = (el: HTMLElement, id: string) =>
+      getTweet(id)?.handle ??
+      el
+        .querySelector(`[data-href$="/status/${id}"]`)
+        ?.getAttribute('data-href')
+        ?.match(/^\/(\w+)\//)?.[1];
+
+    const check = (el: HTMLElement) => {
+      const box = boxOf(el);
+      const id = page.idOf(el);
       const tweet = id ? getTweet(id) : undefined;
-      // An ad stays as X shows it.
-      if (!active || !article || !id || tweet?.promoted) {
-        delete article?.dataset.elevenReposts;
-        return release(cell, 'reposts');
+      const here = (route?.name === 'home' || route?.name === 'list') && allowed(route);
+      // An ad stays as X shows it, and so does a post X said nothing about: it may be one.
+      if (!here || !box || !id || !tweet || tweet.promoted) {
+        delete box?.dataset.elevenReposts;
+        return release(el, 'reposts');
       }
 
-      const reposter = reposterIn(article, id);
+      const reposter = reposterIn(el, tweet);
       // Same for quoting yourself, which usually just adds to your own post.
-      const quoted = tweet?.quoteOf ? getTweet(tweet.quoteOf) : undefined;
-      const selfQuote = quoted?.handle.toLowerCase() === tweet?.handle.toLowerCase();
-      const quoter = tweet?.quoteOf && !selfQuote ? tweet.handle : undefined;
+      const quoted = tweet.quoteOf ? quotedHandle(el, tweet.quoteOf) : undefined;
+      const selfQuote = quoted?.toLowerCase() === tweet.handle.toLowerCase();
+      const quoter = tweet.quoteOf && !selfQuote ? tweet.handle : undefined;
       let treatment: Treatment = 'show';
       let label = '';
       if (reposter) {
@@ -82,28 +104,34 @@ export default defineFeature({
         label = `Quote post by @${quoter}`;
       }
       // The link to this person's rule, drawn at the end of the "reposted" line (style.css).
-      if (reposter) article.dataset.elevenReposts = `Reposts from @${reposter.handle}`;
-      else delete article.dataset.elevenReposts;
-      treat(cell, 'reposts', treatment, `${label} · show`, id);
+      if (reposter) box.dataset.elevenReposts = `Reposts from @${reposter.handle}`;
+      else delete box.dataset.elevenReposts;
+      treat(el, 'reposts', treatment, `${label} · show`, id);
     };
     const checkAll = () => {
-      for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) check(cell);
+      for (const el of document.querySelectorAll<HTMLElement>(page.post)) check(el);
     };
+    const allowed = filterable(ctx, checkAll);
 
-    // The link is the article's ::after, so a click on it lands on the article itself. So does a
-    // click on the article's side padding: the link sits inside that, on the top line (style.css
-    // puts it 8px down, 16px tall).
+    // The link is the box's ::after, so a click on it lands on the box itself. So does a click on
+    // the box's own padding, around the content that covers the rest: the link sits inside that,
+    // on the top line (style.css; it ends 24px down on the old client, 28px on the new one).
     document.addEventListener(
       'click',
       (event) => {
-        const article = event.target as HTMLElement | null;
-        if (article?.dataset?.elevenReposts === undefined) return;
-        const box = article.getBoundingClientRect();
-        const padding = Number.parseFloat(getComputedStyle(article).paddingRight) || 0;
-        if (event.clientX < box.left + padding || event.clientX > box.right - padding) return;
-        if (event.clientY > box.top + 28) return;
-        const id = tweetIdOf(article);
-        const reposter = id ? reposterIn(article, id) : undefined;
+        const box = event.target as HTMLElement | null;
+        // A click that just opened a collapsed post was for its line, drawn in the same place.
+        if (box?.dataset?.elevenReposts === undefined || event.defaultPrevented) return;
+        if (box.matches('[data-eleven-collapsed]:not([data-eleven-open])')) return;
+        const edges = box.getBoundingClientRect();
+        const style = getComputedStyle(box);
+        const side = Number.parseFloat(style.paddingRight) || 0;
+        const top = Number.parseFloat(style.paddingTop) || 0;
+        if (event.clientX < edges.left + side || event.clientX > edges.right - side) return;
+        if (event.clientY < edges.top + top || event.clientY > edges.top + 28) return;
+        const el = box.closest<HTMLElement>(page.post);
+        const tweet = el ? getTweet(page.idOf(el) ?? '') : undefined;
+        const reposter = el && tweet && reposterIn(el, tweet);
         if (!reposter) return;
         event.preventDefault();
         event.stopPropagation();
@@ -112,20 +140,20 @@ export default defineFeature({
       { capture: true, signal: ctx.signal },
     );
 
-    ctx.onRoute((route) => {
-      active = route.name === 'home' || route.name === 'list';
+    ctx.onRoute((next) => {
+      route = next;
       closeMenu();
       checkAll();
     });
     ctx.onData(checkAll);
-    ctx.watch(sel.cell, check);
+    ctx.watch(page.post, check);
     const stopListening = onPeopleChanged(checkAll);
     return () => {
       stopListening();
       closeMenu();
       releaseAll('reposts');
-      for (const article of document.querySelectorAll<HTMLElement>('[data-eleven-reposts]')) {
-        delete article.dataset.elevenReposts;
+      for (const box of document.querySelectorAll<HTMLElement>('[data-eleven-reposts]')) {
+        delete box.dataset.elevenReposts;
       }
     };
   },
