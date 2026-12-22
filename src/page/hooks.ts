@@ -20,8 +20,12 @@ import { extractEntries, extractTweets, extractUsers, operationOf } from './extr
 import { extractBottomCursors, Pacer, surfaceOf } from './pace.ts';
 import { extractPosts, PostStore } from './posts.ts';
 
-/** Installs every hook. Called once, and only on the client Eleven supports (see index.ts). */
+let installed = false;
+
+/** Installs every hook, once, and only on the client Eleven supports (see index.ts). */
 export function installHooks() {
+  if (installed) return;
+  installed = true;
   let config: PageConfig = defaultPageConfig;
   try {
     config = { ...defaultPageConfig, ...JSON.parse(localStorage.getItem(PAGE_CONFIG_KEY) ?? '{}') };

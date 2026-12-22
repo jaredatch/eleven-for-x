@@ -63,6 +63,14 @@ export function apply(next: Presentation, root = document.documentElement) {
   } catch {}
 }
 
+/** Puts back what is missing of the applied presentation, when X has wiped <html>. */
+export function reapply() {
+  const root = document.documentElement;
+  const missing = applied.classes.filter((name) => !root.classList.contains(name));
+  if (missing.length) root.classList.add(...missing);
+  if (applied.classes.length && varsStyle && !varsStyle.isConnected) root.append(varsStyle);
+}
+
 /**
  * Re-applies the last presentation synchronously at document_start, before storage has
  * answered, so X never paints un-customized.

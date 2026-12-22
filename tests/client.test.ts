@@ -17,6 +17,8 @@ function page(attrs: Record<string, string>, head = '', body = ''): Document {
 
 const NEW = { 'data-app-env': 'prod', 'data-app-version': 'a1b2c3', 'data-theme': 'dark' };
 const X_WEB = '<script src="https://abs.twimg.com/x-web/main.abc.js"></script>';
+const LANGUAGE = { 'data-app-language': 'en' };
+const PRELOAD = '<link rel="modulepreload" href="https://abs.twimg.com/x-web/x-web/entry-abc.js">';
 const RESPONSIVE =
   '<script src="https://abs.twimg.com/responsive-web/client-web/main.abc.js"></script>';
 
@@ -34,6 +36,11 @@ describe('detectClient', () => {
     // Should the old client ever carry the attributes too, its own markup still decides.
     ['the attributes, with #react-root', page(NEW, '', '<div id="react-root"></div>'), 'old'],
     ['the attributes, with a responsive-web bundle', page(NEW, RESPONSIVE), 'old'],
+    ['the shell, parsed', page(LANGUAGE, PRELOAD), 'new'],
+    ['an x-web bundle without any attribute', page({}, X_WEB), 'new'],
+    ['the language alone', page(LANGUAGE), 'old'],
+    ['the language, with the old client', page(LANGUAGE, RESPONSIVE), 'old'],
+    ['an x-web preload on the old client', page(LANGUAGE, PRELOAD + RESPONSIVE), 'old'],
   ])('%s', (_name, doc, expected) => {
     expect(detectClient(doc)).toBe(expected);
   });
