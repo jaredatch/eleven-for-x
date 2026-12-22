@@ -1,11 +1,11 @@
 import { release, releaseAll, treat } from '../../core/collapse.ts';
-import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { accountsIn, type Feed, LISTS_KEY } from '../../core/lists.ts';
 import type { Route } from '../../core/route.ts';
 import { loadStats, monthOf, statsLine } from '../../core/stats.ts';
 import { getTweet, type TweetMeta } from '../../core/tweets.ts';
-import { sel, viewerHandle } from '../../x/selectors.ts';
+import { xPage } from '../../x/page.ts';
+import { filterable, followViewer } from '../../x/surface.ts';
 
 /** The stored feed, kept across restarts so changing an option doesn't wait on storage. */
 let feed: Feed | undefined;
@@ -23,12 +23,12 @@ const reasons: Record<string, string> = {
  * Posts the reader went looking for, and people they chose to follow, are never filtered. Nor is
  * someone they may follow, when X didn't say, or an ad.
  */
-function exempt(tweet: TweetMeta, route: Route | undefined): boolean {
+function exempt(tweet: TweetMeta, route: Route | undefined, viewer?: string): boolean {
   const handle = tweet.handle.toLowerCase();
   return (
     tweet.promoted ||
     tweet.following !== false ||
-    handle === viewerHandle() ||
+    handle === viewer ||
     route?.name === 'bookmarks' ||
     (route?.name === 'status' && route.id === tweet.id) ||
     (route?.name === 'profile' && route.user?.toLowerCase() === handle)
@@ -40,6 +40,7 @@ export default defineFeature({
   name: 'Bots and AI slop',
   description: 'Posts from accounts flagged for spam or AI-written replies.',
   default: true,
+  newClient: true,
   keywords: [
     'spam',
     'bot',
@@ -88,23 +89,27 @@ export default defineFeature({
     return line ?? 'No posts filtered yet.';
   },
   run(ctx) {
+    const page = xPage();
     let route: Route | undefined;
     let flagged = accountsIn(feed, ctx.options.strictness);
 
-    const check = (cell: HTMLElement) => {
-      const article = cell.querySelector(sel.tweet);
-      const id = article && tweetIdOf(article);
-      // A repost's cell carries the original post, so this is the account whose words they are:
+    const check = (el: HTMLElement) => {
+      const id = page.idOf(el);
+      // A repost shows the original post, so this is the account whose words they are:
       // reposts of a flagged account are filtered, a real person quoting one is not.
       const tweet = id ? getTweet(id) : undefined;
       const reason = tweet && flagged.get(tweet.authorId);
-      if (!id || !tweet || !reason || exempt(tweet, route)) return release(cell, 'bots');
+      if (!id || !tweet || !reason || !allowed(route) || exempt(tweet, route, viewer())) {
+        return release(el, 'bots');
+      }
       const label = `@${tweet.handle} · ${reasons[reason] ?? 'flagged'} · show`;
-      treat(cell, 'bots', ctx.options.filtered, label, id);
+      treat(el, 'bots', ctx.options.filtered, label, id);
     };
     const checkAll = () => {
-      for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) check(cell);
+      for (const el of document.querySelectorAll<HTMLElement>(page.post)) check(el);
     };
+    const allowed = filterable(ctx, checkAll);
+    const viewer = followViewer(ctx, checkAll);
 
     const use = (next: Feed | undefined) => {
       if (ctx.signal.aborted) return;
@@ -125,7 +130,7 @@ export default defineFeature({
       checkAll();
     });
     ctx.onData(checkAll);
-    ctx.watch(sel.cell, check);
+    ctx.watch(page.post, check);
     return () => {
       chrome.storage.onChanged.removeListener(stored);
       releaseAll('bots');
