@@ -28,7 +28,9 @@ const NEW_ROW = 48;
  * measured from the last item, which moves with the menu when that is scrolled.
  */
 function onNewRow(nav: HTMLElement, event: MouseEvent): boolean {
-  const boxes = [...nav.children].map((item) => item.getBoundingClientRect());
+  // While More is open, X keeps invisible focus guards (spans) in here, after the items.
+  const items = [...nav.children].filter((item) => item.matches('a, button'));
+  const boxes = items.map((item) => item.getBoundingClientRect());
   // X leaves out items in a short window: those have no box.
   const last = boxes.filter((box) => box.height > 0).at(-1);
   if (!last) return false;
