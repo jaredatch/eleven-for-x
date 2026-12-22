@@ -16,11 +16,13 @@ import {
   send,
 } from '../core/bridge.ts';
 import { debug } from '../core/log.ts';
+import { parseRoute } from '../core/route.ts';
 import type { XClient } from '../x/client.ts';
 import { expandPosts } from './expand.ts';
 import { extractEntries, extractTweets, extractUsers, operationOf } from './extract.ts';
 import { extractBottomCursors, Pacer, surfaceOf } from './pace.ts';
 import { extractPosts, PostStore } from './posts.ts';
+import { XStore } from './store.ts';
 
 let installed = false;
 
@@ -60,7 +62,7 @@ export function installHooks(client: XClient) {
       if (surfaceOf(operation)) rememberCursors(cursors);
       // On the new client posts are only filtered where X's requests are paced (x/surface.ts), by
       // the page they are on. Should X rename one of those requests, its next pages couldn't be
-      // held: its posts then go unread, and so stay as X shows them.
+      // held: its posts then go unread here (see `supplied` for the one other way in).
       else if (client === 'new' && cursors.length) return;
       const tweets = extractTweets(response);
       debug(operation, tweets.length, 'tweets');
@@ -73,6 +75,30 @@ export function installHooks(client: XClient) {
     } catch (error) {
       console.warn('[eleven] could not read', operation, error);
     }
+  }
+
+  // Posts that came without a request, from X's own store (store.ts). Filtering is only for pages
+  // whose requests for more are held, and here no request has shown what those are called. So where
+  // posts were supplied, any request with a cursor for the next page down is held, by any name.
+  const store = client === 'new' ? new XStore() : undefined;
+  /** The pages, by path, where the store supplied posts. */
+  const supplied = new Set<string>();
+  if (store) {
+    receive<string[]>(events.postsWanted, (ids) => {
+      const { tweets, users } = store.posts(ids);
+      debug('Store:', tweets.length, 'posts for', ids.length, 'asked');
+      if (!tweets.length) return;
+      supplied.add(location.pathname);
+      if (users.length) send(events.users, users);
+      send(events.tweets, tweets);
+    });
+  }
+
+  /** The surface of a page the store supplied posts on. */
+  function suppliedSurface(): PacedSurface | undefined {
+    if (!supplied.has(location.pathname)) return undefined;
+    const { name } = parseRoute(location.pathname);
+    return name === 'status' ? 'replies' : name === 'search' ? 'search' : 'timeline';
   }
 
   type Variables = Record<string, unknown>;
@@ -174,10 +200,12 @@ export function installHooks(client: XClient) {
    */
   function holdSurface(url: string, body: unknown): PacedSurface | undefined {
     try {
-      const surface = surfaceOf(operationOf(url));
+      const surface = surfaceOf(operationOf(url)) ?? suppliedSurface();
       if (!surface || !config.pace.includes(surface)) return undefined;
       const cursor = cursorOf(url, body);
-      if (!cursor || !bottomCursors.has(cursor)) return undefined;
+      if (!cursor) return undefined;
+      // A first page that came with the HTML had its cursor there too.
+      if (!bottomCursors.has(cursor) && !store?.isBottom(cursor)) return undefined;
       if (held.size) return surface; // Already waiting on the reader; queue behind it.
       if (pacer.allow(Date.now())) return undefined;
       return surface;
