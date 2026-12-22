@@ -185,8 +185,8 @@ html[data-eleven-client="new"].eleven-menu--column-icons [data-app-frame-nav] > 
   --x-sidebar-open: 0 !important;
 }
 
-/* Condensed: capped to its widest item, which index.ts measures (211px is that in English, until
+/* Condensed: capped to its widest item, which index.ts measures (212px is that in English, until
    it has). A cap, so X's icons-only menu keeps the width X gives it. */
 html[data-eleven-client="new"].eleven-menu--column-condensed [data-app-frame-nav] > div {
-  max-width: var(--eleven-menu-width, 211px) !important;
+  max-width: var(--eleven-menu-width, 212px) !important;
 }
