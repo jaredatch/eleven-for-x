@@ -178,9 +178,10 @@ const sampleTweet = (id: string) => ({
   legacy: { full_text: `post ${id}`, conversation_id_str: id },
 });
 
-async function flushMicrotasks() {
-  for (let i = 0; i < 4; i++) await Promise.resolve();
-}
+/** The real one, also while a test has its timers faked. */
+const later = setTimeout;
+/** Until a response has been read: how many turns that takes depends on the Node version. */
+const responseRead = () => new Promise((resolve) => later(resolve, 0));
 
 /** Exhausts the pacer through new-client fetch requests on one operation and returns the next cursor. */
 async function exhaustFetchPacer(
@@ -206,7 +207,7 @@ async function exhaustFetchPacer(
     } else {
       await window.fetch(apiUrl(operation, vars), { method: 'GET' });
     }
-    await flushMicrotasks();
+    await responseRead();
   };
 
   const topCursor = `${prefix}-top`;
@@ -236,7 +237,7 @@ describe('new-client fetch hooks', () => {
     );
     expect(searchResponse.bodyUsed).toBe(false);
     expect(await searchResponse.json()).toEqual(searchPayload);
-    await flushMicrotasks();
+    await responseRead();
 
     expect(tweets.map((t) => t.id)).toEqual(['101']);
 
@@ -253,7 +254,7 @@ describe('new-client fetch hooks', () => {
     });
     expect(followingResponse.bodyUsed).toBe(false);
     expect(await followingResponse.json()).toEqual(followingPayload);
-    await flushMicrotasks();
+    await responseRead();
 
     expect(tweets.map((t) => t.id)).toEqual(['101', '202']);
     expect(entries.flatMap((e) => e.ids)).toEqual(['202']);
@@ -449,7 +450,7 @@ describe('new-client fetch hooks', () => {
 
     // Releasing afterwards never sends the aborted request or emits a duplicate clear.
     send(events.paceRelease);
-    await flushMicrotasks();
+    await responseRead();
     expect(counts().fetch).toBe(sent);
     expect(pace.cleared()).toBe(1);
   });
@@ -561,7 +562,7 @@ describe('new-client fetch hooks', () => {
       await expect(heldPromise).rejects.toBe('unmounted');
 
       vi.advanceTimersByTime(500);
-      await flushMicrotasks();
+      await responseRead();
       expect(counts().fetch).toBe(sent);
       expect(pace.cleared()).toBe(1);
       expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
