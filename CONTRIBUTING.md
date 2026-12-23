@@ -4,7 +4,7 @@ Thanks for looking. Bug reports, fixes and ideas are all welcome. For anything b
 
 ## Setup
 
-You need Node 22.22.2 or later (24 recommended), and Firefox or Chrome.
+You need Node 24 (24.15 or later), and Firefox or Chrome.
 
 ```sh
 git clone https://github.com/jaredatch/eleven-for-x.git

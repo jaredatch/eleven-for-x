@@ -269,7 +269,7 @@ Found a bug, or something X changed that Eleven hasn't caught up with? [Open an 
 
 ## Install from source
 
-You can build Eleven yourself instead of installing it from a store. It takes about a minute, and you need Node 22.22.2 or later (24 recommended).
+You can build Eleven yourself instead of installing it from a store. It takes about a minute, and you need Node 24 (24.15 or later).
 
 ```sh
 git clone https://github.com/jaredatch/eleven-for-x.git
