@@ -195,7 +195,7 @@ There's a search box at the top. Rows that are hard to picture have a small `?` 
 
 In recent years some people had their X accounts suspended after using extensions that sent their own requests to X or acted on their behalf. Eleven does neither. Hard pass. Here's the full list of what it does, including the parts that go beyond reading.
 
-**It reads.** X's page asks X's servers for posts. Eleven sits in the page and reads those same responses as they arrive, which is how it knows an account's age or whether a post is a repost. It never asks X for anything itself. (It can open X.com in a tab: once after you install it, and when you click "Open settings" from another site. That's the same as you opening it.)
+**It reads.** X's page asks X's servers for posts. Eleven sits in the page and reads those same responses as they arrive, which is how it knows an account's age or whether a post is a repost. On X's new client some posts can arrive with the page itself instead, so Eleven looks those up in what X's code already has in memory, without changing anything there. It never asks X for anything itself. (It can open X.com in a tab: once after you install it, and when you click "Open settings" from another site. That's the same as you opening it.)
 
 **It never acts on your account.** It never likes, follows, blocks, mutes, or posts. Eleven presses something of X's in only two places, and neither touches your account. Open Home on Following (off by default) selects X's Following tab when Home opens on For you, the same tab switch you would make. And after you pick one of Eleven's rows in the Share menu, it closes the menu with an Escape key event.
 
