@@ -4,6 +4,8 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-23
+
 ### X's new client
 
 X is moving accounts to a rewritten web client. Until now Eleven switched itself off there. It now runs on both, starting with the parts that matter most:
@@ -12,6 +14,7 @@ X is moving accounts to a rewritten web client. Until now Eleven switched itself
 - **Grok** hidden in the menu, on posts, on profiles and on profile cards.
 - **Left menu** items and the floating chat button can be hidden, and the menu can be condensed or icons-only.
 - Eleven's own link in X's menu, and its settings. What hasn't made the move says "Not on X's new version yet", and anything you had set for it is kept.
+- On the new client some posts can arrive with the page itself. Eleven reads those from what X's code already has in memory. It still sends nothing to X, and the README and privacy page now say this too.
 
 ### Interface
 
@@ -92,6 +95,7 @@ The first public release, for Firefox 142+ and Chrome 123+ on desktop.
 - Eleven supports X's current web client. On the rewritten client X is rolling out, it switches itself off and says so.
 - Eleven does not hide or filter ads.
 
-[Unreleased]: https://github.com/jaredatch/eleven-for-x/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/jaredatch/eleven-for-x/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.2.0
 [1.1.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.1.0
 [1.0.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.0.0
