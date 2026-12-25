@@ -28,7 +28,7 @@ export function menuEditor(menu: MenuId, vis: (hidden: boolean) => HTMLElement):
     },
     'Restore X’s menu',
   );
-  const labels = new Map(menuRows[menu].map((row) => [row.id, row.label]));
+  const byId = new Map(menuRows[menu].map((row) => [row.id, row]));
   const setOrder = (order: string[]) =>
     updateMenus((menus) => ({ ...menus, [menu]: { ...menus[menu], order } }));
 
@@ -38,7 +38,8 @@ export function menuEditor(menu: MenuId, vis: (hidden: boolean) => HTMLElement):
     const hidden = new Set(prefs?.hidden ?? []);
     list.replaceChildren(
       ...order.map((id, i) => {
-        const label = labels.get(id) ?? id;
+        const info = byId.get(id);
+        const label = info?.label ?? id;
         const off = hidden.has(id);
         const grip = h(
           'button',
@@ -70,7 +71,12 @@ export function menuEditor(menu: MenuId, vis: (hidden: boolean) => HTMLElement):
                   return { ...menus, [menu]: { ...menus[menu], hidden: [...now] } };
                 }),
             },
-            h('span', { class: 'text' }, h('span', { class: 'lbl' }, label)),
+            h(
+              'span',
+              { class: 'text' },
+              h('span', { class: 'lbl' }, label),
+              info?.note && h('span', { class: 'desc' }, info.note),
+            ),
             vis(off),
           ),
         );

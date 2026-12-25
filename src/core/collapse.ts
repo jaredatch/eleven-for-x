@@ -33,7 +33,7 @@ import { recheck } from './dom.ts';
 import { type Early, meet, setEarly } from './early.ts';
 import { arrange, forgetRuns, openRun, pruneRuns, type Run, runOf, splitRun } from './runs.ts';
 import { countFiltered } from './stats.ts';
-import { getTweet } from './tweets.ts';
+import { getTweet, type TweetMeta } from './tweets.ts';
 
 export type Treatment = 'show' | 'collapse' | 'hide';
 
@@ -70,6 +70,88 @@ export function filtered(): Filtered[] {
 
 /** Whether the reader has a filtered post back, from the list or from its collapsed line. */
 export const isShown = (id: string) => restored.has(id) || expanded.has(id);
+
+/** Data-only check registered by a filter for whether it would fold post `id` on this page. */
+export type FilterJudge = (id: string) => boolean;
+
+const judges = new Map<string, FilterJudge>();
+
+/**
+ * Registers a filter's data-only check for whether it would collapse or hide post `id` on the
+ * current page. Used when another feature needs the verdict for posts X has not mounted yet.
+ */
+export function registerJudge(owner: string, judge: FilterJudge): () => void {
+  judges.set(owner, judge);
+  return () => {
+    if (judges.get(owner) === judge) judges.delete(owner);
+  };
+}
+
+/** Whether any running filter would fold post `id` now, and the reader has not brought it back. */
+export function wouldFold(id: string): boolean {
+  if (isShown(id)) return false;
+  for (const judge of judges.values()) if (judge(id)) return true;
+  return false;
+}
+
+export interface SkipOptions {
+  fold: (id: string) => boolean;
+  shown: (id: string) => boolean;
+  post: (id: string) => Pick<TweetMeta, 'id' | 'handle' | 'replyToId' | 'promoted'> | undefined;
+  about?: string;
+  viewer?: string;
+}
+
+/**
+ * Which posts in one reply module to leave out: any post a filter would fold, and the answers
+ * under it (mirroring `hideAnswers`). The focal post, ads, shown/restored posts, and the reader's
+ * own replies stay, and so does everything below one of the reader's replies.
+ */
+export function skippedInModule(ids: readonly string[], opts: SkipOptions): string[] {
+  const skipped: string[] = [];
+  let root: string | undefined;
+  const chain = new Set<string>();
+  const viewer = opts.viewer?.toLowerCase();
+
+  for (const id of ids) {
+    const meta = opts.post(id);
+    if (opts.fold(id)) {
+      skipped.push(id);
+      chain.clear();
+      root = id;
+      chain.add(id);
+      continue;
+    }
+    if (
+      root &&
+      meta?.replyToId &&
+      chain.has(meta.replyToId) &&
+      meta.id !== opts.about &&
+      meta.handle.toLowerCase() !== viewer &&
+      !opts.shown(id) &&
+      !meta.promoted
+    ) {
+      skipped.push(id);
+      chain.add(id);
+      continue;
+    }
+    root = undefined;
+    chain.clear();
+  }
+  return skipped;
+}
+
+/** Which posts across reply modules on the current page would be folded or hidden as answers. */
+export function skippedReplies(modules: readonly (readonly string[])[], about?: string): string[] {
+  const opts: SkipOptions = {
+    fold: wouldFold,
+    shown: isShown,
+    post: getTweet,
+    about,
+    viewer: xPage().viewer(),
+  };
+  return modules.flatMap((ids) => skippedInModule(ids, opts));
+}
 
 const shownListeners = new Set<(id: string) => void>();
 

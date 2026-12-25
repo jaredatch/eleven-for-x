@@ -760,7 +760,7 @@ export const previews: Readonly<Record<string, Preview>> = {
       ),
   },
   markdown: {
-    caption: 'In a post’s Share menu (the last button under any post).',
+    caption: 'In a post’s Share menu. On a post’s own page, two more rows include the replies.',
     draw: () =>
       wrap(
         dot(30, 18, 10),

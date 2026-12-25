@@ -92,6 +92,10 @@ export interface MarkdownAsk {
   focal?: string;
   /** Write the Markdown, not only say what it would be. */
   build: boolean;
+  /** Include the loaded replies under the focal post. */
+  replies?: boolean;
+  /** Ids of replies (and answers to them) to leave out as filtered. */
+  skip?: string[];
 }
 
 export function send(name: string, detail?: unknown) {

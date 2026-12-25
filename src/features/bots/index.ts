@@ -1,4 +1,4 @@
-import { release, releaseAll, treat } from '../../core/collapse.ts';
+import { registerJudge, release, releaseAll, treat } from '../../core/collapse.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { accountsIn, type Feed, LISTS_KEY } from '../../core/lists.ts';
 import type { Route } from '../../core/route.ts';
@@ -93,16 +93,21 @@ export default defineFeature({
     let route: Route | undefined;
     let flagged = accountsIn(feed, ctx.options.strictness);
 
-    const check = (el: HTMLElement) => {
-      const id = page.idOf(el);
+    /** The post and reason when this feature folds `id` on the current page. */
+    const verdict = (id: string | undefined): { tweet: TweetMeta; reason: string } | undefined => {
       // A repost shows the original post, so this is the account whose words they are:
       // reposts of a flagged account are filtered, a real person quoting one is not.
       const tweet = id ? getTweet(id) : undefined;
       const reason = tweet && flagged.get(tweet.authorId);
-      if (!id || !tweet || !reason || !allowed(route) || exempt(tweet, route, viewer())) {
-        return release(el, 'bots');
-      }
-      const label = `@${tweet.handle} · ${reasons[reason] ?? 'flagged'} · show`;
+      if (!tweet || !reason || !allowed(route) || exempt(tweet, route, viewer())) return undefined;
+      return { tweet, reason };
+    };
+
+    const check = (el: HTMLElement) => {
+      const id = page.idOf(el);
+      const hit = verdict(id);
+      if (!id || !hit) return release(el, 'bots');
+      const label = `@${hit.tweet.handle} · ${reasons[hit.reason] ?? 'flagged'} · show`;
       treat(el, 'bots', ctx.options.filtered, label, id);
     };
     const checkAll = () => {
@@ -110,6 +115,8 @@ export default defineFeature({
     };
     const allowed = filterable(ctx, checkAll);
     const viewer = followViewer(ctx, checkAll);
+    const stopJudging = registerJudge('bots', (id) => Boolean(verdict(id)));
+    ctx.signal.addEventListener('abort', stopJudging, { once: true });
 
     const use = (next: Feed | undefined) => {
       if (ctx.signal.aborted) return;
@@ -132,6 +139,7 @@ export default defineFeature({
     ctx.onData(checkAll);
     ctx.watch(page.post, check);
     return () => {
+      stopJudging();
       chrome.storage.onChanged.removeListener(stored);
       releaseAll('bots');
     };

@@ -230,7 +230,7 @@ export const pages: readonly Page[] = [
           {
             custom: 'shareMenu',
             label: 'Share menu',
-            keywords: 'chat copy link bookmark markdown',
+            keywords: 'chat copy link bookmark markdown replies',
           },
         ],
         link: {

@@ -42,8 +42,20 @@ describe('identify', () => {
   });
 
   it('knows the rows Eleven adds to the Share menu', () => {
-    const share = [icon('M12 4c-4.418 0-8 3.582-8 8 0 1.268'), { paths: ['x'], eleven: 'save' }];
-    expect(identify('share', share)).toEqual(['chat', 'markdownSave']);
+    const share = [
+      icon('M12 4c-4.418 0-8 3.582-8 8 0 1.268'),
+      { paths: ['x'], eleven: 'copy' },
+      { paths: ['x'], eleven: 'save' },
+      { paths: ['x'], eleven: 'copy-replies' },
+      { paths: ['x'], eleven: 'save-replies' },
+    ];
+    expect(identify('share', share)).toEqual([
+      'chat',
+      'markdownCopy',
+      'markdownSave',
+      'markdownCopyReplies',
+      'markdownSaveReplies',
+    ]);
   });
 });
 
@@ -74,6 +86,30 @@ describe('arrange', () => {
       'hiddenReplies',
     ]);
   });
+
+  it('hides and reorders the Markdown with-replies rows in the Share menu', () => {
+    const shareIds = identify('share', [
+      icon('M12 4c-4.418 0-8 3.582-8 8'),
+      icon('M18.36 5.64c-1.95-1.96'),
+      { paths: ['x'], eleven: 'copy' },
+      { paths: ['x'], eleven: 'save' },
+      { paths: ['x'], eleven: 'copy-replies' },
+      { paths: ['x'], eleven: 'save-replies' },
+    ]);
+    const arranged = arrange('share', shareIds, {
+      order: ['markdownCopyReplies', 'copyLink'],
+      hidden: ['markdownSaveReplies'],
+    });
+    expect(arranged.order.map((i) => shareIds[i])).toEqual([
+      'markdownCopyReplies',
+      'copyLink',
+      'chat',
+      'markdownCopy',
+      'markdownSave',
+      'markdownSaveReplies',
+    ]);
+    expect(arranged.hidden).toEqual([5]);
+  });
 });
 
 describe('stored menus', () => {
@@ -84,6 +120,8 @@ describe('stored menus', () => {
       'copyLink',
       'bookmarkFolder',
       'markdownSave',
+      'markdownCopyReplies',
+      'markdownSaveReplies',
     ]);
   });
 
@@ -91,10 +129,14 @@ describe('stored menus', () => {
     expect(
       validMenus({
         post: { hidden: ['lists', 'lists', 'nope', 7], order: 'x' },
-        share: { hidden: [] },
+        share: { hidden: ['markdownSaveReplies'], order: ['markdownCopyReplies', 'copyLink'] },
         other: { hidden: ['chat'] },
       }),
-    ).toEqual({ post: { hidden: ['lists'] } });
+    ).toEqual({
+      post: { hidden: ['lists'] },
+      share: { hidden: ['markdownSaveReplies'], order: ['markdownCopyReplies', 'copyLink'] },
+    });
+    expect(validMenus({ share: { hidden: [] } })).toEqual({});
     expect(validMenus(null)).toEqual({});
   });
 });

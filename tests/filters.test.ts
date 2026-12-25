@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { wouldFold } from '../src/core/collapse.ts';
 import { h } from '../src/core/dom.ts';
 import type { Feature, FeatureContext, OptionSchema, OptionValue } from '../src/core/feature.ts';
 import { LISTS_KEY } from '../src/core/lists.ts';
@@ -157,6 +158,40 @@ describe('Reply triage', () => {
     const facts = { blueVerified: true, authorFollowing: 5000 };
     expect(folded(await triage(facts, { ratio: true }))).toBe(false);
   });
+
+  it('registers a judge that agrees with check, including for unmounted replies, and unregisters on stop', async () => {
+    const root = post();
+    const unverified = post({ replyToId: root.id });
+    const verified = post({ replyToId: root.id, blueVerified: true });
+    const ad = post({ replyToId: root.id, promoted: true });
+    const unmounted = post({ replyToId: root.id });
+    const ancestor = post();
+    const route: Route = {
+      name: 'status',
+      path: `/${root.handle}/status/${root.id}`,
+      user: root.handle,
+      id: root.id,
+    };
+
+    // Only mount root, unverified, verified, ad; keep unmounted and ancestor data-only.
+    addTweets([unmounted, ancestor]);
+    const mounted = [root, unverified, verified, ad];
+    const datasets = await run(replyTriage, route, mounted);
+
+    mounted.forEach((p, i) => {
+      expect(wouldFold(p.id)).toBe(folded(datasets[i]));
+    });
+    expect(wouldFold(unverified.id)).toBe(true);
+    expect(wouldFold(verified.id)).toBe(false);
+    expect(wouldFold(ad.id)).toBe(false);
+    expect(wouldFold(root.id)).toBe(false);
+    expect(wouldFold(unmounted.id)).toBe(true);
+    expect(wouldFold(ancestor.id)).toBe(false);
+
+    stop();
+    expect(wouldFold(unverified.id)).toBe(false);
+    expect(wouldFold(unmounted.id)).toBe(false);
+  });
 });
 
 describe('Bots and AI slop', () => {
@@ -180,6 +215,43 @@ describe('Bots and AI slop', () => {
 
   it('leaves an ad alone', async () => {
     expect(folded(await flagged({ promoted: true }))).toBe(false);
+  });
+
+  it('registers a judge that agrees with check, including for unmounted posts, and unregisters on stop', async () => {
+    const root = post();
+    const spammer = post({ replyToId: root.id });
+    const friend = post({ replyToId: root.id, following: true });
+    const ad = post({ replyToId: root.id, promoted: true });
+    const unmountedSpam = post({ replyToId: root.id });
+    const list = {
+      source: 'https://example.com',
+      reason: 'spam',
+      strict: [spammer.authorId, friend.authorId, ad.authorId, unmountedSpam.authorId].join('\n'),
+      rest: '',
+    };
+    await chrome.storage.local.set({ [LISTS_KEY]: { version: 1, updated: 'now', lists: [list] } });
+    addTweets([unmountedSpam]);
+    const route: Route = {
+      name: 'status',
+      path: `/${root.handle}/status/${root.id}`,
+      user: root.handle,
+      id: root.id,
+    };
+
+    const mounted = [root, spammer, friend, ad];
+    const datasets = await run(bots, route, mounted);
+
+    mounted.forEach((p, i) => {
+      expect(wouldFold(p.id)).toBe(folded(datasets[i]));
+    });
+    expect(wouldFold(spammer.id)).toBe(true);
+    expect(wouldFold(friend.id)).toBe(false);
+    expect(wouldFold(ad.id)).toBe(false);
+    expect(wouldFold(unmountedSpam.id)).toBe(true);
+
+    stop();
+    expect(wouldFold(spammer.id)).toBe(false);
+    expect(wouldFold(unmountedSpam.id)).toBe(false);
   });
 });
 

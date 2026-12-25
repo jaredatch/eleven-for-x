@@ -39,8 +39,11 @@ export function installHooks(client: XClient) {
 
   // Posts in full, for "Copy as Markdown": kept here and written out when the reader asks.
   const posts = new PostStore();
-  receive<MarkdownAsk>(events.markdownAsk, ({ id, focal, build }) => {
-    send(events.markdownAnswer, posts.answer(id, focal, build));
+  receive<MarkdownAsk>(events.markdownAsk, ({ id, focal, build, replies, skip }) => {
+    send(
+      events.markdownAnswer,
+      posts.answer(id, focal, build, replies ? { replies: true, skip } : undefined),
+    );
   });
 
   // Responses from these operations carry the tweets features care about. A pattern, so that a

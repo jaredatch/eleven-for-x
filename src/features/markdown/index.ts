@@ -1,4 +1,5 @@
 import { ask, events, type MarkdownAsk } from '../../core/bridge.ts';
+import { skippedReplies } from '../../core/collapse.ts';
 import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import type { MarkdownKind } from '../../core/markdown.ts';
@@ -25,12 +26,14 @@ function sharedPost(button: Element | null | undefined): string | undefined {
   return article ? tweetIdOf(article) : undefined;
 }
 
+type MarkdownAction = 'copy' | 'save' | 'copy-replies' | 'save-replies';
+
 /** A copy of one of X's rows with another icon and label, or nothing if rows have changed. */
 function row(
   template: Element,
   icon: string,
   label: string,
-  how: 'copy' | 'save',
+  how: MarkdownAction,
 ): HTMLElement | undefined {
   const item = template.cloneNode(true) as HTMLElement;
   const paths = item.querySelectorAll('path');
@@ -69,9 +72,19 @@ export default defineFeature({
   id: 'markdown',
   name: 'Copy as Markdown',
   description:
-    'Adds Copy as Markdown and Save as Markdown to a post’s Share menu: the post, its whole thread from the thread’s page, or an article.',
+    'Adds Copy and Save as Markdown to a post’s Share menu: the post, its thread or article, and on a post’s own page, the loaded replies too.',
   default: true,
-  keywords: ['share', 'export', 'thread', 'article', 'clipboard', 'download', 'md', 'notes'],
+  keywords: [
+    'share',
+    'export',
+    'thread',
+    'article',
+    'replies',
+    'clipboard',
+    'download',
+    'md',
+    'notes',
+  ],
   page: () => ({ markdown: true }),
   run(ctx) {
     // Which menu opens is known from the button that was pressed.
@@ -118,37 +131,72 @@ export default defineFeature({
       );
       if (!id || !template) return;
       const route = parseRoute(location.pathname);
+      const focal = route.name === 'status' && route.id ? route.id : undefined;
       const question = (build: boolean): MarkdownAsk => ({
         id,
         build,
-        ...(route.name === 'status' && route.id ? { focal: route.id } : {}),
+        ...(focal ? { focal } : {}),
       });
-      const answer = (build: boolean) =>
-        ask<MarkdownAnswer>(events.markdownAsk, events.markdownAnswer, question(build));
+      const answer = (build: boolean, extra?: Pick<MarkdownAsk, 'replies' | 'skip'>) =>
+        ask<MarkdownAnswer>(events.markdownAsk, events.markdownAnswer, {
+          ...question(build),
+          ...extra,
+        });
       const known = answer(false);
       if (!known) return; // Loaded before the feature was on; a reload brings it.
 
-      const act = (how: 'copy' | 'save') => async () => {
+      const act = (how: MarkdownAction) => async () => {
+        const copy = how === 'copy' || how === 'copy-replies';
+        const withReplies = how === 'copy-replies' || how === 'save-replies';
         const menu = dropdown.closest('[role="menu"]');
-        const built = answer(true);
-        if (menu) closeMenu(menu);
-        if (!built?.markdown) return;
+        let closed = false;
+        const close = () => {
+          if (closed || !menu) return;
+          closed = true;
+          closeMenu(menu);
+        };
         try {
-          if (how === 'copy') await navigator.clipboard.writeText(built.markdown);
+          let built: MarkdownAnswer | undefined;
+          if (withReplies) {
+            const latest = answer(false);
+            const skip = latest?.replies ? skippedReplies(latest.replies, focal) : [];
+            built = answer(true, { replies: true, skip });
+          } else {
+            built = answer(true);
+          }
+          close();
+          if (!built?.markdown) return;
+          if (copy) await navigator.clipboard.writeText(built.markdown);
           else save(built.fileName ?? 'post.md', built.markdown);
-          const done = `${DONE[built.kind]} ${how === 'copy' ? 'copied' : 'saved'} as Markdown`;
+          const n = built.replyCount ?? 0;
+          const withPart = withReplies && n > 0 ? ` and ${n} ${n === 1 ? 'reply' : 'replies'}` : '';
+          const done = `${DONE[built.kind]}${withPart} ${copy ? 'copied' : 'saved'} as Markdown`;
           toast(built.partial ? `${done}. ${built.partial}` : done);
         } catch (error) {
+          close();
           console.error('[eleven]', error);
-          toast(how === 'copy' ? 'Couldn’t copy the Markdown' : 'Couldn’t save the Markdown');
+          toast(copy ? 'Couldn’t copy the Markdown' : 'Couldn’t save the Markdown');
         }
       };
 
       const noun = NOUN[known.kind];
-      const rows: [string, string, 'copy' | 'save'][] = [
+      const rows: [string, string, MarkdownAction][] = [
         [COPY_ICON, `Copy ${noun}as Markdown`, 'copy'],
         [SAVE_ICON, `Save ${noun}as Markdown`, 'save'],
       ];
+      if (id === focal && known.replies?.length) {
+        try {
+          const skip = new Set(skippedReplies(known.replies, focal));
+          if (known.replies.some(([top]) => top !== undefined && !skip.has(top))) {
+            rows.push(
+              [COPY_ICON, 'Copy with replies as Markdown', 'copy-replies'],
+              [SAVE_ICON, 'Save with replies as Markdown', 'save-replies'],
+            );
+          }
+        } catch (error) {
+          console.error('[eleven]', error);
+        }
+      }
       for (const [icon, label, how] of rows) {
         const item = row(template, icon, label, how);
         if (!item) return;
@@ -170,6 +218,8 @@ export default defineFeature({
       if (!menu) return;
       placed.observe(menu, { attributes: true, attributeFilter: ['style'] });
       keepInView(menu);
+      // post-menus runs right after this and may hide rows; re-check once it has finished.
+      queueMicrotask(() => keepInView(menu));
     });
   },
 });

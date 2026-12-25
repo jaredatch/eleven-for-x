@@ -4,6 +4,10 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+### Read and share
+
+- **Copy as Markdown**: on a post's own page, the Share menu now also offers "Copy with replies as Markdown" and "Save with replies as Markdown". They include every reply X has loaded so far in X's order, with answers under each reply, leaving out ads and anything Eleven's filters folded (unless you clicked "show" or Restore). Both rows can be hidden or reordered in Post menus.
+
 ## [1.2.0] - 2026-12-23
 
 ### X's new client
