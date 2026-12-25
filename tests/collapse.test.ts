@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { filtered, release, releaseAll, restore, treat } from '../src/core/collapse.ts';
+import {
+  filtered,
+  registerJudge,
+  release,
+  releaseAll,
+  restore,
+  skippedInModule,
+  treat,
+  wouldFold,
+} from '../src/core/collapse.ts';
 import { h } from '../src/core/dom.ts';
 import { addTweets } from '../src/core/tweets.ts';
 
@@ -232,5 +241,92 @@ describe('answers to a collapsed reply', () => {
     collapse(cells[1], 1);
     await settled();
     expect(hidden(cells)).toEqual(['', '', '', '']);
+  });
+});
+
+describe('filter judges and skipping replies in a module', () => {
+  beforeEach(() => {
+    base += 1000;
+    releaseAll('test');
+  });
+
+  it('tracks registered judges and respects shown/restored posts', () => {
+    const target = `${base}1`;
+    const unregister = registerJudge('test-judge', (id) => id === target);
+    expect(wouldFold(target)).toBe(true);
+    expect(wouldFold(`${base}2`)).toBe(false);
+
+    restore(target);
+    expect(wouldFold(target)).toBe(false);
+
+    unregister();
+    expect(wouldFold(`${base}3`)).toBe(false);
+  });
+
+  it('skips a filtered reply and its answers, keeps the reader’s own and below, and includes shown posts', () => {
+    const meta = new Map(
+      [
+        { id: 'r1', handle: 'slop', replyToId: 'focal' },
+        { id: 'a1', handle: 'friend', replyToId: 'r1' },
+        { id: 'a2', handle: 'Me', replyToId: 'a1' },
+        { id: 'a3', handle: 'other', replyToId: 'a2' },
+      ].map((p) => [p.id, p]),
+    );
+    const post = (id: string) => meta.get(id);
+
+    // Filtered reply takes friend's answer, stops at the reader's own reply and what is below it.
+    expect(
+      skippedInModule(['r1', 'a1', 'a2', 'a3'], {
+        fold: (id) => id === 'r1',
+        shown: () => false,
+        post,
+        about: 'focal',
+        viewer: 'me',
+      }),
+    ).toEqual(['r1', 'a1']);
+
+    // Without the reader's own reply, the whole chain under a filtered reply goes.
+    expect(
+      skippedInModule(['r1', 'a1', 'a2', 'a3'], {
+        fold: (id) => id === 'r1',
+        shown: () => false,
+        post,
+        about: 'focal',
+        viewer: 'someoneelse',
+      }),
+    ).toEqual(['r1', 'a1', 'a2', 'a3']);
+
+    // When the reader brought r1 back, nothing is skipped.
+    expect(
+      skippedInModule(['r1', 'a1', 'a2', 'a3'], {
+        fold: (id) => id === 'r1' && false,
+        shown: (id) => id === 'r1',
+        post,
+        about: 'focal',
+        viewer: 'someoneelse',
+      }),
+    ).toEqual([]);
+
+    // When the reader restored a1 specifically, a1 and everything answering it stay.
+    expect(
+      skippedInModule(['r1', 'a1', 'a2', 'a3'], {
+        fold: (id) => id === 'r1',
+        shown: (id) => id === 'a1',
+        post,
+        about: 'focal',
+        viewer: 'someoneelse',
+      }),
+    ).toEqual(['r1']);
+
+    // An unfiltered top reply with a filtered answer keeps the top reply and skips the answer + chain.
+    expect(
+      skippedInModule(['r1', 'a1', 'a2', 'a3'], {
+        fold: (id) => id === 'a1',
+        shown: () => false,
+        post,
+        about: 'focal',
+        viewer: 'someoneelse',
+      }),
+    ).toEqual(['a1', 'a2', 'a3']);
   });
 });

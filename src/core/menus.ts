@@ -13,6 +13,8 @@ export interface MenuRow {
   id: string;
   /** What the settings call it. */
   label: string;
+  /** Optional short note shown under the label in the settings editor. */
+  note?: string;
   testid?: string;
   /** A link row's address. */
   href?: RegExp;
@@ -56,6 +58,18 @@ export const menuRows: Record<MenuId, readonly MenuRow[]> = {
     { id: 'bookmarkFolder', label: 'Bookmark to Folder', icon: 'M18 3V0h2v3h3v2h-3v3h-2V5' },
     { id: 'markdownCopy', label: 'Copy as Markdown', eleven: 'copy' },
     { id: 'markdownSave', label: 'Save as Markdown', eleven: 'save' },
+    {
+      id: 'markdownCopyReplies',
+      label: 'Copy with replies as Markdown',
+      note: 'Only on a post’s own page',
+      eleven: 'copy-replies',
+    },
+    {
+      id: 'markdownSaveReplies',
+      label: 'Save with replies as Markdown',
+      note: 'Only on a post’s own page',
+      eleven: 'save-replies',
+    },
   ],
 };
 

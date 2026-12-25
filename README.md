@@ -39,7 +39,7 @@ Eleven has quite a few tricks up its sleeve at this point. Some of my favorites:
 - **[Bots and AI slop](#bots-and-ai-slop).** Posts from accounts flagged for spam or AI-written replies collapse to a line, wherever they show up.
 - **[Reposts, per person](#reposts-per-person).** Like someone's posts but not the forty things they repost a day? Fold just their reposts to a line, and still open the good ones.
 - **[Why this post?](#why-this-post)** A small mark on posts X suggested in For you. Point at it and it tells you why the post is there.
-- **[Copy as Markdown](#copy-as-markdown).** A post, a whole thread or a full article, straight from the Share menu to your clipboard or a file.
+- **[Copy as Markdown](#copy-as-markdown).** A post, a whole thread or a full article, with its loaded replies if you want them, straight from the Share menu to your clipboard or a file.
 - **[View Archived](#archived-links).** A link under news cards that opens an archived copy of the page.
 - **[Hide Grok](#hide-grok-and-whatever-else-you-never-use).** And Premium, and Who to follow, and anything else you never click.
 - **[Your own post menus](#customize-post-menus).** A post's ⋯ menu is a long one. Hide the rows you never use and drag the rest into your order.
@@ -112,7 +112,7 @@ In For you, posts X suggested get a small circled question mark after the timest
 
 ### Copy as Markdown
 
-A post's Share menu gets "Copy as Markdown" and "Save as Markdown". You get the post with its links, media, quoted post and Community Note. From a thread's page you get the author's whole thread, and from an article's page the full article. Good for notes, or for giving a thread to an AI. On by default.
+A post's Share menu gets "Copy as Markdown" and "Save as Markdown". You get the post with its links, media, quoted post and Community Note. From a thread's page you get the author's whole thread, and from an article's page the full article. On a post's own page you also get "Copy with replies as Markdown" and "Save with replies as Markdown", which include every reply X has loaded so far in X's order, leaving out ads and replies Eleven filtered. Good for notes, or for giving a thread to an AI. On by default.
 
 <p align="center"><img src="assets/screenshots/copy-as-markdown.png" width="600" alt="A post's Share menu with Copy as Markdown and Save as Markdown at the end"></p>
 

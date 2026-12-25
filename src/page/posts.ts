@@ -6,12 +6,14 @@ import {
   fileName,
   formatArticle,
   formatPost,
+  formatReplies,
   formatThread,
   type MarkdownKind,
   type Post,
   type PostArticle,
   type PostCard,
   type PostMedia,
+  type ReplyThread,
 } from '../core/markdown.ts';
 
 type Json = Record<string, unknown>;
@@ -459,16 +461,144 @@ export function postFrom(tweet: Json, nested = false): Post | undefined {
   return post;
 }
 
+export interface ReplyModule {
+  /** The module's entry id (`conversationthread-<id>`). */
+  id: string;
+  /** Post ids in the module, in X's order, with ads dropped; empty removes a stored module. */
+  postIds: string[];
+}
+
 export interface Extracted {
   posts: Post[];
   /** Ids of posts that X followed with a "Show more" inside a thread: more exists past them. */
   cutAfter: string[];
+  /** Reply modules from TweetDetail, in the order the response gave them. */
+  modules?: ReplyModule[];
+  /** Posts added to an existing module via TimelineAddToModule. */
+  moduleAdditions?: ReplyModule[];
+  /** Post ids carried as `tweet-<id>` entries in the response's instructions. */
+  fresh?: string[];
+  /** Post ids marked as ads inside reply modules (both markings). */
+  ads?: string[];
 }
 
-/** Every post anywhere in a response, and where X cut a thread short. */
+const DIGITS = /^\d+$/;
+
+function rawTweetId(item: Json): string | undefined {
+  const content = obj(obj(item.item)?.itemContent);
+  return str(unwrap(obj(content?.tweet_results)?.result)?.rest_id);
+}
+
+/** Accepts a module item only when its unwrapped result is a Tweet with a digits-only rest_id. */
+function validTweetId(item: Json): string | undefined {
+  const content = obj(obj(item.item)?.itemContent);
+  const tweet = unwrap(obj(content?.tweet_results)?.result);
+  if (tweet?.__typename !== 'Tweet') return undefined;
+  const id = str(tweet.rest_id);
+  return id && DIGITS.test(id) ? id : undefined;
+}
+
+function isAdItem(item: Json): boolean {
+  const entryId = str(item.entryId ?? item.entry_id);
+  const content = obj(obj(item.item)?.itemContent);
+  return Boolean(
+    entryId?.includes('promoted-tweet') ||
+      obj(content?.promotedMetadata) ||
+      obj(item.promotedMetadata),
+  );
+}
+
+/**
+ * Reads reply module items in response order, dropping ads (while recording their ids) and
+ * rejecting non-Tweet or non-numeric items. When `requireTop` is true, an invalid or promoted
+ * top-level item drops the whole module so an answer never becomes a top-level reply.
+ */
+function readModuleItems(
+  rawItems: unknown,
+  requireTop: boolean,
+  modulePromoted = false,
+): { postIds: string[]; ads: string[] } {
+  const postIds: string[] = [];
+  const ads: string[] = [];
+  let sawTop = false;
+  let dropModule = modulePromoted;
+
+  for (const item of list(rawItems)) {
+    const content = obj(obj(item.item)?.itemContent);
+    if (content?.cursorType && !content.tweet_results) continue;
+    if (modulePromoted || isAdItem(item)) {
+      const adId = rawTweetId(item);
+      if (adId) ads.push(adId);
+      if (requireTop && !sawTop) {
+        sawTop = true;
+        dropModule = true;
+      }
+      continue;
+    }
+    const id = validTweetId(item);
+    if (requireTop && !sawTop) {
+      sawTop = true;
+      if (!id) {
+        dropModule = true;
+        continue;
+      }
+    }
+    if (!dropModule && id && !postIds.includes(id)) postIds.push(id);
+  }
+  return { postIds: dropModule ? [] : postIds, ads };
+}
+
+/** Reads timeline instructions in response order for reply modules, additions, ads and focal entries. */
+function readInstructions(
+  rawInstructions: unknown[],
+  modules: ReplyModule[],
+  moduleAdditions: ReplyModule[],
+  fresh: string[],
+  ads: string[],
+) {
+  for (const instruction of list(rawInstructions)) {
+    if (Array.isArray(instruction.entries)) {
+      for (const entry of list(instruction.entries)) {
+        const entryId = str(entry.entryId);
+        if (!entryId) continue;
+        const tweetMatch = entryId.match(/^tweet-(\d+)$/);
+        if (tweetMatch?.[1] && !obj(obj(obj(entry.content)?.itemContent)?.promotedMetadata)) {
+          fresh.push(tweetMatch[1]);
+          continue;
+        }
+        if (entryId.startsWith('conversationthread-')) {
+          const promoted = entryId.includes('promoted-tweet');
+          const rawItems = obj(entry.content)?.items;
+          if (Array.isArray(rawItems)) {
+            const read = readModuleItems(rawItems, true, promoted);
+            ads.push(...read.ads);
+            modules.push({ id: entryId, postIds: read.postIds });
+          } else if (promoted) {
+            modules.push({ id: entryId, postIds: [] });
+          }
+        }
+      }
+    }
+    if (instruction.type === 'TimelineAddToModule') {
+      const moduleId = str(instruction.moduleEntryId);
+      if (moduleId?.startsWith('conversationthread-') && Array.isArray(instruction.moduleItems)) {
+        const promoted = moduleId.includes('promoted-tweet');
+        const read = readModuleItems(instruction.moduleItems, false, promoted);
+        ads.push(...read.ads);
+        if (read.postIds.length) moduleAdditions.push({ id: moduleId, postIds: read.postIds });
+      }
+    }
+  }
+}
+
+/** Every post anywhere in a response, where X cut a thread short, and TweetDetail reply modules. */
 export function extractPosts(response: unknown): Extracted {
   const posts = new Map<string, Post>();
   const cutAfter: string[] = [];
+  const modules: ReplyModule[] = [];
+  const moduleAdditions: ReplyModule[] = [];
+  const fresh: string[] = [];
+  const ads: string[] = [];
   const stack: unknown[] = [response];
   while (stack.length) {
     const value = stack.pop();
@@ -492,9 +622,12 @@ export function extractPosts(response: unknown): Extracted {
         else if (content?.cursorType && last) cutAfter.push(last);
       }
     }
+    if (Array.isArray(o.instructions)) {
+      readInstructions(o.instructions, modules, moduleAdditions, fresh, ads);
+    }
     for (const child of Object.values(o)) if (child && typeof child === 'object') stack.push(child);
   }
-  return { posts: [...posts.values()], cutAfter };
+  return { posts: [...posts.values()], cutAfter, modules, moduleAdditions, fresh, ads };
 }
 
 // ── What has been loaded ──
@@ -508,6 +641,10 @@ export interface MarkdownAnswer {
   kind: MarkdownKind;
   /** Posts in the thread. */
   count: number;
+  /** Loaded reply modules under the focal post as post id lists (when `build` is false). */
+  replies?: string[][];
+  /** Top-level replies included in `markdown` (when built with replies). */
+  replyCount?: number;
   /** Ends with a line break and nothing after it, so it pastes as whole lines. */
   markdown?: string;
   fileName?: string;
@@ -515,11 +652,36 @@ export interface MarkdownAnswer {
   partial?: string;
 }
 
+export interface AnswerOptions {
+  /** Include the loaded replies under the focal post. */
+  replies?: boolean;
+  /** Ids of replies (and answers to them) to leave out as filtered. */
+  skip?: readonly string[];
+}
+
 export class PostStore {
   private posts = new Map<string, Post>();
   private cutAfter = new Set<string>();
+  /** Focal post id → reply modules in X's order. */
+  private replies = new Map<string, ReplyModule[]>();
+  /** Post ids seen marked as ads in reply modules, bounded with `posts`. */
+  private ads = new Set<string>();
+  private limit: number;
 
-  add({ posts, cutAfter }: Extracted) {
+  constructor(limit = LIMIT) {
+    this.limit = limit;
+  }
+
+  private removeModule(modId: string) {
+    for (const [focal, existing] of this.replies) {
+      const at = existing.findIndex((entry) => entry.id === modId);
+      if (at < 0) continue;
+      existing.splice(at, 1);
+      if (!existing.length) this.replies.delete(focal);
+    }
+  }
+
+  add({ posts, cutAfter, modules = [], moduleAdditions = [], fresh = [], ads = [] }: Extracted) {
     for (const post of posts) {
       const known = this.posts.get(post.id);
       // An article's body only comes with its own page; a later, thinner copy doesn't lose it.
@@ -530,9 +692,110 @@ export class PostStore {
       this.posts.set(post.id, post);
     }
     for (const id of cutAfter) this.cutAfter.add(id);
+
+    if (ads.length) {
+      for (const id of ads) {
+        this.ads.delete(id);
+        this.ads.add(id);
+      }
+      // Drop any previously stored module whose top-level reply is now known to be an ad,
+      // and strip ad answers from existing modules.
+      for (const [focal, existing] of this.replies) {
+        const kept: ReplyModule[] = [];
+        for (const mod of existing) {
+          const top = mod.postIds[0];
+          if (!top || this.ads.has(top)) continue;
+          kept.push({
+            id: mod.id,
+            postIds: [top, ...mod.postIds.slice(1).filter((id) => !this.ads.has(id))],
+          });
+        }
+        if (kept.length) this.replies.set(focal, kept);
+        else this.replies.delete(focal);
+      }
+    }
+
+    // Replace what is recorded for F only when the same response carries at least one reply
+    // module attaching to F, so opening a reply (whose page also carries tweet-<F>) keeps F's replies.
+    const freshSet = new Set(fresh);
+    const cleared = new Set<string>();
+
+    for (const mod of modules) {
+      const firstId = mod.postIds[0];
+      const firstPost = firstId && !this.ads.has(firstId) ? this.posts.get(firstId) : undefined;
+      const focal = firstPost?.replyToId;
+      if (!firstId || !firstPost || !focal) {
+        this.removeModule(mod.id);
+        continue;
+      }
+      const postIds = [
+        firstId,
+        ...mod.postIds.slice(1).filter((id) => this.posts.has(id) && !this.ads.has(id)),
+      ];
+      if (freshSet.has(focal) && !cleared.has(focal)) {
+        this.replies.delete(focal);
+        cleared.add(focal);
+      }
+      const existing = this.replies.get(focal) ?? [];
+      const at = existing.findIndex((entry) => entry.id === mod.id);
+      if (at >= 0) existing[at] = { id: mod.id, postIds };
+      else existing.push({ id: mod.id, postIds });
+      this.replies.delete(focal);
+      this.replies.set(focal, existing);
+    }
+
+    for (const addition of moduleAdditions) {
+      const postIds = addition.postIds.filter((id) => this.posts.has(id) && !this.ads.has(id));
+      if (!postIds.length) continue;
+      for (const [focal, existing] of this.replies) {
+        const target = existing.find((entry) => entry.id === addition.id);
+        if (!target) continue;
+        for (const id of postIds) {
+          if (!target.postIds.includes(id)) target.postIds.push(id);
+        }
+        this.replies.delete(focal);
+        this.replies.set(focal, existing);
+        break;
+      }
+    }
+
+    const evicted = new Set<string>();
     for (const id of this.posts.keys()) {
-      if (this.posts.size <= LIMIT) break;
+      if (this.posts.size <= this.limit) break;
       this.posts.delete(id);
+      this.cutAfter.delete(id);
+      this.ads.delete(id);
+      evicted.add(id);
+    }
+    if (evicted.size) {
+      for (const [focal, existing] of this.replies) {
+        if (evicted.has(focal)) {
+          this.replies.delete(focal);
+          continue;
+        }
+        const kept: ReplyModule[] = [];
+        for (const mod of existing) {
+          const top = mod.postIds[0];
+          if (!top || evicted.has(top) || !this.posts.has(top) || this.ads.has(top)) continue;
+          const postIds = [
+            top,
+            ...mod.postIds
+              .slice(1)
+              .filter((id) => !evicted.has(id) && this.posts.has(id) && !this.ads.has(id)),
+          ];
+          kept.push({ id: mod.id, postIds });
+        }
+        if (kept.length) this.replies.set(focal, kept);
+        else this.replies.delete(focal);
+      }
+    }
+    for (const focal of this.replies.keys()) {
+      if (this.replies.size <= this.limit) break;
+      this.replies.delete(focal);
+    }
+    for (const id of this.ads) {
+      if (this.ads.size <= this.limit) break;
+      this.ads.delete(id);
     }
   }
 
@@ -540,12 +803,33 @@ export class PostStore {
     return this.posts.get(id);
   }
 
-  /** The author's own run of posts through `id`: each one a reply to the one before. */
+  /** Loaded reply modules for `id` in X's order, dropping ads and modules whose top reply is in the author's thread. */
+  replyModules(id: string): string[][] {
+    const existing = this.replies.get(id);
+    if (!existing?.length) return [];
+    const threadIds = new Set(this.thread(id).map((post) => post.id));
+    const result: string[][] = [];
+    for (const mod of existing) {
+      const top = mod.postIds[0];
+      if (!top || threadIds.has(top) || this.ads.has(top) || !this.posts.has(top)) continue;
+      const postIds = [
+        top,
+        ...mod.postIds
+          .slice(1)
+          .filter((pid) => !threadIds.has(pid) && !this.ads.has(pid) && this.posts.has(pid)),
+      ];
+      result.push(postIds);
+    }
+    return result;
+  }
+
+  /** The author's own run of posts through `id`: each one a reply to the one before. Ads are never included. */
   thread(id: string): Post[] {
     const start = this.posts.get(id);
     if (!start) return [];
     const chain = [start];
     for (let first = start; first.replyToId; ) {
+      if (this.ads.has(first.replyToId)) break;
       const parent = this.posts.get(first.replyToId);
       if (!parent || parent.authorId !== first.authorId || chain.includes(parent)) break;
       chain.unshift(parent);
@@ -553,6 +837,7 @@ export class PostStore {
     }
     const next = new Map<string, Post>();
     for (const post of this.posts.values()) {
+      if (this.ads.has(post.id)) continue;
       if (!post.replyToId || this.posts.get(post.replyToId)?.authorId !== post.authorId) continue;
       const rival = next.get(post.replyToId);
       if (!rival || older(post.id, rival.id) < 0) next.set(post.replyToId, post);
@@ -568,47 +853,105 @@ export class PostStore {
 
   /**
    * What "Copy as Markdown" gives for a post: the article when it is one, the whole thread from
-   * the post a page is about (`focal`), otherwise the post alone.
+   * the post a page is about (`focal`), otherwise the post alone. With `opts.replies` on the
+   * focal post, appends the loaded replies after skipping `opts.skip`.
    */
-  answer(id: string, focal: string | undefined, build: boolean): MarkdownAnswer | undefined {
+  answer(
+    id: string,
+    focal: string | undefined,
+    build: boolean,
+    opts?: AnswerOptions,
+  ): MarkdownAnswer | undefined {
     const post = this.posts.get(id);
     if (!post) return undefined;
+
+    let kind: MarkdownKind;
+    let count: number;
+    let partial: string | undefined;
+    let filePost = post;
+    let formatBase: () => string;
+
     if (post.article) {
-      const answer: MarkdownAnswer = { kind: 'article', count: 1 };
-      if (!post.article.body)
-        answer.partial = 'Only the opening lines: open the article to copy all of it.';
-      if (build)
-        Object.assign(answer, {
-          markdown: `${formatArticle(post)}\n`,
-          fileName: fileName('article', post),
-        });
+      kind = 'article';
+      count = 1;
+      if (!post.article.body) {
+        partial = 'Only the opening lines: open the article to copy all of it.';
+      }
+      formatBase = () => formatArticle(post);
+    } else {
+      const chain = id === focal ? this.thread(id) : [post];
+      const first = chain[0] ?? post;
+      if (chain.length < 2) {
+        kind = 'post';
+        count = 1;
+        formatBase = () => formatPost(post);
+      } else {
+        kind = 'thread';
+        count = chain.length;
+        filePost = first;
+        const before =
+          first.replyToId &&
+          first.replyToUserId === first.authorId &&
+          !this.posts.has(first.replyToId);
+        const after = this.cutAfter.has((chain.at(-1) ?? post).id);
+        if (before || after) {
+          partial = `X had only loaded ${chain.length} posts of this thread: ${
+            before ? 'the earlier ones are missing' : 'scroll to load the rest'
+          }.`;
+        }
+        formatBase = () => formatThread(chain, partial);
+      }
+    }
+
+    const answer: MarkdownAnswer = { kind, count };
+    if (partial) answer.partial = partial;
+
+    const modules = id === focal ? this.replyModules(id) : [];
+    if (!build) {
+      if (modules.length) answer.replies = modules;
       return answer;
     }
-    const chain = id === focal ? this.thread(id) : [post];
-    const first = chain[0] ?? post;
-    if (chain.length < 2) {
-      const answer: MarkdownAnswer = { kind: 'post', count: 1 };
-      if (build)
-        Object.assign(answer, {
-          markdown: `${formatPost(post)}\n`,
-          fileName: fileName('post', post),
-        });
+
+    if (!opts?.replies) {
+      answer.markdown = `${formatBase()}\n`;
+      answer.fileName = fileName(kind, filePost);
       return answer;
     }
-    const answer: MarkdownAnswer = { kind: 'thread', count: chain.length };
-    const before =
-      first.replyToId && first.replyToUserId === first.authorId && !this.posts.has(first.replyToId);
-    const after = this.cutAfter.has((chain.at(-1) ?? post).id);
-    if (before || after) {
-      answer.partial = `X had only loaded ${chain.length} posts of this thread: ${
-        before ? 'the earlier ones are missing' : 'scroll to load the rest'
-      }.`;
+
+    const skip = new Set(opts.skip ?? []);
+    const threads: ReplyThread[] = [];
+    let filtered = 0;
+    for (const ids of modules) {
+      const [topId, ...answerIds] = ids;
+      if (!topId) continue;
+      if (skip.has(topId)) {
+        filtered++;
+        continue;
+      }
+      const top = this.posts.get(topId);
+      if (!top || this.ads.has(topId)) continue;
+      const answers = answerIds
+        .filter((pid) => !skip.has(pid) && !this.ads.has(pid))
+        .map((pid) => this.posts.get(pid))
+        .filter((p): p is Post => p !== undefined)
+        .map((p) => {
+          const replyTo = p.replyToId
+            ? this.posts.get(p.replyToId)?.author.handle || undefined
+            : undefined;
+          return replyTo ? { post: p, replyTo } : { post: p };
+        });
+      threads.push({ reply: top, answers });
     }
-    if (build) {
-      Object.assign(answer, {
-        markdown: `${formatThread(chain, answer.partial)}\n`,
-        fileName: fileName('thread', first),
-      });
+
+    if (threads.length) {
+      const section = formatReplies(threads, { total: post.counts.replies, filtered });
+      answer.markdown = `${formatBase()}\n\n---\n\n${section}\n`;
+      answer.fileName = fileName(kind, filePost, true);
+      answer.replyCount = threads.length;
+    } else {
+      answer.markdown = `${formatBase()}\n`;
+      answer.fileName = fileName(kind, filePost);
+      answer.replyCount = 0;
     }
     return answer;
   }

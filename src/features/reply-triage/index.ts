@@ -1,4 +1,11 @@
-import { isShown, onShown, release, releaseAll, treat } from '../../core/collapse.ts';
+import {
+  isShown,
+  onShown,
+  registerJudge,
+  release,
+  releaseAll,
+  treat,
+} from '../../core/collapse.ts';
 import { defineFeature } from '../../core/feature.ts';
 import type { Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
@@ -226,38 +233,55 @@ export default defineFeature({
       return answeredBy(reply.id, insiders) ? {} : { reason };
     };
 
+    /**
+     * Evaluates post `id` on a post's page: returns its highlight/filter verdict when it is a
+     * reply below the focused post, `'keep'` when DOM position couldn't be told yet, or
+     * `undefined` to leave it alone. Shared by `check(el)` and the data-only judge.
+     */
+    const evaluate = (
+      id: string | undefined,
+      el?: HTMLElement,
+    ): { reply: TweetMeta; highlight?: true; reason?: string } | 'keep' | undefined => {
+      if (route?.name !== 'status' || !allowed(route)) return undefined;
+      const reply = id ? getTweet(id) : undefined;
+      if (!id || !reply || id === route.id || reply.promoted) return undefined;
+
+      // Only replies below the focused post; the thread above it is context. X unmounts the
+      // focused post once it is far above, so the reply chain is asked first.
+      if (!below.has(id)) {
+        if (el) {
+          const post = focused();
+          const follows =
+            !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+          if (!follows && !repliesTo(reply, route.id)) {
+            // Without the focused post there is no telling, so what was decided stands.
+            return post ? undefined : 'keep';
+          }
+          below.add(id);
+        } else if (!repliesTo(reply, route.id)) {
+          return undefined;
+        }
+      }
+
+      return { reply, ...judge(reply) };
+    };
+
     const check = (el: HTMLElement) => {
       const id = page.idOf(el);
-      const reply = id ? getTweet(id) : undefined;
       const clear = () => {
         if (id) hidden.delete(id);
         delete el.dataset.elevenHighlight;
         release(el, 'reply-triage');
       };
-      if (route?.name !== 'status' || !allowed(route)) return clear();
-      if (!id || !reply || id === route.id || reply.promoted) return clear();
-
-      // Only replies below the focused post; the thread above it is context. X unmounts the
-      // focused post once it is far above, so the reply chain is asked first.
-      if (!below.has(id)) {
-        const post = focused();
-        const follows =
-          !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-        if (!follows && !repliesTo(reply, route.id)) {
-          // Without the focused post there is no telling, so what was decided stands.
-          if (post) clear();
-          return;
-        }
-        below.add(id);
-      }
-
+      const result = evaluate(id, el);
+      if (result === 'keep') return;
       clear();
-      const { highlight, reason } = judge(reply);
-      if (highlight && ctx.options.highlight) el.dataset.elevenHighlight = '';
-      if (!reason) return;
+      if (!result || !id) return;
+      if (result.highlight && ctx.options.highlight) el.dataset.elevenHighlight = '';
+      if (!result.reason) return;
       // A reply the reader already opened stays open, so it isn't one of the hidden ones.
       const treatment = hiding() && !isShown(id) ? 'hide' : 'collapse';
-      const label = `@${reply.handle} · ${reason} · show`;
+      const label = `@${result.reply.handle} · ${result.reason} · show`;
       if (treat(el, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
     };
     const checkAll = () => {
@@ -271,6 +295,11 @@ export default defineFeature({
     };
     const allowed = filterable(ctx, checkAll);
     const viewer = followViewer(ctx, checkAll);
+    const stopJudging = registerJudge('reply-triage', (id) => {
+      const result = evaluate(id);
+      return typeof result === 'object' && Boolean(result.reason);
+    });
+    ctx.signal.addEventListener('abort', stopJudging, { once: true });
 
     // Clicking the summary line reveals this post's hidden replies as collapsed lines. The line
     // is the ::after of the element with the count, so a click on it has that element as its
@@ -312,6 +341,7 @@ export default defineFeature({
     // It comes back as a new element, without the line, and says which posts are below it.
     ctx.watch(page.focusedPost, checkAll);
     return () => {
+      stopJudging();
       stopListening();
       for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
         delete el.dataset.elevenSummary;

@@ -59,6 +59,23 @@ export interface Post {
 
 export type MarkdownKind = 'post' | 'thread' | 'article';
 
+/** One reply thread under a post: the top-level reply, then the answers X shows under it. */
+export interface ReplyThread {
+  reply: Post;
+  answers: {
+    post: Post;
+    /** Handle of the post this answer replies to, when known. */
+    replyTo?: string;
+  }[];
+}
+
+export interface RepliesOptions {
+  /** The focal post's total reply count, when known. */
+  total?: number;
+  /** Top-level replies left out as filtered by Eleven. */
+  filtered?: number;
+}
+
 const MONTHS = [
   'January',
   'February',
@@ -92,10 +109,10 @@ export function formatNumber(n: number): string {
 
 const postUrl = (post: Post) => `https://x.com/${post.author.handle}/status/${post.id}`;
 
-function authorHeading({ handle, name, verified }: PostAuthor): string {
+function authorHeading({ handle, name, verified }: PostAuthor, prefix = '##'): string {
   const shown = name && verified ? `${name} ✓` : name;
-  if (handle && shown) return `## @${handle} (${shown})`;
-  return handle || shown ? `## ${handle ? `@${handle}` : shown}` : '';
+  if (handle && shown) return `${prefix} @${handle} (${shown})`;
+  return handle || shown ? `${prefix} ${handle ? `@${handle}` : shown}` : '';
 }
 
 /** Replies, reposts, likes, bookmarks, views: the order X shows them in. Zeroes are left out. */
@@ -160,16 +177,68 @@ function quoted(post: Post): string {
   return blockquote([lines.join('\n'), ...body(post)].join('\n\n'));
 }
 
-export function formatPost(post: Post): string {
-  const head = [authorHeading(post.author)];
-  if (post.createdAt) head.push(`*Posted: [${formatDate(post.createdAt)}](${postUrl(post)})*`);
-
-  const parts = [head.filter(Boolean).join('\n'), ...body(post)];
+/** Body, quoted post, Community Note and counts: everything under a post's header. */
+function postParts(post: Post): string[] {
+  const parts = [...body(post)];
   if (post.quote) parts.push(quoted(post.quote));
   if (post.note) parts.push(blockquote(`👥 **Community Note**\n\n${post.note}`));
   const stats = engagement(post.counts);
   if (stats) parts.push(stats);
-  return parts.filter(Boolean).join('\n\n');
+  return parts;
+}
+
+export function formatPost(post: Post): string {
+  const head = [authorHeading(post.author)];
+  if (post.createdAt) head.push(`*Posted: [${formatDate(post.createdAt)}](${postUrl(post)})*`);
+  return [head.filter(Boolean).join('\n'), ...postParts(post)].filter(Boolean).join('\n\n');
+}
+
+function formatReply(post: Post): string {
+  const head = [authorHeading(post.author, '###')];
+  if (post.createdAt) head.push(`*[${formatDate(post.createdAt)}](${postUrl(post)})*`);
+  return [head.filter(Boolean).join('\n'), ...postParts(post)].filter(Boolean).join('\n\n');
+}
+
+function formatAnswer(post: Post, replyTo?: string): string {
+  const { handle, name, verified } = post.author;
+  const shown = name && verified ? `${name} ✓` : name;
+  const who =
+    handle && shown
+      ? `**@${handle}** (${shown})`
+      : handle || shown
+        ? `**${handle ? `@${handle}` : shown}**`
+        : '';
+  const first = [who, replyTo ? `replying to @${replyTo}` : ''].filter(Boolean).join(' ');
+  const head: string[] = [];
+  if (first) head.push(`↳ ${first}`);
+  if (post.createdAt) head.push(`*[${formatDate(post.createdAt)}](${postUrl(post)})*`);
+  return blockquote([head.join('\n'), ...postParts(post)].filter(Boolean).join('\n\n'));
+}
+
+const plainNumber = (n: number) => n.toLocaleString('en-US');
+
+/**
+ * The replies section appended under a post, thread or article: heading, count note, and each
+ * reply thread separated by a horizontal rule.
+ */
+export function formatReplies(
+  threads: readonly ReplyThread[],
+  options: RepliesOptions = {},
+): string {
+  const included = threads.length;
+  const { total, filtered = 0 } = options;
+  const count =
+    total !== undefined && total > included
+      ? `${plainNumber(included)} of ${plainNumber(total)} replies`
+      : `${plainNumber(included)} ${included === 1 ? 'reply' : 'replies'}`;
+  const leftOut = filtered > 0 ? ` ${plainNumber(filtered)} filtered by Eleven left out.` : '';
+  const note = `*${count}, in X's order.${leftOut}*`;
+  const blocks = threads.map(({ reply, answers }) =>
+    [formatReply(reply), ...answers.map(({ post, replyTo }) => formatAnswer(post, replyTo))].join(
+      '\n\n',
+    ),
+  );
+  return ['## Replies', note, blocks.join('\n\n---\n\n')].filter(Boolean).join('\n\n');
 }
 
 /** Posts with a rule between them. `partial` says what X had not loaded when it was copied. */
@@ -208,12 +277,12 @@ function safeName(name: string): string {
   return [...clean].slice(0, 80).join('').trim();
 }
 
-export function fileName(kind: MarkdownKind, post: Post): string {
+export function fileName(kind: MarkdownKind, post: Post, withReplies = false): string {
   const day = post.createdAt ? new Date(post.createdAt) : undefined;
   const date = day
     ? ` ${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
     : '';
   const title =
     kind === 'article' ? post.article?.title : `X ${kind} by @${post.author.handle}${date}`;
-  return `${safeName(title ?? '') || 'X post'}.md`;
+  return `${safeName(title ?? '') || 'X post'}${withReplies ? ' with replies' : ''}.md`;
 }

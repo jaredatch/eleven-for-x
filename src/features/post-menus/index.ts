@@ -72,7 +72,10 @@ export default defineFeature({
     const rows = new MutationObserver((mutations) => {
       for (const { target } of mutations) {
         const menu = opened.get(target);
-        if (menu) apply(target as Element, menu);
+        if (menu) {
+          apply(target as Element, menu);
+          fitMenu(target as HTMLElement);
+        }
       }
     });
 
