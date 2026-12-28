@@ -44,7 +44,7 @@ const cellFor = (tweet: TweetMeta, extra: { repostedBy?: string; caret?: boolean
     { 'data-testid': 'tweet' },
     extra.repostedBy &&
       h('a', { href: `/${extra.repostedBy}` }, h('span', { 'data-testid': 'socialContext' }, 'r')),
-    h('a', { href: `/${tweet.handle}/status/${tweet.id}` }, h('time')),
+    h('a', { role: 'link', href: `/${tweet.handle}/status/${tweet.id}` }, h('time')),
     extra.caret &&
       h('button', {
         type: 'button',
@@ -334,18 +334,19 @@ describe('Rules for one person — posts filtering', () => {
     expect(wouldFold(quieted.id)).toBe(true);
   });
 
-  it('uses the outer post id on quote posts when a quoted timestamp appears first', async () => {
+  it('names the outer author and exempts a focused quote post with real X markup', async () => {
     const quieted = makeTweet({ authorId: '1001', handle: 'QuietOne' });
     const outer = makeTweet({ authorId: '2002', handle: 'OuterAuthor', quoteOf: quieted.id });
     addTweets([quieted, outer]);
     updatePeople(() => withPersonRule({}, '1001', 'QuietOne', 'posts', 'collapse'));
 
-    // Focal quote post: quoted timestamp appears BEFORE the focal post's own timestamp.
+    // Real old-client focused quote post: the quoted post's <time> sits inside div[role="link"]
+    // without an anchor, while the outer post's own timestamp anchor carries role="link".
     const focalArticle = h(
       'article',
       { 'data-testid': 'tweet', tabindex: '-1' },
-      h('div', { role: 'link' }, h('a', { href: `/QuietOne/status/${quieted.id}` }, h('time'))),
-      h('a', { href: `/OuterAuthor/status/${outer.id}` }, h('time')),
+      h('div', { role: 'link' }, h('time')),
+      h('a', { role: 'link', href: `/OuterAuthor/status/${outer.id}` }, h('time')),
       h('button', {
         type: 'button',
         'aria-haspopup': 'menu',
@@ -364,29 +365,16 @@ describe('Rules for one person — posts filtering', () => {
     start(peopleFeature, statusRoute);
     await settled();
 
-    // Focal post is NOT folded even though the quoted author is quieted.
+    // Focused quote post is exempt (not folded even when the quoted author is quieted).
     expect(focalCell.dataset.elevenCollapsed).toBeUndefined();
 
-    // Opening the focal post's ⋯ menu names the outer author, not the quoted author.
+    // Opening its ⋯ menu names the outer author, not the quoted author.
     const dropdown = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
     document.body.append(h('div', { role: 'menu' }, h('div', {}, dropdown)));
     await settled();
     expect(dropdown.querySelector('[data-eleven-people="rules"] span')?.textContent).toBe(
       'Rules for @OuterAuthor',
     );
-
-    // Timeline quote post with quoted timestamp inside [role="link"] before outer timestamp.
-    const timelineArticle = h(
-      'article',
-      { 'data-testid': 'tweet' },
-      h('div', { role: 'link' }, h('a', { href: `/QuietOne/status/${quieted.id}` }, h('time'))),
-      h('a', { href: `/OuterAuthor/status/${outer.id}` }, h('time')),
-    );
-    const timelineCell = h('div', { 'data-testid': 'cellInnerDiv' }, timelineArticle);
-    document.body.replaceChildren(viewerNav('Reader'), timelineCell);
-    start(peopleFeature, home);
-    await settled();
-    expect(timelineCell.dataset.elevenCollapsed).toBeUndefined();
   });
 
   it('registers a judge for unmounted replies (Markdown) and declares pace only when a posts rule exists', async () => {
@@ -623,20 +611,85 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     },
   );
 
-  it('leaves archive list menu pointer behavior without stealing focus', () => {
-    const trigger = h('button', { type: 'button' }, 'Archive');
-    document.body.append(trigger);
-    trigger.focus();
+  it('restores focus to the caret on scroll or external rule change, but not on outside click', async () => {
+    const author = makeTweet({ authorId: '1001', handle: 'Alice' });
+    addTweets([author]);
+    start(peopleFeature, home);
 
+    const { caret, dropdown } = openMoreMenu(author, undefined, false);
+    await settled();
+    const row = dropdown.querySelector<HTMLElement>('[data-eleven-people="rules"]');
+
+    // Closing via scroll restores focus to the caret.
+    row?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.activeElement).toBe(document.getElementById('eleven-menu-host'));
+    window.dispatchEvent(new Event('scroll'));
+    expect(document.getElementById('eleven-menu-host')).toBeNull();
+    expect(document.activeElement).toBe(caret);
+
+    // Closing via external rule change restores focus to the caret.
+    row?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await updatePeople((p) => withPersonRule(p, '1001', 'Alice', 'quotes', 'hide'));
+    expect(document.getElementById('eleven-menu-host')).toBeNull();
+    expect(document.activeElement).toBe(caret);
+
+    // Clicking outside leaves focus where the reader clicked instead of pulling it back to caret.
+    const outside = h('button', { type: 'button' }, 'Outside');
+    document.body.append(outside);
+    row?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    outside.focus();
+    expect(document.getElementById('eleven-menu-host')).toBeNull();
+    expect(document.activeElement).toBe(outside);
+  });
+
+  it('leaves Escape unconsumed when focus is outside Eleven’s menu (archive or tabbed-out person menu)', async () => {
+    const field = h('input', { type: 'text' });
+    document.body.append(field);
+    field.focus();
+
+    // Pointer-opened archive menu: focus stays in the text field and Escape still reaches it.
     openMenu(
       'View archived',
       { x: 100, y: 100 },
       [h('a', { href: 'https://example.com' }, 'Wayback')],
       true,
     );
-    expect(document.activeElement).toBe(trigger);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.activeElement).toBe(field);
+    let fieldSawEscape = false;
+    let fieldEventDefaultPrevented = true;
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        fieldSawEscape = true;
+        fieldEventDefaultPrevented = e.defaultPrevented;
+      }
+    });
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
     expect(document.getElementById('eleven-menu-host')).toBeNull();
+    expect(fieldSawEscape).toBe(true);
+    expect(fieldEventDefaultPrevented).toBe(false);
+
+    // Person menu opened via keyboard, then tabbed out to a field: Escape closes menu without
+    // consuming the event or pulling focus away from the field.
+    const author = makeTweet({ authorId: '1001', handle: 'Alice' });
+    addTweets([author]);
+    start(peopleFeature, home);
+    const { dropdown } = openMoreMenu(author, undefined, false);
+    document.body.append(field);
+    await settled();
+    dropdown
+      .querySelector<HTMLElement>('[data-eleven-people="rules"]')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    field.focus();
+    fieldSawEscape = false;
+    field.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(document.getElementById('eleven-menu-host')).toBeNull();
+    expect(fieldSawEscape).toBe(true);
+    expect(document.activeElement).toBe(field);
   });
 
   it('closes an open person menu when rules change from outside, while staying open on its own clicks', async () => {
@@ -695,9 +748,11 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     await settled();
     expect(orphanDrop.querySelector('[data-eleven-people]')).toBeNull();
 
-    // Ambiguous: two carets both aria-expanded="true" with no fresh matching press -> no row.
+    // Ambiguous: two carets both aria-expanded="true", even after clicking Bob within 500ms -> no row.
     aliceCaret.setAttribute('aria-expanded', 'true');
     bobCaret.setAttribute('aria-expanded', 'true');
+    aliceCaret.click();
+    bobCaret.click();
     const ambigDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
     document.body.append(h('div', { role: 'menu' }, h('div', {}, ambigDrop)));
     await settled();
@@ -753,7 +808,7 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     const article = h(
       'article',
       { 'data-testid': 'tweet' },
-      h('a', { href: `/Alice/status/${normal.id}` }, h('time')),
+      h('a', { role: 'link', href: `/Alice/status/${normal.id}` }, h('time')),
       shareBtn,
     );
     document.body.replaceChildren(viewerNav('Reader'), article);

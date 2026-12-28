@@ -1,4 +1,5 @@
 import { registerJudge, release, releaseAll, treat } from '../../core/collapse.ts';
+import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { getPeople, onPeopleChanged, type PostTreatment } from '../../core/people.ts';
 import type { Route } from '../../core/route.ts';
@@ -39,29 +40,12 @@ function exempt(tweet: TweetMeta, route: Route | undefined, viewer: string): boo
   );
 }
 
-const statusIdOf = (link: Element | null) =>
-  link?.getAttribute('href')?.match(/\/status\/(\d+)/)?.[1];
-
-/**
- * The outer post's id from an old-client `article[data-testid="tweet"]`, never a quoted post's.
- * On a focal post (`tabindex="-1"`), X draws any quoted post before the focal post's own
- * timestamp line, so `tweetIdOf` would pick the quoted post's timestamp if it has one.
- */
-function outerPostId(article: Element, route?: Route): string | undefined {
-  const ownTime = [...article.querySelectorAll('a[href*="/status/"] time')]
-    .map((time) => time.closest('a'))
-    .filter((a): a is HTMLAnchorElement => Boolean(a && !a.closest('[role="link"]')));
-
-  if (article.matches(`${sel.tweet}[tabindex="-1"]`)) {
-    const ownPage = statusIdOf(article.querySelector('a[href$="/analytics"], a[href$="/quotes"]'));
-    if (ownPage) return ownPage;
-    const ids = ownTime.map(statusIdOf).filter((id): id is string => Boolean(id));
-    if (route?.name === 'status' && route.id && ids.includes(route.id)) return route.id;
-    if (ids.length) return ids.at(-1);
-    return route?.name === 'status' ? route.id : undefined;
-  }
-
-  return statusIdOf(ownTime[0] ?? null);
+/** The post a ⋯ menu button belongs to; nothing for any other button. */
+function menuPost(button: Element | null | undefined): string | undefined {
+  if (!button?.matches('[data-testid="caret"]')) return undefined;
+  // The post itself: an article's page wraps its upper buttons in an `article` of their own.
+  const article = button.closest(sel.tweet);
+  return article ? tweetIdOf(article) : undefined;
 }
 
 /** Whether a menu row is a plain, enabled, unselected item safe to clone as a template. */
@@ -142,22 +126,6 @@ export default defineFeature({
     const page = xPage();
     let route: Route | undefined;
 
-    const postIdOf = (el: HTMLElement): string | undefined => {
-      if (page.client === 'old') {
-        const article = el.querySelector(sel.tweet);
-        return article ? outerPostId(article, route) : undefined;
-      }
-      return page.idOf(el);
-    };
-
-    /** The post a ⋯ menu button belongs to; nothing for any other button. */
-    const menuPost = (button: Element | null | undefined): string | undefined => {
-      if (!button?.matches('[data-testid="caret"]')) return undefined;
-      // The post itself: an article's page wraps its upper buttons in an `article` of their own.
-      const article = button.closest(sel.tweet);
-      return article ? outerPostId(article, route) : undefined;
-    };
-
     /** The post and treatment when this feature folds `id` on the current page. */
     const verdict = (
       id: string | undefined,
@@ -174,7 +142,7 @@ export default defineFeature({
     };
 
     const check = (el: HTMLElement) => {
-      const id = postIdOf(el);
+      const id = page.idOf(el);
       const hit = verdict(id);
       if (!id || !hit) return release(el, 'people');
       treat(el, 'people', hit.treatment, `@${hit.tweet.handle} · quieted · show`, id);
@@ -206,12 +174,6 @@ export default defineFeature({
       const activeCaret = (
         remembered: { button: HTMLElement; at: number } | undefined,
       ): HTMLElement | undefined => {
-        const fresh =
-          remembered &&
-          performance.now() - remembered.at < PRESS_WINDOW_MS &&
-          remembered.button.isConnected
-            ? remembered.button
-            : undefined;
         const expanded = [
           ...document.querySelectorAll<HTMLElement>(`${sel.menuButton}[aria-expanded="true"]`),
         ];
@@ -219,13 +181,17 @@ export default defineFeature({
           const [only] = expanded;
           return only && menuPost(only) ? only : undefined;
         }
-        if (expanded.length > 1) {
-          return fresh && expanded.includes(fresh) && menuPost(fresh) ? fresh : undefined;
-        }
-        // No button marked expanded: accept the remembered click only if it isn't explicitly
-        // collapsed (aria-expanded="false") and hasn't gone stale.
-        if (fresh && fresh.getAttribute('aria-expanded') !== 'false' && menuPost(fresh)) {
-          return fresh;
+        if (expanded.length > 1) return undefined;
+        // No button marked expanded: accept the remembered click only if it is fresh, connected,
+        // and not explicitly collapsed (aria-expanded="false").
+        if (
+          remembered &&
+          performance.now() - remembered.at < PRESS_WINDOW_MS &&
+          remembered.button.isConnected &&
+          remembered.button.getAttribute('aria-expanded') !== 'false' &&
+          menuPost(remembered.button)
+        ) {
+          return remembered.button;
         }
         return undefined;
       };
