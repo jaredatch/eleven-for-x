@@ -596,9 +596,9 @@ describe('Following sort menu on X’s old client', () => {
       rowCount = 2,
       insideLayers = true,
       heading = true,
-      wrapperTestId,
-      menuTestId,
-      dropdownTestId,
+      wrapperTestId = undefined,
+      menuTestId = undefined,
+      dropdownTestId = 'Dropdown',
       rowTestIds = [],
     } = opts;
     const { col, tabs } = oldClientTabs(selectedIndex, asLinks);
@@ -618,14 +618,16 @@ describe('Following sort menu on X’s old client', () => {
         hasCheck ? checkSvg() : false,
       );
     });
-    const inner = h(
+    // Live shape on X's old client: `#layers` > wrapper > `[role="menu"]` (inline position style,
+    // no test id) > a non-menuitem heading and a `[data-testid="Dropdown"]` holding the two rows.
+    const dropdown = h('div', { 'data-testid': dropdownTestId }, ...rows);
+    const menu = h(
       'div',
-      { 'data-testid': dropdownTestId },
+      { role: 'menu', style: 'top: 53px; right: 16px;', 'data-testid': menuTestId },
       heading ? h('div', {}, h('span', {}, 'Sort posts by')) : false,
-      ...rows,
+      dropdown,
     );
-    const menu = h('div', { role: 'menu', 'data-testid': menuTestId }, inner);
-    const wrappedMenu = wrapperTestId ? h('div', { 'data-testid': wrapperTestId }, menu) : menu;
+    const wrappedMenu = h('div', { 'data-testid': wrapperTestId }, menu);
     const layers = h('div', { id: 'layers' }, insideLayers ? wrappedMenu : false);
     document.body.append(col, layers);
     if (!insideLayers) document.body.append(wrappedMenu);
@@ -699,10 +701,9 @@ describe('Following sort menu on X’s old client', () => {
       { rowCount: 1, checkedRow: 0 },
       { rowCount: 3, checkedRow: 0 },
       { checkedRow: 'none' },
-      { checkedRow: 'both' },
+      { checkedRow: 'both' }, // Like X's Repost/Quote menu: two rows with an icon SVG in each.
       { menuTestId: 'SomeMenu' },
-      { wrapperTestId: 'LayerWrap' },
-      { dropdownTestId: 'Dropdown' },
+      { wrapperTestId: 'LayerWrap' }, // Like a post's menu with a test id on an ancestor in #layers.
       { rowTestIds: ['row-0', undefined] },
       { rowTestIds: [undefined, 'row-1'] },
     ];
@@ -847,7 +848,11 @@ describe('Following sort menu on X’s old client', () => {
       checkSvg(),
     );
     const secondRow1 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'B'));
-    const second = h('div', { role: 'menu' }, h('div', {}, secondRow0, secondRow1));
+    const second = h(
+      'div',
+      { role: 'menu', style: 'top: 100px; right: 16px;' },
+      h('div', { 'data-testid': 'Dropdown' }, secondRow0, secondRow1),
+    );
     layers.append(second);
     await tick();
 
@@ -863,9 +868,20 @@ describe('Following sort menu on X’s old client', () => {
     expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
     expect(overrides).toEqual([]);
 
-    // Once the unrelated menu has a data-testid (like X's Dropdown), the real sort menu matches
-    // again, and clicking the unrelated menu still does nothing.
-    second.setAttribute('data-testid', 'OtherMenu');
+    // Once the unrelated menu is X's Repost/Quote menu (an icon SVG in both rows) or carries a
+    // data-testid on its ancestor in #layers, the real sort menu matches again, and clicking the
+    // unrelated menu still does nothing.
+    secondRow1.append(checkSvg());
+    await tick();
+    expect(first.getAttribute('data-eleven-following-sort')).toBe('recent');
+    secondRow0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([]);
+
+    // Ancestor inside #layers with a data-testid (e.g. a post menu wrapper) also does not interfere.
+    secondRow1.querySelector('svg')?.remove();
+    const postMenuWrap = h('div', { 'data-testid': 'PostMenuLayer' }, second);
+    layers.append(postMenuWrap);
     await tick();
     expect(first.getAttribute('data-eleven-following-sort')).toBe('recent');
     secondRow0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
@@ -969,7 +985,12 @@ describe('Following sort menu on X’s old client', () => {
 
     const freshRow0 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'P'), checkSvg());
     const freshRow1 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'R'));
-    const freshMenu = h('div', { role: 'menu' }, h('div', {}, freshRow0, freshRow1));
+    const freshMenu = h(
+      'div',
+      { role: 'menu', style: 'top: 53px; right: 16px;' },
+      h('div', {}, h('span', {}, 'Sort posts by')),
+      h('div', { 'data-testid': 'Dropdown' }, freshRow0, freshRow1),
+    );
     layers.append(freshMenu);
     await tick();
 
@@ -1376,5 +1397,103 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
     install2('old');
     await boot2();
     expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+  });
+
+  it('stores Popular before X’s bubble handler sends a first-page request in the same task (switch from Recent)', async () => {
+    vi.useFakeTimers();
+    document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    trackListeners();
+    const xhrOpenSpy = vi.fn();
+    const xhrSendSpy = vi.fn();
+    const xhrAbortSpy = vi.fn();
+    XMLHttpRequest.prototype.open = xhrOpenSpy as unknown as typeof XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.send = xhrSendSpy as unknown as typeof XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.abort =
+      xhrAbortSpy as unknown as typeof XMLHttpRequest.prototype.abort;
+
+    try {
+      localStorage.setItem(
+        PAGE_CONFIG_KEY,
+        JSON.stringify({ ...defaultPageConfig, followingRecent: true }),
+      );
+      history.replaceState(null, '', '/home');
+
+      vi.resetModules();
+      const { installHooks } = await import('../src/page/hooks.ts');
+      const { watchSortMenu: watchFresh, POPULAR_TOAST_DELAY_MS: delay } = await import(
+        '../src/features/following/sort-menu.ts'
+      );
+      const { watch: watchDom } = await import('../src/core/dom.ts');
+      const { receive: receiveEvent } = await import('../src/core/bridge.ts');
+      const { setXPage: setPage } = await import('../src/x/page.ts');
+      setPage('old');
+      installHooks('old');
+
+      const orders: string[] = [];
+      const controller = new AbortController();
+      cleanups.push(() => controller.abort());
+      receiveEvent<string>(events.followingOrder, (order) => orders.push(order), controller.signal);
+
+      const trusted = new WeakSet<Event>();
+      const stopWatcher = watchFresh(
+        {
+          signal: controller.signal,
+          watch: (selector, cb) => watchDom(selector, cb, controller.signal),
+          onRoute: (cb) => cb(parseRoute('/home')),
+        },
+        { isTrusted: (event) => trusted.has(event) },
+      );
+      cleanups.push(stopWatcher);
+
+      // X remembers Recent across a reload: check sits on row 2, nothing stored by Eleven, menu untagged.
+      const check = () =>
+        svg(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
+        );
+      const { col, tabs } = oldClientTabs(1, false);
+      tabs[1]?.setAttribute('aria-haspopup', 'menu');
+      tabs[1]?.setAttribute('aria-expanded', 'true');
+      tabs[1]?.append(check());
+      const row0 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'Popular'));
+      const row1 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'Recent'), check());
+      const menu = h(
+        'div',
+        { role: 'menu', style: 'top: 53px; right: 16px;' },
+        h('div', {}, h('span', {}, 'Sort posts by')),
+        h('div', { 'data-testid': 'Dropdown' }, row0, row1),
+      );
+      document.body.append(col, h('div', { id: 'layers' }, h('div', {}, menu)));
+
+      expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+      expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+
+      // Simulate X's own bubble-phase click handler immediately sending a first-page ranked request
+      // in the same task when switching from Recent to Popular.
+      const requestBody = JSON.stringify({
+        variables: { count: 20, enableRanking: true },
+        queryId: 'qid',
+      });
+      row0.addEventListener('click', () => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', 'https://x.com/i/api/graphql/qid/HomeLatestTimeline');
+        xhr.send(requestBody);
+      });
+
+      const click = new MouseEvent('click', { bubbles: true, button: 0 });
+      trusted.add(click);
+      row0.dispatchEvent(click);
+
+      expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+      expect(xhrSendSpy).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(String(xhrSendSpy.mock.calls[0]?.[0])).variables.enableRanking).toBe(true);
+      expect(orders).toEqual(['popular']);
+
+      // Because X sent its own first-page ranked request, no reload toast appears.
+      vi.advanceTimersByTime(delay + 100);
+      expect(document.getElementById('eleven-toast-host')).toBeNull();
+    } finally {
+      document.body.style.backgroundColor = '';
+      vi.useRealTimers();
+    }
   });
 });

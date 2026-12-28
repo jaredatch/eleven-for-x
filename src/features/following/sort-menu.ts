@@ -72,7 +72,10 @@ function matchCandidate(menu: Element, layers: Element): FollowingSortMenu | und
   if (items.length !== 2) return undefined;
   const [popular, recent] = items;
   if (!popular || !recent || popular.contains(recent) || recent.contains(popular)) return undefined;
-  if (hasTestIdUpTo(popular, menu) || hasTestIdUpTo(recent, menu)) return undefined;
+  // The menu itself, its ancestors inside `#layers`, and its two rows have no `data-testid`.
+  // X does wrap the rows in a `[data-testid="Dropdown"]` inside `[role="menu"]`, so inner
+  // wrappers between the menu and its rows are allowed.
+  if (popular.hasAttribute('data-testid') || recent.hasAttribute('data-testid')) return undefined;
   const popularSvgs = popular.querySelectorAll('svg').length;
   const recentSvgs = recent.querySelectorAll('svg').length;
   if (popularSvgs === 1 && recentSvgs === 0) {
@@ -85,12 +88,12 @@ function matchCandidate(menu: Element, layers: Element): FollowingSortMenu | und
 }
 
 /**
- * Finds X's single open old-client Following sort menu under `#layers`, telling it apart from
- * post menus, Share menus and the account menu by the Following tab's expanded state, absence of
- * `data-testid` on the menu, its ancestors inside `#layers`, and its rows, and its shape (exactly
- * two `[role="menuitem"]` rows, exactly one check `svg` between them). Rejects if more than one
- * candidate menu is open at once. Rows go by position (index 0 Popular, index 1 Recent), as the
- * two mute rows do in `post-menus`, never by visible text.
+ * Finds X's single open old-client Following sort menu under `#layers`: no `data-testid` on the
+ * `[role="menu"]`, its ancestors inside `#layers`, or its two `[role="menuitem"]` rows (X wraps
+ * the rows in an inner `[data-testid="Dropdown"]` beside a non-`menuitem` heading), and exactly
+ * one check `svg` between the two rows, while the Following tab is expanded. Rejects if more than
+ * one candidate menu is open at once. Rows go by position (index 0 Popular, index 1 Recent), as
+ * the two mute rows do in `post-menus`, never by visible text.
  */
 function findActiveSortMenu(): FollowingSortMenu | undefined {
   if (xPage().client !== 'old') return undefined;
@@ -289,9 +292,10 @@ export function watchSortMenu(
     }
   };
 
-  // Capture phase so the page script hears about the pick before X's own handler can send a
-  // Following request or close the menu. X's rows are React Native Web pressables: Enter activates
-  // on keydown and Space activates on keyup.
+  // Capture phase so the page script hears about the pick before X's own handler runs: when X's
+  // own check is on Recent (row 2) and the reader picks Popular (row 1), X synchronously starts a
+  // fresh first-page HomeLatestTimeline with ranking on, which must go out unrewritten. X's rows
+  // are React Native Web pressables: Enter activates on keydown and Space activates on keyup.
   document.addEventListener(
     'click',
     (event) => {
