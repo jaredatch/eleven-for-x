@@ -1,0 +1,6 @@
+/* The row Eleven adds to X's ⋯ menu is a copy of one of X's own rows, so it already looks the
+   part; only the highlight X gives a row under the pointer has to be supplied. */
+[data-eleven-people]:hover,
+[data-eleven-people]:focus-visible {
+  background-color: var(--eleven-post-hover);
+}

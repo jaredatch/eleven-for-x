@@ -3,6 +3,7 @@ import { wouldFold } from '../src/core/collapse.ts';
 import { h } from '../src/core/dom.ts';
 import type { Feature, FeatureContext, OptionSchema, OptionValue } from '../src/core/feature.ts';
 import { LISTS_KEY } from '../src/core/lists.ts';
+import { updatePeople, withPersonRule } from '../src/core/people.ts';
 import type { Route } from '../src/core/route.ts';
 import { addEntries, addTweets, type TweetMeta } from '../src/core/tweets.ts';
 import bots from '../src/features/bots/index.ts';
@@ -421,6 +422,64 @@ describe('Reposts and quotes', () => {
     expect((await run(reposts, home, [post({ quoteOf })], options)).map(folded)).toEqual([true]);
     const ad = post({ quoteOf, promoted: true });
     expect((await run(reposts, home, [ad], options)).map(folded)).toEqual([false]);
+  });
+
+  it('applies per-person quote rules on Home and lists, leaving self-quotes alone', async () => {
+    const quoted = post();
+    const quoter = post({ quoteOf: quoted.id });
+    const selfQuote = post({
+      authorId: quoter.authorId,
+      handle: quoter.handle,
+      quoteOf: quoter.id,
+    });
+    const other = post({ quoteOf: quoted.id });
+    try {
+      // Global quotes: show, person rule: collapse.
+      updatePeople(() => withPersonRule({}, quoter.authorId, quoter.handle, 'quotes', 'collapse'));
+      const onHome = await run(reposts, home, [quoted, quoter, selfQuote, other], {
+        reposts: 'show',
+        quotes: 'show',
+      });
+      expect(onHome[1]?.elevenCollapsed).toBe('reposts');
+      expect(onHome[1]?.elevenLabel).toBe(`Quote post by @${quoter.handle} · show`);
+      expect(folded(onHome[2])).toBe(false);
+      expect(folded(onHome[3])).toBe(false);
+
+      // Lists too, but not search or profiles.
+      const listRoute: Route = { name: 'list', path: '/i/lists/99', id: '99' };
+      const onList = await run(reposts, listRoute, [quoted, quoter], {
+        reposts: 'show',
+        quotes: 'show',
+      });
+      expect(onList[1]?.elevenCollapsed).toBe('reposts');
+
+      const searchRoute: Route = { name: 'search', path: '/search' };
+      expect(
+        folded(
+          (
+            await run(reposts, searchRoute, [quoted, quoter], { reposts: 'show', quotes: 'show' })
+          )[1],
+        ),
+      ).toBe(false);
+
+      // Global quotes: collapse, person rule: show overrides it.
+      updatePeople(() => withPersonRule({}, quoter.authorId, quoter.handle, 'quotes', 'show'));
+      const overridden = await run(reposts, home, [quoted, quoter, other], {
+        reposts: 'show',
+        quotes: 'collapse',
+      });
+      expect(folded(overridden[1])).toBe(false);
+      expect(overridden[2]?.elevenCollapsed).toBe('reposts');
+
+      // Pacing declares timeline when any person has a collapsing/hiding quotes rule.
+      expect(reposts.page?.({ reposts: 'show', quotes: 'show' })?.pace).toEqual([]);
+      updatePeople(() => withPersonRule({}, quoter.authorId, quoter.handle, 'quotes', 'hide'));
+      expect(reposts.page?.({ reposts: 'show', quotes: 'show' })?.pace).toEqual(['timeline']);
+      updatePeople(() => withPersonRule({}, quoter.authorId, quoter.handle, 'posts', 'hide'));
+      expect(reposts.page?.({ reposts: 'show', quotes: 'show' })?.pace).toEqual([]);
+    } finally {
+      updatePeople(() => ({}));
+    }
   });
 });
 

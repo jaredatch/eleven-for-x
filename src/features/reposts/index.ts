@@ -15,10 +15,13 @@ import { closeMenu } from '../../ui/menu.ts';
 import { xPage } from '../../x/page.ts';
 import { sel } from '../../x/selectors.ts';
 import { filterable } from '../../x/surface.ts';
-import { openRepostMenu } from './menu.ts';
+import { openPersonMenu, setRepostsOn } from '../people/menu.ts';
 
-const hasRepostRules = () =>
-  Object.values(getPeople()).some((person) => person.reposts && person.reposts !== 'show');
+const hasRules = () =>
+  Object.values(getPeople()).some(
+    (person) =>
+      (person.reposts && person.reposts !== 'show') || (person.quotes && person.quotes !== 'show'),
+  );
 
 export default defineFeature({
   id: 'reposts',
@@ -43,12 +46,13 @@ export default defineFeature({
       neutral: 'show',
     },
   },
-  // Collapsed or hidden reposts shorten the timeline, so X's infinite scroll there gets paced.
+  // Collapsed or hidden reposts or quote posts shorten the timeline, so X's infinite scroll gets paced.
   page: ({ reposts, quotes }) => ({
-    pace: reposts !== 'show' || quotes !== 'show' || hasRepostRules() ? ['timeline'] : [],
+    pace: reposts !== 'show' || quotes !== 'show' || hasRules() ? ['timeline'] : [],
   }),
   note: filteredNote('reposts', ['repost or quote post', 'reposts and quote posts']),
   run(ctx) {
+    setRepostsOn(true);
     const page = xPage();
     let route: Route | undefined;
 
@@ -99,7 +103,8 @@ export default defineFeature({
         treatment = getPeople()[reposter.id]?.reposts ?? ctx.options.reposts;
         label = `Reposted by @${reposter.handle}`;
       } else if (quoter) {
-        treatment = ctx.options.quotes;
+        // The reader's rule for this person, or else the Quote posts setting.
+        treatment = getPeople()[tweet.authorId]?.quotes ?? ctx.options.quotes;
         label = `Quote post by @${quoter}`;
       }
       // The link to this person's rule, drawn at the end of the "reposted" line (style.css).
@@ -145,7 +150,7 @@ export default defineFeature({
         if (!reposter) return;
         event.preventDefault();
         event.stopPropagation();
-        openRepostMenu(reposter, { x: event.clientX, y: event.clientY });
+        openPersonMenu(reposter, { x: event.clientX, y: event.clientY });
       },
       { capture: true, signal: ctx.signal },
     );
@@ -159,6 +164,7 @@ export default defineFeature({
     ctx.watch(page.post, check);
     const stopListening = onPeopleChanged(checkAll);
     return () => {
+      setRepostsOn(false);
       stopListening();
       closeMenu();
       releaseAll('reposts');

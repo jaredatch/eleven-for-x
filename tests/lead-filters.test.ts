@@ -782,7 +782,7 @@ describe.each<XClient>(['old', 'new'])('Reposts and quotes on the %s client', (w
     const menu = document
       .getElementById('eleven-menu-host')
       ?.shadowRoot?.querySelector<HTMLElement>('.menu');
-    expect(menu?.getAttribute('aria-label')).toBe('Reposts from @Ann');
+    expect(menu?.getAttribute('aria-label')).toBe('Rules for @Ann');
     expect(menu?.style.top).toBe('334px');
   });
 
