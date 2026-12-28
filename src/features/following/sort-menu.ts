@@ -7,13 +7,10 @@ import {
 } from '../../core/bridge.ts';
 import type { FeatureContext } from '../../core/feature.ts';
 import { parseRoute } from '../../core/route.ts';
-import { type FollowingOrder, followingOrder } from '../../core/tweets.ts';
+import type { FollowingOrder } from '../../core/tweets.ts';
 import { toast } from '../../ui/toast.ts';
 import { xPage } from '../../x/page.ts';
 import { sel } from '../../x/selectors.ts';
-
-/** How long to wait for X to send its own Following first-page request after picking Popular. */
-export const POPULAR_TOAST_DELAY_MS = 2000;
 
 const MENU_ATTR = 'data-eleven-following-sort';
 const ROW_ATTR = 'data-eleven-sort-check';
@@ -137,8 +134,11 @@ function hasModifier(event: MouseEvent | KeyboardEvent): boolean {
  * - Listens for real (trusted) picks of Popular (row 1) or Recent (row 2) on the single matched
  *   menu element, saving a tab-scoped override in `sessionStorage` and telling the page script
  *   immediately.
- * - Shows a toast with a Reload action if X does not issue its own first-page Following request
- *   shortly after a Popular pick.
+ * - X keeps a timeline per sort order in memory and switches to it on a real pick, while a pick
+ *   of the row X already has checked makes it do nothing. When Eleven has rewritten a ranked
+ *   request to Recent on this page load, X's in-memory Popular copy is actually newest first, so
+ *   the page script answers `followingOverride(true)` with `followingReloadNeeded` and we show a
+ *   Reload toast at once.
  */
 export function watchSortMenu(
   ctx: Pick<FeatureContext, 'signal' | 'watch' | 'onRoute'>,
@@ -148,22 +148,14 @@ export function watchSortMenu(
   const reload = options.reload ?? (() => location.reload());
 
   let popularOverride = readFollowingPopularOverride();
-  // Whether the currently displayed Following timeline's first page was loaded in Popular order.
-  // Only updated on first-page responses so a ranked cursor page never suppresses the reload toast.
-  let firstPagePopular = popularOverride && followingOrder() === 'popular';
   let onHome = false;
-  let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let dismissToast: (() => void) | undefined;
   /** The single matched Following sort menu element, shared by tagging and activation. */
   let activeMenu: FollowingSortMenu | undefined;
   /** References to the currently tagged menu and rows, cleared directly even if detached. */
   let tagged: FollowingSortMenu | undefined;
 
-  const cancelToast = () => {
-    if (toastTimer !== undefined) {
-      clearTimeout(toastTimer);
-      toastTimer = undefined;
-    }
+  const clearToast = () => {
     dismissToast?.();
     dismissToast = undefined;
   };
@@ -241,23 +233,21 @@ export function watchSortMenu(
 
   ctx.onRoute((route) => {
     onHome = route.name === 'home';
-    if (!onHome) cancelToast();
+    if (!onHome) clearToast();
     syncOpenMenus();
   });
 
-  // Cancel the reload toast only when X itself sends a first-page Following request (never on a
-  // cursor page, where page 1 on screen is still newest first).
-  receive<FollowingOrder | undefined>(
-    events.followingFirstPage,
-    (order) => {
-      if (order === 'popular') {
-        firstPagePopular = true;
-        cancelToast();
-      } else if (order === 'recent') {
-        firstPagePopular = false;
-      } else {
-        cancelToast();
-      }
+  // Fired synchronously by the page script in answer to `followingOverride(true)` when it has
+  // already rewritten a ranked Following request to Recent on this page load.
+  receive(
+    events.followingReloadNeeded,
+    () => {
+      if (!onHome || !popularOverride) return;
+      clearToast();
+      dismissToast = toast('Following switches to Popular when X next loads it.', {
+        label: 'Reload',
+        onClick: reload,
+      });
     },
     ctx.signal,
   );
@@ -275,30 +265,20 @@ export function watchSortMenu(
     if (item === matched.popular) {
       popularOverride = true;
       writeFollowingPopularOverride(true);
-      send(events.followingOverride, true);
       clearTagged();
-      if (!firstPagePopular && toastTimer === undefined) {
-        toastTimer = setTimeout(() => {
-          toastTimer = undefined;
-          if (ctx.signal.aborted || !onHome || !popularOverride || firstPagePopular) return;
-          dismissToast = toast('Following switches to Popular when X next loads it.', {
-            label: 'Reload',
-            onClick: reload,
-          });
-        }, POPULAR_TOAST_DELAY_MS);
-      }
+      send(events.followingOverride, true);
     } else if (item === matched.recent) {
       popularOverride = false;
       writeFollowingPopularOverride(false);
+      clearToast();
       send(events.followingOverride, false);
-      cancelToast();
       syncOpenMenus();
     }
   };
 
   // Capture phase so the page script hears about the pick before X's own handler runs: when X's
-  // own check is on Recent (row 2) and the reader picks Popular (row 1), X synchronously starts a
-  // fresh first-page HomeLatestTimeline with ranking on, which must go out unrewritten.
+  // own check is on Recent (row 2) and the reader picks Popular (row 1), X switches to its
+  // in-memory Popular copy or starts a ranked request right away, which must go out unrewritten.
   // Keyboard path (Enter on keydown, Space on keyup, matching React Native Web pressables) is
   // unverified live.
   document.addEventListener(
@@ -327,7 +307,7 @@ export function watchSortMenu(
   );
 
   return () => {
-    cancelToast();
+    clearToast();
     tabObserver.disconnect();
     layersObserver.disconnect();
     activeMenu = undefined;

@@ -51,6 +51,9 @@ export function installHooks(client: XClient) {
   // load (no in-page resume even if the reader picks Recent again without reloading: they get
   // Recent posts with no divider or stop until their next page load).
   let catchUpStoodDown = followingPopularOverride;
+  // Whether this page load has rewritten any old-client Following request from ranked to Recent.
+  // That is the only case where X's in-memory "Popular" copy is actually newest first.
+  let followingRewritten = false;
   receive<PageConfigMessage>(events.config, ({ cached, ...next }) => {
     config = { ...defaultPageConfig, ...next };
     // Only clear a remembered pick from loaded settings: a missing localStorage cache sends the
@@ -71,6 +74,7 @@ export function installHooks(client: XClient) {
     if (followingPopularOverride) {
       catchUpStoodDown = true;
       releaseHeld('catch-up', { consume: false });
+      if (followingRewritten) notify(events.followingReloadNeeded);
     }
   });
 
@@ -191,6 +195,7 @@ export function installHooks(client: XClient) {
       let changed = false;
       if (config.followingRecent && !followingPopularOverride && variables.enableRanking) {
         variables.enableRanking = false;
+        if (client === 'old') followingRewritten = true;
         debug('Following: requested most recent first');
         changed = true;
       }
@@ -423,12 +428,6 @@ export function installHooks(client: XClient) {
     }
     const cursor = typeof variables?.cursor === 'string' ? variables.cursor : undefined;
     return cursor ? followingCursors.get(cursor) : undefined;
-  }
-
-  /** Whether a HomeLatestTimeline request is a known first-page shape (parsed variables, no cursor). */
-  function isFirstPageFollowing(url: string, body: unknown): boolean {
-    const variables = variablesOf(url, body);
-    return variables !== undefined && !('cursor' in variables && variables.cursor);
   }
 
   function notify(name: string, detail?: unknown) {
@@ -923,17 +922,10 @@ export function installHooks(client: XClient) {
     const order =
       url && isOldFollowing(url, operation) ? followingOrderOf(url, adjusted) : undefined;
     if (order) followingOrders.set(this, order);
-    const firstPage =
-      Boolean(url) &&
-      isOldFollowing(url as string, operation) &&
-      isFirstPageFollowing(url as string, adjusted);
     const decision = url ? holdDecision(url, adjusted, order) : undefined;
     if (decision) {
       holdXhr(this, decision, () => xhrSend.call(this, adjusted));
       return;
-    }
-    if (firstPage) {
-      notify(events.followingFirstPage, order);
     }
     return xhrSend.call(this, adjusted);
   };

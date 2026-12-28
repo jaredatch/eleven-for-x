@@ -20,11 +20,7 @@ import { parseRoute, type Route } from '../src/core/route.ts';
 import { resolve } from '../src/core/settings.ts';
 import { setFollowingOrder } from '../src/core/tweets.ts';
 import following from '../src/features/following/index.ts';
-import {
-  matchSortMenu,
-  POPULAR_TOAST_DELAY_MS,
-  watchSortMenu,
-} from '../src/features/following/sort-menu.ts';
+import { matchSortMenu, watchSortMenu } from '../src/features/following/sort-menu.ts';
 import { features } from '../src/features/index.ts';
 import { toast } from '../src/ui/toast.ts';
 import { setXPage } from '../src/x/page.ts';
@@ -1002,22 +998,28 @@ describe('Following sort menu on X’s old client', () => {
     watcher2.stop();
   });
 
-  it('shows a Reload toast after ~2s unless a first-page request follows (never cancelled by a cursor page)', async () => {
-    vi.useFakeTimers();
+  it('shows a Reload toast immediately when hooks report a reload is needed, and none otherwise', () => {
     document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    const sub = new AbortController();
     try {
       const reload = vi.fn();
       const watcher = startSortWatcher('/home', reload);
       const { rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
 
-      // Pick Popular; a ranked cursor page flips followingOrder() within 2s (no followingFirstPage).
-      // Page 1 is still newest first, so the toast MUST still appear.
+      // Without followingReloadNeeded, picking Popular shows no toast.
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(500);
-      setFollowingOrder('popular');
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS - 501);
-      expect(toastText()).toBeUndefined();
-      vi.advanceTimersByTime(1);
+      expect(toastStatus()).toBeUndefined();
+
+      // When hooks answer followingOverride(true) with followingReloadNeeded, toast shows at once.
+      rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      receive<boolean>(
+        events.followingOverride,
+        (active) => {
+          if (active) send(events.followingReloadNeeded);
+        },
+        sub.signal,
+      );
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
       expect(toastText()).toContain('Following switches to Popular when X next loads it.');
       const button = toastButton();
       expect(button?.textContent).toBe('Reload');
@@ -1028,34 +1030,10 @@ describe('Following sort menu on X’s old client', () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(toastStatus()).toBeUndefined();
 
-      // Reset to Recent, then pick Popular with a genuine first-page request following -> no toast.
-      setFollowingOrder('recent');
-      rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      send(events.followingFirstPage, 'recent');
-      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(500);
-      send(events.followingFirstPage, 'popular');
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
-      expect(toastText()).toBeUndefined();
-
-      // Now that page 1 is Popular, picking Popular again shows no toast.
-      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
-      expect(toastText()).toBeUndefined();
-
-      // Once a Recent first page arrives, picking Popular and leaving Home cancels the pending toast.
-      rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      send(events.followingFirstPage, 'recent');
-      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(500);
-      watcher.navigate('/explore');
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
-      expect(toastText()).toBeUndefined();
-
       watcher.stop();
     } finally {
+      sub.abort();
       document.body.style.backgroundColor = '';
-      vi.useRealTimers();
     }
   });
 
@@ -1109,22 +1087,27 @@ describe('Following sort menu on X’s old client', () => {
   });
 
   it('dismisses an already-shown Reload toast when picking Recent, leaving Home, or stopping', () => {
-    vi.useFakeTimers();
     document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    const sub = new AbortController();
+    receive<boolean>(
+      events.followingOverride,
+      (active) => {
+        if (active) send(events.followingReloadNeeded);
+      },
+      sub.signal,
+    );
     try {
       const watcher = startSortWatcher('/home');
       const { rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
 
       // Show Reload toast, then pick Recent -> Reload toast disappears immediately.
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
       expect(toastButton()?.textContent).toBe('Reload');
       rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
       expect(toastStatus()).toBeUndefined();
 
       // Show Reload toast, then leave Home -> Reload toast disappears immediately.
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
       expect(toastButton()?.textContent).toBe('Reload');
       watcher.navigate('/notifications');
       expect(toastStatus()).toBeUndefined();
@@ -1132,7 +1115,6 @@ describe('Following sort menu on X’s old client', () => {
       // Show Reload toast, then stop the feature -> Reload toast disappears immediately.
       watcher.navigate('/home');
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
       expect(toastButton()?.textContent).toBe('Reload');
       watcher.stop();
       expect(toastStatus()).toBeUndefined();
@@ -1140,13 +1122,13 @@ describe('Following sort menu on X’s old client', () => {
       // If another feature replaced the Reload toast, stopping does not dismiss the newer toast.
       const watcher2 = startSortWatcher('/home');
       rows[0]?.dispatchEvent(watcher2.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastButton()?.textContent).toBe('Reload');
       toast('Post copied as Markdown');
       watcher2.stop();
       expect(toastText()).toBe('Post copied as Markdown');
     } finally {
+      sub.abort();
       document.body.style.backgroundColor = '';
-      vi.useRealTimers();
     }
   });
 
@@ -1491,30 +1473,44 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
     expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
   });
 
-  it('stores Popular before X’s bubble handler sends a first-page request in the same task (switch from Recent)', async () => {
-    vi.useFakeTimers();
+  it('stores Popular before X’s bubble handler sends a request in the same task, and ties Reload toast strictly to rewrites on this page load', async () => {
     document.body.style.backgroundColor = 'rgb(255, 255, 255)';
-    trackListeners();
-    const xhrOpenSpy = vi.fn();
-    const xhrSendSpy = vi.fn();
-    const xhrAbortSpy = vi.fn();
-    XMLHttpRequest.prototype.open = xhrOpenSpy as unknown as typeof XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.send = xhrSendSpy as unknown as typeof XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.abort =
-      xhrAbortSpy as unknown as typeof XMLHttpRequest.prototype.abort;
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }));
 
-    try {
+    const mountPage = async (opts: { storedPick?: boolean; checkedRow: 0 | 1 }) => {
+      for (const fn of cleanups.splice(0)) fn();
+      XMLHttpRequest.prototype.open = originals.open;
+      XMLHttpRequest.prototype.send = originals.send;
+      XMLHttpRequest.prototype.abort = originals.abort;
+      window.fetch = originals.fetch;
+      history.pushState = originals.pushState;
+      history.replaceState = originals.replaceState;
+      document.body.replaceChildren();
+      document.getElementById('eleven-toast-host')?.remove();
+      sessionStorage.clear();
+      if (opts.storedPick) sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
       localStorage.setItem(
         PAGE_CONFIG_KEY,
         JSON.stringify({ ...defaultPageConfig, followingRecent: true }),
       );
       history.replaceState(null, '', '/home');
 
+      trackListeners();
+      const xhrOpenSpy = vi.fn();
+      const xhrSendSpy = vi.fn();
+      const xhrAbortSpy = vi.fn();
+      XMLHttpRequest.prototype.open = xhrOpenSpy as unknown as typeof XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.send = xhrSendSpy as unknown as typeof XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.abort =
+        xhrAbortSpy as unknown as typeof XMLHttpRequest.prototype.abort;
+
       vi.resetModules();
       const { installHooks } = await import('../src/page/hooks.ts');
-      const { watchSortMenu: watchFresh, POPULAR_TOAST_DELAY_MS: delay } = await import(
-        '../src/features/following/sort-menu.ts'
-      );
+      const { watchSortMenu: watchFresh } = await import('../src/features/following/sort-menu.ts');
       const { watch: watchDom } = await import('../src/core/dom.ts');
       const { receive: receiveEvent } = await import('../src/core/bridge.ts');
       const { setXPage: setPage } = await import('../src/x/page.ts');
@@ -1537,7 +1533,6 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
       );
       cleanups.push(stopWatcher);
 
-      // X remembers Recent across a reload: check sits on row 2, nothing stored by Eleven, menu untagged.
       const check = () =>
         svg(
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
@@ -1546,8 +1541,18 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
       tabs[1]?.setAttribute('aria-haspopup', 'menu');
       tabs[1]?.setAttribute('aria-expanded', 'true');
       tabs[1]?.append(check());
-      const row0 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'Popular'));
-      const row1 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'Recent'), check());
+      const row0 = h(
+        'div',
+        { role: 'menuitem', tabindex: '0' },
+        h('span', {}, 'Popular'),
+        opts.checkedRow === 0 ? check() : false,
+      );
+      const row1 = h(
+        'div',
+        { role: 'menuitem', tabindex: '0' },
+        h('span', {}, 'Recent'),
+        opts.checkedRow === 1 ? check() : false,
+      );
       const menu = h(
         'div',
         { role: 'menu', style: 'top: 53px; right: 16px;' },
@@ -1556,36 +1561,70 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
       );
       document.body.append(col, h('div', { id: 'layers' }, h('div', {}, menu)));
 
-      expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
-      expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
-
-      // Simulate X's own bubble-phase click handler immediately sending a first-page ranked request
-      // in the same task when switching from Recent to Popular.
-      const requestBody = JSON.stringify({
-        variables: { count: 20, enableRanking: true },
-        queryId: 'qid',
-      });
-      row0.addEventListener('click', () => {
+      const clickRow = (row: HTMLElement) => {
+        const click = new MouseEvent('click', { bubbles: true, button: 0 });
+        trusted.add(click);
+        row.dispatchEvent(click);
+      };
+      const sendFollowing = (enableRanking: boolean) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', 'https://x.com/i/api/graphql/qid/HomeLatestTimeline');
-        xhr.send(requestBody);
-      });
+        xhr.send(JSON.stringify({ variables: { count: 20, enableRanking }, queryId: 'qid' }));
+      };
+      const currentToast = () =>
+        document
+          .getElementById('eleven-toast-host')
+          ?.shadowRoot?.querySelector('[role="status"] button')?.textContent;
 
-      const click = new MouseEvent('click', { bubbles: true, button: 0 });
-      trusted.add(click);
-      row0.dispatchEvent(click);
+      return { menu, row0, row1, clickRow, sendFollowing, xhrSendSpy, orders, currentToast };
+    };
 
+    try {
+      // 1. After a rewritten request on this page load: picking row 1 shows Reload toast at once;
+      // picking row 2 dismisses it; picking row 1 again on the same page load shows it again.
+      const s1 = await mountPage({ checkedRow: 0 });
+      s1.sendFollowing(true); // Rewritten to false by hooks.
+      expect(JSON.parse(String(s1.xhrSendSpy.mock.calls[0]?.[0])).variables.enableRanking).toBe(
+        false,
+      );
+      s1.clickRow(s1.row0);
+      expect(s1.currentToast()).toBe('Reload');
+      s1.clickRow(s1.row1);
+      expect(s1.currentToast()).toBeUndefined();
+      s1.clickRow(s1.row0);
+      expect(s1.currentToast()).toBe('Reload');
+
+      // 2. When nothing was rewritten (X's own request was Recent, check on row 2): picking row 1
+      // stores Popular before X's bubble handler fires, leaves X's ranked request unrewritten,
+      // and shows no toast.
+      const s2 = await mountPage({ checkedRow: 1 });
+      expect(s2.menu.getAttribute('data-eleven-following-sort')).toBeNull();
+      s2.sendFollowing(false); // Already Recent -> not rewritten.
+      s2.row0.addEventListener('click', () => s2.sendFollowing(true));
+      s2.clickRow(s2.row0);
       expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
-      expect(xhrSendSpy).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(String(xhrSendSpy.mock.calls[0]?.[0])).variables.enableRanking).toBe(true);
-      expect(orders).toEqual(['popular']);
+      expect(JSON.parse(String(s2.xhrSendSpy.mock.calls[1]?.[0])).variables.enableRanking).toBe(
+        true,
+      );
+      expect(s2.orders).toEqual(['recent', 'popular']);
+      expect(s2.currentToast()).toBeUndefined();
 
-      // Because X sent its own first-page ranked request, no reload toast appears.
-      vi.advanceTimersByTime(delay + 100);
-      expect(document.getElementById('eleven-toast-host')).toBeNull();
+      // 3. Page loaded with the pick stored (fresh installHooks, nothing rewritten): picking row 1
+      // again (or switching to row 2 then back to row 1) shows no toast.
+      const s3 = await mountPage({ storedPick: true, checkedRow: 0 });
+      s3.sendFollowing(true); // Left unrewritten because pick is stored.
+      expect(JSON.parse(String(s3.xhrSendSpy.mock.calls[0]?.[0])).variables.enableRanking).toBe(
+        true,
+      );
+      s3.clickRow(s3.row0);
+      expect(s3.currentToast()).toBeUndefined();
+      s3.clickRow(s3.row1);
+      s3.sendFollowing(false); // X switches to Recent itself -> not rewritten.
+      s3.clickRow(s3.row0); // X switches back to its in-memory Popular copy -> no toast.
+      expect(s3.currentToast()).toBeUndefined();
     } finally {
+      vi.unstubAllGlobals();
       document.body.style.backgroundColor = '';
-      vi.useRealTimers();
     }
   });
 });
