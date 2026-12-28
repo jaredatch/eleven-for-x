@@ -3,21 +3,24 @@ import { h } from '../../core/dom.ts';
 import {
   getPeople,
   type OverrideTreatment,
+  onPeopleChanged,
   type PostTreatment,
   updatePeople,
   withPersonRule,
 } from '../../core/people.ts';
 import { segmented } from '../../ui/controls.ts';
-import { openMenu } from '../../ui/menu.ts';
+import { closeMenu, openMenu } from '../../ui/menu.ts';
 
 export interface PersonTarget {
   id: string;
   handle: string;
 }
 
-export interface PersonMenuSections {
-  posts: boolean;
-  reposts: boolean;
+export interface PersonMenuOptions {
+  posts?: boolean;
+  reposts?: boolean;
+  focus?: boolean;
+  returnFocusTo?: HTMLElement | null;
 }
 
 const postChoices = [
@@ -47,15 +50,25 @@ export const setRepostsOn = (on: boolean) => {
 export function openPersonMenu(
   person: PersonTarget,
   at: { x: number; y: number },
-  sections: Partial<PersonMenuSections> = {},
+  options: PersonMenuOptions = {},
 ) {
-  const showPosts = sections.posts ?? peopleOn;
-  const showReposts = sections.reposts ?? repostsOn;
+  const showPosts = options.posts ?? peopleOn;
+  const showReposts = options.reposts ?? repostsOn;
   if (!showPosts && !showReposts) return;
 
   const title = `Rules for @${person.handle}`;
   const current = getPeople()[person.id];
   const groups: HTMLElement[] = [];
+
+  let ownEdit = false;
+  const applyRule = (write: () => void) => {
+    ownEdit = true;
+    try {
+      write();
+    } finally {
+      ownEdit = false;
+    }
+  };
 
   if (showPosts) {
     const control = segmented(
@@ -63,7 +76,9 @@ export function openPersonMenu(
       `Posts from @${person.handle}`,
       (value) => {
         const rule: PostTreatment | undefined = value === 'default' ? undefined : value;
-        updatePeople((people) => withPersonRule(people, person.id, person.handle, 'posts', rule));
+        applyRule(() =>
+          updatePeople((people) => withPersonRule(people, person.id, person.handle, 'posts', rule)),
+        );
         control.set(value);
       },
       'default',
@@ -80,7 +95,11 @@ export function openPersonMenu(
       `Reposts from @${person.handle}`,
       (value) => {
         const rule: OverrideTreatment | undefined = value === 'default' ? undefined : value;
-        updatePeople((people) => withPersonRule(people, person.id, person.handle, 'reposts', rule));
+        applyRule(() =>
+          updatePeople((people) =>
+            withPersonRule(people, person.id, person.handle, 'reposts', rule),
+          ),
+        );
         reposts.set(value);
       },
       'default',
@@ -95,7 +114,11 @@ export function openPersonMenu(
       `Quote posts from @${person.handle}`,
       (value) => {
         const rule: OverrideTreatment | undefined = value === 'default' ? undefined : value;
-        updatePeople((people) => withPersonRule(people, person.id, person.handle, 'quotes', rule));
+        applyRule(() =>
+          updatePeople((people) =>
+            withPersonRule(people, person.id, person.handle, 'quotes', rule),
+          ),
+        );
         quotes.set(value);
       },
       'default',
@@ -106,9 +129,20 @@ export function openPersonMenu(
     );
   }
 
-  openMenu(title, at, [
-    h('h4', {}, title),
-    ...groups,
-    h('p', {}, 'Kept on this device. Doesn’t mute or block on X.'),
-  ]);
+  // If another tab (or a storage merge) changes rules while this menu is open, close rather than
+  // showing stale state.
+  const stopPeople = onPeopleChanged(() => {
+    if (!ownEdit) closeMenu();
+  });
+
+  openMenu(
+    title,
+    at,
+    [h('h4', {}, title), ...groups, h('p', {}, 'Kept on this device. Doesn’t mute or block on X.')],
+    {
+      focus: options.focus,
+      returnFocusTo: options.returnFocusTo,
+      onClose: stopPeople,
+    },
+  );
 }
