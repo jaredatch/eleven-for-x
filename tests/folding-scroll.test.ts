@@ -25,6 +25,10 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const isLabelEarlyRule = (rule: CSSStyleRule) =>
+  rule.style.paddingTop.replace(/\s+/g, '') ===
+  'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))';
+
 function height(li: HTMLElement): number {
   const el = li.querySelector<HTMLElement>('[role="article"]');
   if (!el) return 600;
@@ -35,7 +39,8 @@ function height(li: HTMLElement): number {
   for (const rule of [...css] as CSSStyleRule[]) {
     if (!el.matches(rule.selectorText)) continue;
     if (rule.style.display === 'none') return 1;
-    return rule.style.height ? 41 : 328;
+    if (rule.style.height === 'var(--eleven-line-height)') return 41;
+    if (isLabelEarlyRule(rule)) return 328;
   }
   if (elevenCollapsed !== undefined && elevenOpen === undefined) return 41;
   return elevenLabelled !== undefined ? 328 : 300;
@@ -96,6 +101,7 @@ async function scrolled({ overscan, treatment, answers, from, route = 'status' }
   };
   const rows = new Map<number, HTMLElement>();
   const changed: string[] = [];
+  const firstMount: string[] = [];
   let scroll = from === undefined ? 0 : top(from);
 
   const settle = async () => {
@@ -113,6 +119,7 @@ async function scrolled({ overscan, treatment, answers, from, route = 'status' }
         rows.delete(i);
         moved = true;
       }
+      const mountedAt = new Map<number, number>();
       for (let i = first; i <= last; i++) {
         if (rows.has(i)) continue;
         const li = rowAt(i, i ? post(`${base + i}`, { handle: `user${i}` }) : focusedPost());
@@ -120,8 +127,13 @@ async function scrolled({ overscan, treatment, answers, from, route = 'status' }
         list.insertBefore(li, next === undefined ? null : (rows.get(next) ?? null));
         rows.set(i, li);
         moved = true;
-        if (heights.has(i) && height(li) !== heightOf(i)) {
-          changed.push(`${i}: back at ${height(li)}, was ${heightOf(i)}`);
+        const initial = height(li);
+        if (heights.has(i)) {
+          if (initial !== heightOf(i)) {
+            changed.push(`${i}: back at ${initial}, was ${heightOf(i)}`);
+          }
+        } else {
+          mountedAt.set(i, initial);
         }
       }
       if (!moved) return; // Same rows as before: nobody has anything to do.
@@ -130,6 +142,10 @@ async function scrolled({ overscan, treatment, answers, from, route = 'status' }
       for (const [i, li] of [...rows].sort(([a], [b]) => a - b)) {
         const now = height(li);
         const was = heightOf(i);
+        const initial = mountedAt.get(i);
+        if (!heights.has(i) && initial !== undefined && now !== initial && top(i) < scroll) {
+          firstMount.push(`${i}: ${initial} → ${now}`);
+        }
         if (now === was) continue;
         if (top(i) < scroll) {
           if (heights.has(i)) changed.push(`${i}: ${was} → ${now}`);
@@ -156,7 +172,7 @@ async function scrolled({ overscan, treatment, answers, from, route = 'status' }
   await up();
   controller.abort();
   const line = list.querySelector<HTMLElement>('[data-eleven-group]')?.dataset.elevenGroup;
-  return { changed, line };
+  return { changed, firstMount, line };
 }
 
 describe('no row changes height above the reader', () => {
@@ -212,6 +228,20 @@ describe('no row changes height above the reader', () => {
       treatment: (i) =>
         i % 5 === 1 ? 'label' : i % 7 > 4 ? 'collapse' : i % 11 === 3 ? 'hide' : 'show',
     });
+    expect(changed).toEqual([]);
+  });
+
+  // Known limit (shared with folds): early.ts only knows posts Eleven has met, so a labelled post
+  // encountered for the first time above the viewport adds its 28px strip once after X's initial
+  // measurement. Every remount after that reserves the strip ahead of time with zero height change.
+  it('shifts once on a labelled post’s first encounter above the viewport, then stays stable', async () => {
+    const { changed, firstMount } = await scrolled({
+      overscan: 1,
+      from: 30,
+      treatment: (i) => (i > 0 && i % 5 === 1 ? 'label' : 'show'),
+    });
+    expect(firstMount.length).toBeGreaterThan(0);
+    expect(firstMount.every((entry) => entry.endsWith(': 300 → 328'))).toBe(true);
     expect(changed).toEqual([]);
   });
 });
