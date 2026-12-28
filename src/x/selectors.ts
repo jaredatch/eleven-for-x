@@ -37,6 +37,10 @@ export const sel = {
  */
 export const icon = (name: string) => `:is(svg[data-icon="${name}"], use[href="#${name}"])`;
 
+/** Home's For you / Following / pinned list tabs on X's new client. */
+export const newHomeTab = (name?: 'for-you' | 'following') =>
+  name ? `[role="tab"][data-pinned-timeline="${name}"]` : '[role="tab"][data-pinned-timeline]';
+
 /** The logged-in user's handle, from the profile link in the old client's main menu. */
 export function viewerHandle(): string | undefined {
   return document

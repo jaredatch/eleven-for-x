@@ -1,6 +1,7 @@
 import { watch } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
-import { sel } from '../../x/selectors.ts';
+import { xPage } from '../../x/page.ts';
+import { newHomeTab, sel } from '../../x/selectors.ts';
 
 export default defineFeature({
   id: 'following',
@@ -9,6 +10,7 @@ export default defineFeature({
   // Three independent choices. The order and the hidden tab press nothing of X's; opening on
   // Following does (it selects X's tab), so it is its own switch and off for a new install.
   default: 'options',
+  newClient: true,
   keywords: ['for you', 'chronological', 'latest', 'algorithm', 'home', 'recent'],
   options: {
     open: {
@@ -42,10 +44,25 @@ export default defineFeature({
       if (route.name !== 'home') return;
       const arrival = new AbortController();
       waiting = arrival;
+      if (xPage().client === 'new') {
+        watch(
+          newHomeTab(),
+          () => {
+            if (arrival.signal.aborted || location.pathname !== route.path) return;
+            const forYou = document.querySelector<HTMLElement>(newHomeTab('for-you'));
+            const following = document.querySelector<HTMLElement>(newHomeTab('following'));
+            if (!forYou || !following) return;
+            arrival.abort();
+            if (forYou.getAttribute('aria-selected') === 'true') following.click();
+          },
+          arrival.signal,
+        );
+        return;
+      }
       watch(
         sel.homeTabs,
         (tabs) => {
-          if (location.pathname !== route.path) return;
+          if (arrival.signal.aborted || location.pathname !== route.path) return;
           const [forYou, following] = tabs.querySelectorAll<HTMLElement>(
             ':scope > div > [role="tab"]',
           );
