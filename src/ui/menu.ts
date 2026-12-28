@@ -8,7 +8,7 @@ export interface MenuOptions {
   list?: boolean;
   /** Focus the first interactive control when opened (for keyboard activation). */
   focus?: boolean;
-  /** Where to return focus on Escape when focus is still inside the menu. */
+  /** Where to return focus when the menu closes while focus is still inside it. */
   returnFocusTo?: HTMLElement | null;
   /** Called once when this menu closes. */
   onClose?: () => void;
@@ -26,7 +26,7 @@ const canFocus = (el: HTMLElement | null | undefined): el is HTMLElement =>
 let close: ((restoreFocus?: boolean) => void) | undefined;
 
 export function closeMenu() {
-  close?.(false);
+  close?.(true);
 }
 
 /**
@@ -40,7 +40,7 @@ export function openMenu(
   content: readonly HTMLElement[],
   options: boolean | MenuOptions = false,
 ) {
-  closeMenu();
+  close?.(false);
   const opts: MenuOptions = typeof options === 'boolean' ? { list: options } : options;
   const controller = new AbortController();
   const { signal } = controller;
@@ -74,8 +74,10 @@ export function openMenu(
     (first ?? menu).focus();
   }
 
-  close = (restoreFocus = false) => {
-    const hadFocus = document.activeElement === host || host.contains(document.activeElement);
+  const hasFocus = () => document.activeElement === host || host.contains(document.activeElement);
+
+  close = (restoreFocus = true) => {
+    const hadFocus = hasFocus();
     close = undefined;
     controller.abort();
     host.remove();
@@ -90,7 +92,8 @@ export function openMenu(
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (!event.composedPath().includes(host)) closeMenu();
+      // An outside click keeps focus where the reader clicked.
+      if (!event.composedPath().includes(host)) close?.(false);
     },
     { capture: true, signal },
   );
@@ -98,9 +101,13 @@ export function openMenu(
     'keydown',
     (event) => {
       if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      close?.(true);
+      // Only consume Escape when focus is inside Eleven's menu; otherwise close and let whatever
+      // holds focus (e.g. a text field) handle it too.
+      if (hasFocus()) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      closeMenu();
     },
     { capture: true, signal },
   );
