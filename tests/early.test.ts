@@ -28,7 +28,6 @@ const early = (...posts: number[]) =>
     const height = rule.style.height.replace(/\s+/g, '');
     if (rule.style.display === 'none') return 'gone';
     if (height === 'var(--eleven-line-height)') return 'line';
-    if (height === 'var(--eleven-marker-height)') return 'gone+marker';
     if (height === 'calc(var(--eleven-line-height)+var(--eleven-marker-height))') {
       return 'line+marker';
     }
@@ -244,7 +243,7 @@ describe('the rules for folded posts X has yet to add', () => {
     expect(b).toBeDefined();
   });
 
-  it('composes Catch-up’s divider with plain, labelled, collapsed and hidden posts', async () => {
+  it('composes Catch-up’s divider with plain, labelled and collapsed posts, and keeps hidden posts gone', async () => {
     const plain = mount(0);
     const labelled = mount(1, 'label');
     const collapsed = mount(2, 'collapse');
@@ -266,9 +265,10 @@ describe('the rules for folded posts X has yet to add', () => {
     await settled();
     expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'marker', 'gone']);
 
-    // Hidden + marker; restoring it drops the hide and keeps the marker.
+    // Hidden posts never carry the divider on the new client: stay 'gone', and once restored
+    // become 'marker' if still marked.
     setEarlyMarker(hidden.dataset.href);
-    expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'full', 'gone+marker']);
+    expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'full', 'gone']);
     restore(id(3));
     await settled();
     expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'full', 'marker']);
