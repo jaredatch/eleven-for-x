@@ -28,14 +28,17 @@ afterEach(() => {
 function height(li: HTMLElement): number {
   const el = li.querySelector<HTMLElement>('[role="article"]');
   if (!el) return 600;
-  const { elevenHidden, elevenGrouped, elevenCollapsed, elevenOpen } = el.dataset;
+  const { elevenHidden, elevenGrouped, elevenCollapsed, elevenOpen, elevenLabelled } = el.dataset;
   if (elevenHidden !== undefined || elevenGrouped !== undefined) return 1;
   // Before Eleven had its turn, there are only the rules it left for posts it knows.
   const css = document.querySelector<HTMLStyleElement>('#eleven-early')?.sheet?.cssRules ?? [];
   for (const rule of [...css] as CSSStyleRule[]) {
-    if (el.matches(rule.selectorText)) return rule.style.display === 'none' ? 1 : 41;
+    if (!el.matches(rule.selectorText)) continue;
+    if (rule.style.display === 'none') return 1;
+    return rule.style.height ? 41 : 328;
   }
-  return elevenCollapsed !== undefined && elevenOpen === undefined ? 41 : 300;
+  if (elevenCollapsed !== undefined && elevenOpen === undefined) return 41;
+  return elevenLabelled !== undefined ? 328 : 300;
 }
 
 let base = 2_000_000;
@@ -199,6 +202,15 @@ describe('no row changes height above the reader', () => {
       overscan,
       treatment: (i) => (i % 6 === 1 ? 'collapse' : 'show'),
       answers: (i) => i % 6 > 1,
+    });
+    expect(changed).toEqual([]);
+  });
+
+  it.each([1, 5])('labelled posts mixed with collapsed and hidden ones (%i)', async (overscan) => {
+    const { changed } = await scrolled({
+      overscan,
+      treatment: (i) =>
+        i % 5 === 1 ? 'label' : i % 7 > 4 ? 'collapse' : i % 11 === 3 ? 'hide' : 'show',
     });
     expect(changed).toEqual([]);
   });

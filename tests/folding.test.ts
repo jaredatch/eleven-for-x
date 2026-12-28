@@ -71,6 +71,7 @@ const make = <N extends number>(
 const state = (els: HTMLElement[]) =>
   els.map(({ dataset: d }) => {
     if (d.elevenHidden !== undefined) return d.elevenHidden === 'answers' ? 'answer' : 'hidden';
+    if (d.elevenLabelled !== undefined) return 'label';
     if (d.elevenCollapsed === undefined) return '';
     if (d.elevenOpen !== undefined) return 'open';
     if (d.elevenGrouped !== undefined) return '-';
@@ -223,6 +224,29 @@ describe.each<XClient>(['old', 'new'])('on the %s client', (client) => {
     addTweets([meta(0, { promoted: true })]);
     expect(fold(first, 0)).toBe(false);
     expect(state([first])).toEqual(['']);
+  });
+
+  it('leaves a labelled post whole, out of runs and answers, and lets clicks through', async () => {
+    addTweets([meta(0), meta(1), meta(2), meta(3, { replyToId: id(2) }), meta(4), meta(5)]);
+    const posts = mount(6);
+    fold(posts[0], 0);
+    fold(posts[1], 1);
+    expect(treat(posts[2], 'test', 'label', 'flagged as spam', id(2))).toBe(true);
+    fold(posts[4], 4);
+    fold(posts[5], 5);
+    await settled();
+    expect(state(posts)).toEqual(['line', 'line', 'label', '', 'line', 'line']);
+    expect(filtered().map((entry) => entry.id)).not.toContain(id(2));
+
+    let clicks = 0;
+    posts[2].addEventListener('click', () => clicks++);
+    posts[2].click();
+    expect(clicks).toBe(1);
+    expect(posts[2].dataset.elevenOpen).toBeUndefined();
+    if (client === 'new') {
+      expect(posts[2].hasAttribute('aria-labelledby')).toBe(true);
+      expect(posts[2].hasAttribute('aria-label')).toBe(false);
+    }
   });
 });
 
@@ -726,5 +750,29 @@ describe('the styles of folding', () => {
     const matches = (el: Element, pseudo: string) => drawn(pseudo).some((s) => el.matches(s));
     expect([matches(post, '::before'), matches(post, '::after')]).toEqual([false, true]);
     expect([matches(cell, '::before'), matches(cell, '::after')]).toEqual([true, false]);
+  });
+
+  it('draws a label strip away from X’s ::before on the new client and on ::before on the old', () => {
+    const drawn = (pseudo: string) =>
+      [...css.matchAll(/([^{}]+)\{[^{}]*content: attr\(data-eleven-label\)/g)]
+        .flatMap((match) => (match[1] ?? '').split(/,\n/))
+        .map((selector) => selector.replace(/\/\*[\s\S]*?\*\//g, '').trim())
+        .filter((selector) => selector.endsWith(pseudo))
+        .map((selector) => selector.slice(0, -pseudo.length));
+    const post = newPost(id(0));
+    const cell = oldCell(1);
+    document.body.append(timeline(row(post)), cell);
+    treat(post, 'test', 'label', 'flagged as spam', id(0));
+    treat(cell, 'test', 'label', 'flagged as spam', id(1));
+    const matches = (el: Element, pseudo: string) => drawn(pseudo).some((s) => el.matches(s));
+    expect([matches(post, '::before'), matches(post, '::after')]).toEqual([false, true]);
+    expect([matches(cell, '::before'), matches(cell, '::after')]).toEqual([true, false]);
+    // Post stays whole (neither the post nor its children are hidden).
+    expect(shown(post)).toBe(true);
+    expect([...post.children].every(shown)).toBe(true);
+    expect([...cell.children].every(shown)).toBe(true);
+    // Yields to Catch-up's marker on the old client.
+    cell.dataset.elevenMarker = 'You’re caught up';
+    expect(matches(cell, '::before')).toBe(false);
   });
 });

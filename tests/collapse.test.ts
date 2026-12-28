@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   filtered,
   registerJudge,
@@ -328,5 +328,160 @@ describe('filter judges and skipping replies in a module', () => {
         viewer: 'someoneelse',
       }),
     ).toEqual(['a1', 'a2', 'a3']);
+  });
+});
+
+describe('the label treatment', () => {
+  beforeEach(() => {
+    base += 1000;
+    releaseAll('bots');
+    releaseAll('reply-triage');
+    releaseAll('test');
+    document.documentElement.dataset.elevenRoute = 'status';
+    history.replaceState(null, '', `/author/status/${base}0`);
+  });
+
+  const makeCells = (...posts: { handle: string; replyTo?: number }[]) => {
+    const meta = posts.map(({ handle, replyTo }, i) => ({
+      id: `${base}${i}`,
+      authorId: `id-${handle}`,
+      handle,
+      blueVerified: false,
+      orgVerified: false,
+      following: false,
+      followedBy: false,
+      replyToId: replyTo === undefined ? undefined : `${base}${replyTo}`,
+      text: '',
+    }));
+    addTweets(meta);
+    const cells = meta.map((post) =>
+      h(
+        'div',
+        { 'data-testid': 'cellInnerDiv' },
+        h(
+          'div',
+          {},
+          h(
+            'article',
+            { 'data-testid': 'tweet' },
+            h('a', { href: `/${post.handle}/status/${post.id}` }, h('time')),
+          ),
+        ),
+      ),
+    );
+    document.body.replaceChildren(...cells);
+    return cells as HTMLElement[];
+  };
+
+  it('marks a post without logging, counting, grouping, or hiding its answers', async () => {
+    const sent = vi.fn(async () => {});
+    Object.assign(chrome.runtime, { sendMessage: sent });
+    // Flush anything pending from earlier tests.
+    window.dispatchEvent(new Event('pagehide'));
+    sent.mockClear();
+
+    const cells = makeCells(
+      { handle: 'author' },
+      { handle: 'a', replyTo: 0 },
+      { handle: 'b', replyTo: 0 },
+      { handle: 'labelled', replyTo: 0 },
+      { handle: 'answer', replyTo: 3 },
+      { handle: 'c', replyTo: 0 },
+      { handle: 'd', replyTo: 0 },
+    );
+    const [_, a, b, labelled, answer, c, d] = cells as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(treat(labelled, 'bots', 'label', 'flagged as spam', `${base}3`)).toBe(true);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sent).not.toHaveBeenCalled();
+
+    treat(a, 'test', 'collapse', '@a · unverified · show', `${base}1`);
+    treat(b, 'test', 'collapse', '@b · unverified · show', `${base}2`);
+    treat(c, 'test', 'collapse', '@c · unverified · show', `${base}5`);
+    treat(d, 'test', 'collapse', '@d · unverified · show', `${base}6`);
+    await settled();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sent).toHaveBeenCalledWith({ type: 'filtered', counts: { test: 4 } });
+
+    expect(labelled.dataset.elevenLabelled).toBe('bots');
+    expect(labelled.dataset.elevenLabel).toBe('flagged as spam');
+    expect(labelled.dataset.elevenCollapsed).toBeUndefined();
+    expect(labelled.dataset.elevenHidden).toBeUndefined();
+    // Not in the filtered list.
+    expect(filtered().map((entry) => entry.id)).not.toContain(`${base}3`);
+    // Breaks a run of collapsed replies instead of joining it.
+    expect(lines(cells)).toEqual(['', '', '', '', '', '', '']);
+    // Does not hide answers below it.
+    expect(answer.dataset.elevenHidden).toBeUndefined();
+  });
+
+  it('yields to collapse or hide from another feature, and never replaces one', () => {
+    const [el] = makeCells({ handle: 'someone' }) as [HTMLElement];
+    const id = `${base}0`;
+
+    // Label first, then another feature collapses: collapse replaces the label.
+    expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(true);
+    expect(treat(el, 'reply-triage', 'collapse', '@someone · unverified · show', id)).toBe(true);
+    expect(el.dataset.elevenLabelled).toBeUndefined();
+    expect(el.dataset.elevenCollapsed).toBe('reply-triage');
+    expect(el.dataset.elevenLabel).toBe('@someone · unverified · show');
+
+    // A later label never replaces a collapse.
+    expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(false);
+    expect(el.dataset.elevenLabelled).toBeUndefined();
+    expect(el.dataset.elevenCollapsed).toBe('reply-triage');
+
+    // Nor an opened collapse.
+    el.click();
+    expect(el.dataset.elevenOpen).toBe('');
+    expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(false);
+    expect(el.dataset.elevenLabelled).toBeUndefined();
+    releaseAll('reply-triage');
+
+    // Once opened by the reader, another feature still leaves it unlabelled.
+    expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(false);
+    expect(el.dataset.elevenLabelled).toBeUndefined();
+  });
+
+  it('yields to hide from another feature, and keeps the first feature’s label over a second', () => {
+    const [first, second] = makeCells({ handle: 'one' }, { handle: 'two' }) as [
+      HTMLElement,
+      HTMLElement,
+    ];
+
+    // Label then hide from another feature: hide replaces the label.
+    expect(treat(first, 'bots', 'label', 'flagged as spam', `${base}0`)).toBe(true);
+    expect(treat(first, 'reply-triage', 'hide', '@one · unverified · show', `${base}0`)).toBe(true);
+    expect(first.dataset.elevenLabelled).toBeUndefined();
+    expect(first.dataset.elevenHidden).toBe('reply-triage');
+    // A label never replaces a hide.
+    expect(treat(first, 'bots', 'label', 'flagged as spam', `${base}0`)).toBe(false);
+    expect(first.dataset.elevenHidden).toBe('reply-triage');
+
+    // First feature to label keeps it against another label; releasing another owner leaves it.
+    expect(treat(second, 'bots', 'label', 'flagged as spam', `${base}1`)).toBe(true);
+    expect(treat(second, 'reply-triage', 'label', 'unverified', `${base}1`)).toBe(false);
+    expect(second.dataset.elevenLabel).toBe('flagged as spam');
+    release(second, 'reply-triage');
+    expect(second.dataset.elevenLabelled).toBe('bots');
+    releaseAll('bots');
+    expect(second.dataset.elevenLabelled).toBeUndefined();
+    expect(second.dataset.elevenLabel).toBeUndefined();
+  });
+
+  it('leaves restored posts alone and strips on restore', () => {
+    const [el] = makeCells({ handle: 'someone' }) as [HTMLElement];
+    const id = `${base}0`;
+    expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(true);
+    restore(id);
+    expect(el.dataset.elevenLabelled).toBeUndefined();
+    expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(false);
   });
 });

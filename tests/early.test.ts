@@ -14,7 +14,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 const element = () => document.querySelector<HTMLStyleElement>('#eleven-early');
 const rules = () => [...(element()?.sheet?.cssRules ?? [])] as CSSStyleRule[];
-/** What a post would be the moment X adds it: 'line', 'gone', or 'full' when no rule is for it. */
+/** What a post would be the moment X adds it: 'line', 'gone', 'label', or 'full'. */
 const early = (...posts: number[]) =>
   posts.map((i) => {
     const el = post(id(i), { handle: `user${i}` });
@@ -23,7 +23,8 @@ const early = (...posts: number[]) =>
     const rule = rules().find((r) => el.matches(r.selectorText));
     home.remove();
     if (!rule) return 'full';
-    return rule.style.display === 'none' ? 'gone' : 'line';
+    if (rule.style.display === 'none') return 'gone';
+    return rule.style.height ? 'line' : 'label';
   });
 
 let list: HTMLElement;
@@ -196,6 +197,33 @@ describe('the rules for folded posts X has yet to add', () => {
     expect(xPage().client).toBe('old');
     expect(element()).toBeNull();
   });
+
+  it('reserve a labelled post’s strip height on remount, and drop or switch it when changed', async () => {
+    const a = mount(0, 'label');
+    const b = mount(1, 'label');
+    await settled();
+    expect(early(0, 1)).toEqual(['label', 'label']);
+
+    // Still remembered after scrolling away.
+    list.replaceChildren();
+    await settled();
+    expect(early(0, 1)).toEqual(['label', 'label']);
+
+    // Replaced by a collapse from another feature: switches to 'line'.
+    const aAgain = mount(0, 'label');
+    treat(aAgain, 'other', 'collapse', '@user0 · unverified · show', id(0));
+    await settled();
+    expect(early(0, 1)).toEqual(['line', 'label']);
+    releaseAll('other');
+
+    // Released or restored: rule is dropped.
+    releaseAll('test');
+    await settled();
+    expect(early(0, 1)).toEqual(['full', 'full']);
+    expect(element()).toBeNull();
+    expect(a).toBeDefined();
+    expect(b).toBeDefined();
+  });
 });
 
 it('gives a line the height its own padding, text and border add up to', () => {
@@ -207,6 +235,13 @@ it('gives a line the height its own padding, text and border add up to', () => {
     2 * drawn(/padding-block: (\d+)px/) +
       drawn(/14px \/ (\d+)px/) +
       drawn(/border-bottom: (\d+)px/),
+  );
+  const tag = css.slice(css.indexOf('html.eleven [data-eleven-labelled]'));
+  const drawnTag = (pattern: RegExp) => Number(tag.match(pattern)?.[1]);
+  expect(px(/--eleven-tag-height: (\d+)px/)).toBe(
+    2 * drawnTag(/padding-block: (\d+)px/) +
+      drawnTag(/13px \/ (\d+)px/) +
+      drawnTag(/border-bottom: (\d+)px/),
   );
 });
 

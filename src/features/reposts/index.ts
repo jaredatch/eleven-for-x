@@ -127,7 +127,9 @@ export default defineFeature({
         const side = Number.parseFloat(style.paddingRight) || 0;
         const top = Number.parseFloat(style.paddingTop) || 0;
         if (event.clientX < edges.left + side || event.clientX > edges.right - side) return;
-        if (event.clientY < edges.top + top || event.clientY > edges.top + 28) return;
+        if (event.clientY < edges.top + top || event.clientY > edges.top + Math.max(28, top + 16)) {
+          return;
+        }
         const el = box.closest<HTMLElement>(page.post);
         const tweet = el ? getTweet(page.idOf(el) ?? '') : undefined;
         const reposter = el && tweet && reposterIn(el, tweet);

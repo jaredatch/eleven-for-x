@@ -8,12 +8,13 @@
  * wrong or out of date here can't keep a post from showing.
  */
 
-/** What is there to see of a folded post: its line, or nothing. */
-export type Early = 'line' | 'gone';
+/** What is there to see of a treated post: its line, nothing, or a label strip above it. */
+export type Early = 'line' | 'gone' | 'label';
 
 const declarations: Record<Early, string> = {
   line: 'box-sizing:border-box;height:var(--eleven-line-height);min-height:0;padding:0;overflow:hidden',
   gone: 'display:none!important',
+  label: 'padding-top:calc(var(--spacing-vertical,12px) + var(--eleven-tag-height))',
 };
 
 let style: HTMLStyleElement | undefined;

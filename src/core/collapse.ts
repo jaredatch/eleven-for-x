@@ -35,7 +35,7 @@ import { arrange, forgetRuns, openRun, pruneRuns, type Run, runOf, splitRun } fr
 import { countFiltered } from './stats.ts';
 import { getTweet, type TweetMeta } from './tweets.ts';
 
-export type Treatment = 'show' | 'collapse' | 'hide';
+export type Treatment = 'show' | 'label' | 'collapse' | 'hide';
 
 /** The treatments as the choices of an option or a control. */
 export const treatmentChoices = [
@@ -170,7 +170,10 @@ function shown(id: string) {
 export function restore(id: string) {
   restored.add(id);
   for (const el of document.querySelectorAll<HTMLElement>(`[data-eleven-for="${id}"]`)) {
-    release(el, el.dataset.elevenCollapsed ?? el.dataset.elevenHidden ?? '');
+    release(
+      el,
+      el.dataset.elevenCollapsed ?? el.dataset.elevenHidden ?? el.dataset.elevenLabelled ?? '',
+    );
   }
   shown(id);
   scheduleRegroup();
@@ -190,6 +193,8 @@ let listening = false;
  * treat again never leaves it. Not posts hidden with another one (`under`, answers).
  */
 const folds = new Map<string, { owner: string; line: boolean }>();
+/** What is labelled now, on the page or scrolled away: tweet id → by whom (for early.ts only). */
+const labels = new Map<string, string>();
 /** Reply hidden because the post it answers is folded → that post. */
 const answers = new Map<string, string>();
 /** Every post met on this page: its address, and the place of its row in the list. */
@@ -205,6 +210,7 @@ const folded = (id: string) => folds.has(id) && !expanded.has(id) && !restored.h
 
 function forget() {
   folds.clear();
+  labels.clear();
   answers.clear();
   met.clear();
   mounted = new Set();
@@ -328,11 +334,23 @@ function takeStock(lists: Part[][]) {
   }
 
   for (const { el } of lists.flat()) {
-    const { elevenFor: id, elevenCollapsed, elevenHidden, elevenUnder } = el.dataset;
+    const {
+      elevenFor: id,
+      elevenCollapsed,
+      elevenHidden,
+      elevenLabelled,
+      elevenUnder,
+    } = el.dataset;
     const owner = elevenCollapsed ?? elevenHidden;
     if (id && owner && elevenUnder === undefined) {
       folds.set(id, { owner, line: elevenCollapsed !== undefined });
-    } else if (owner !== ANSWERS) folds.delete(page.idOf(el) ?? '');
+      labels.delete(id);
+    } else {
+      const postId = page.idOf(el) ?? '';
+      if (owner !== ANSWERS) folds.delete(postId);
+      if (id && elevenLabelled) labels.set(id, elevenLabelled);
+      else if (postId) labels.delete(postId);
+    }
   }
   return now;
 }
@@ -351,13 +369,14 @@ function regroup() {
   meet();
 }
 
-/** What there is to see of each folded post, on the page or not, by its address. */
+/** What there is to see of each treated post, on the page or not, by its address. */
 function foldedShapes(): Map<string, Early> {
   const shapes = new Map<string, Early>();
   const add = (id: string, shape: Early) => {
     const href = met.get(id)?.href;
     if (href) shapes.set(href, shape);
   };
+  for (const id of labels.keys()) if (!isShown(id)) add(id, 'label');
   for (const [id, { line }] of folds) {
     const run = runOf(id);
     if (folded(id)) add(id, line && (!run || run.leader === id) ? 'line' : 'gone');
@@ -530,7 +549,10 @@ function listen() {
 
 /**
  * Applies a treatment to a post element on behalf of `owner` (a feature id). Returns whether it
- * is now collapsed or hidden for `owner`. An ad never is.
+ * is now labelled, collapsed or hidden for `owner`. An ad never is.
+ *
+ * A `'label'` marks the post and leaves it whole: it is not logged, counted, grouped, or hidden
+ * with its answers, and a later feature that collapses or hides the post replaces it.
  *
  * `under` is for a post that is only there as context for another one (the post a reply answers):
  * the id of that other post. The post is hidden for as long as that post is collapsed or hidden,
@@ -551,15 +573,27 @@ export function treat(
   }
   const current = el.dataset.elevenCollapsed ?? el.dataset.elevenHidden;
   if (current && current !== owner) return false; // Another feature got here first.
+  if (treatment === 'label') {
+    const labelled = el.dataset.elevenLabelled;
+    if (labelled && labelled !== owner) return false;
+    release(el, owner);
+    if (restored.has(tweetId) || expanded.has(tweetId)) return false;
+    el.dataset.elevenFor = tweetId;
+    el.dataset.elevenLabelled = owner;
+    el.dataset.elevenLabel = label;
+    return true;
+  }
   release(el, owner);
   if (restored.has(tweetId)) return false;
   if (under !== undefined) {
     if (restored.has(under) || expanded.has(under)) return false;
+    strip(el); // Replaces any label from another feature.
     el.dataset.elevenFor = tweetId;
     el.dataset.elevenUnder = under;
     el.dataset.elevenHidden = owner;
     return true;
   }
+  strip(el); // Replaces any label from another feature.
   countFiltered(owner, tweetId);
   log.set(tweetId, { id: tweetId, owner, label: label.replace(/ · show$/, '') });
   el.dataset.elevenFor = tweetId;
@@ -576,7 +610,13 @@ export function treat(
 /** Removes `owner`'s treatment from a post. */
 export function release(el: HTMLElement, owner: string) {
   scheduleRegroup();
-  if (el.dataset.elevenCollapsed === owner || el.dataset.elevenHidden === owner) strip(el);
+  if (
+    el.dataset.elevenCollapsed === owner ||
+    el.dataset.elevenHidden === owner ||
+    el.dataset.elevenLabelled === owner
+  ) {
+    strip(el);
+  }
 }
 
 /** Takes a treatment off a post, whoever's it is. */
@@ -584,6 +624,7 @@ function strip(el: HTMLElement) {
   for (const name of [
     'elevenCollapsed',
     'elevenHidden',
+    'elevenLabelled',
     'elevenLabel',
     'elevenFor',
     'elevenOpen',
@@ -597,9 +638,10 @@ function strip(el: HTMLElement) {
 export function releaseAll(owner: string) {
   for (const [id, entry] of log) if (entry.owner === owner) log.delete(id);
   for (const [id, fold] of folds) if (fold.owner === owner) folds.delete(id);
+  for (const [id, by] of labels) if (by === owner) labels.delete(id);
   scheduleRegroup();
   for (const el of document.querySelectorAll<HTMLElement>(
-    `[data-eleven-collapsed="${owner}"], [data-eleven-hidden="${owner}"]`,
+    `[data-eleven-collapsed="${owner}"], [data-eleven-hidden="${owner}"], [data-eleven-labelled="${owner}"]`,
   )) {
     release(el, owner);
   }
