@@ -611,13 +611,19 @@ function problemLink() {
 
 function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean): HTMLElement {
   switch (id) {
-    case 'followingSetup':
-      return followingSetup(isFollowingSetUp(stateOf('following'), stateOf('catch-up')), () => {
-        if (stateOf('following').options.sort !== 'recent') pending = true;
-        commit(undefined, (stored) =>
-          applyFollowingSetup(stored, featureOf('following'), featureOf('catch-up')),
-        );
-      });
+    case 'followingSetup': {
+      const following = stateOf('following');
+      return followingSetup(
+        isFollowingSetUp(following, stateOf('catch-up')),
+        following.options.hideForYou === true,
+        () => {
+          if (stateOf('following').options.sort !== 'recent') pending = true;
+          commit(undefined, (stored) =>
+            applyFollowingSetup(stored, featureOf('following'), featureOf('catch-up')),
+          );
+        },
+      );
+    }
     case 'review':
       return reviewCard(v);
     case 'people':
