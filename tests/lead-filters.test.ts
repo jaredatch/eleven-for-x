@@ -931,7 +931,7 @@ describe('the styles of the lead filters', () => {
     expect(texts(elOf(post))).toEqual(['data-eleven-reposts']);
   });
 
-  it('hands ::after to the repost hover link on a labelled repost, and keeps its click band aligned', async () => {
+  it('keeps the label reason visible alongside the repost hover link, and opens the menu from the strip', async () => {
     setXPage('new');
     document.body.append(homeTabs('for-you'));
     const post = tweet();
@@ -944,9 +944,23 @@ describe('the styles of the lead filters', () => {
     const box = elOf(post);
     expect(box.dataset.elevenLabelled).toBe('bots');
     expect(box.dataset.elevenReposts).toBe('Reposts from @Ann');
-    expect(texts(box)).toEqual(['data-eleven-reposts']);
+    // The standalone top-right repost rule does not take ::after away from the label; instead,
+    // hovering combines both in the strip via `attr(data-eleven-label) " · " attr(data-eleven-reposts)`.
+    const contents = [...css.matchAll(/([^{}]+)\{[^{}]*content:\s*(attr\([^;]+);/g)]
+      .filter(([, selectors = '']) =>
+        selectors
+          .split(/,\s*\n/)
+          .map((s) => s.trim())
+          .filter((s) => s.endsWith('::after'))
+          .some((s) => box.matches(s.replace(/::after$/, '').replace(/:hover/g, ''))),
+      )
+      .map(([, , value]) => value?.trim());
+    expect(contents).toEqual([
+      'attr(data-eleven-label)',
+      'attr(data-eleven-label) " · " attr(data-eleven-reposts)',
+    ]);
 
-    // With 12px base padding + 28px label strip = 40px top padding, the hover link sits at 40..56px.
+    // Clicking the combined 28px strip at the top opens the reposts menu; below it does not.
     box.style.padding = '40px 16px 12px';
     box.getBoundingClientRect = () => ({ left: 100, right: 698, top: 300 }) as DOMRect;
     document.getElementById('eleven-menu-host')?.remove();
@@ -957,9 +971,8 @@ describe('the styles of the lead filters', () => {
       );
       return document.getElementById('eleven-menu-host') !== null;
     };
-    expect(hit(320)).toBe(false); // Inside the label strip above X's reposted line.
-    expect(hit(348)).toBe(true); // On X's reposted line, shifted down by the strip.
-    expect(hit(360)).toBe(false); // Below the reposted line.
+    expect(hit(314)).toBe(true); // Inside the 28px strip at the top.
+    expect(hit(348)).toBe(false); // Below the strip.
     document.getElementById('eleven-menu-host')?.remove();
   });
 

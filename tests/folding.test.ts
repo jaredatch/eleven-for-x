@@ -771,8 +771,17 @@ describe('the styles of folding', () => {
     expect(shown(post)).toBe(true);
     expect([...post.children].every(shown)).toBe(true);
     expect([...cell.children].every(shown)).toBe(true);
-    // Yields to Catch-up's marker on the old client.
+    // When Catch-up's marker lands on the same cell, both show: marker on ::before, label on ::after.
+    const catchUpCss = readFileSync('src/features/catch-up/style.css', 'utf8');
+    document.documentElement.classList.add('eleven-catch-up');
     cell.dataset.elevenMarker = 'You’re caught up';
-    expect(matches(cell, '::before')).toBe(false);
+    expect(
+      catchUpCss.includes('html.eleven-catch-up [data-eleven-marker]::before') &&
+        cell.matches('html.eleven-catch-up [data-eleven-marker]'),
+    ).toBe(true);
+    expect([matches(cell, '::before'), matches(cell, '::after')]).toEqual([false, true]);
+    expect(getComputedStyle(cell).display).toBe('flex');
+    expect(getComputedStyle(cell).flexDirection).toBe('column');
+    document.documentElement.classList.remove('eleven-catch-up');
   });
 });

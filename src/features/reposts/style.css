@@ -48,7 +48,9 @@ html.eleven-reposts article[data-eleven-reposts]:hover [data-testid="socialConte
    the link is the post's ::after. So is the line a collapsed post shows as (core.css), so the
    link is only there while the post isn't one. */
 html.eleven-reposts
-div[data-eleven-reposts]:is(:not([data-eleven-collapsed]), [data-eleven-open]):hover::after {
+div[data-eleven-reposts]:is(:not([data-eleven-collapsed]), [data-eleven-open]):not(
+  [data-eleven-labelled]
+):hover::after {
   content: attr(data-eleven-reposts);
   position: absolute;
   top: var(--spacing-vertical, 12px);
@@ -72,13 +74,19 @@ div[data-eleven-reposts]:is(:not([data-eleven-collapsed]), [data-eleven-open]):h
   cursor: pointer;
 }
 
-/* A labelled post adds room above X's "reposted" line, so the hover link moves down with it. */
-html.eleven-reposts div[data-eleven-reposts][data-eleven-labelled]:hover::after {
-  top: calc(var(--spacing-vertical, 12px) + var(--eleven-tag-height));
+/* When the post also carries Eleven's label strip at its top, keep the reason visible and append
+   the repost link in that strip on hover rather than taking ::after away from it. */
+html.eleven-reposts div[role="article"][data-eleven-reposts][data-eleven-labelled]:hover::after {
+  content: attr(data-eleven-label) " · " attr(data-eleven-reposts);
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 /* X's line gives way to it here too, by an ellipsis Eleven has to add. */
-html.eleven-reposts div[data-eleven-reposts]:hover > article > [id$="-social"] {
+html.eleven-reposts
+  div[data-eleven-reposts]:not([data-eleven-labelled]):hover
+  > article
+  > [id$="-social"] {
   max-width: calc(100% - 232px);
 }
 

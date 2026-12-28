@@ -177,12 +177,13 @@ html.eleven li[data-index]:has([role="article"]) {
 }
 
 /* Labelling (core/collapse.ts): the post stays whole, with a quiet strip above it naming the
-   filter's reason. On the old client it is the cell's ::before (yielding to Catch-up's marker
-   when both land on the same post). On the new client ::before is X's, so the post adds room in
-   padding-top (matched by early.ts before X measures a returning row) and ::after sits there and
-   yields to Reposts' hover link while the pointer is over a reposted post. */
+   filter's reason. On the old client it is the cell's ::before, moving to ::after (ordered right
+   below Catch-up's ::before banner) when both land on the same cell so both stay readable. On the
+   new client ::before is X's, so the post adds room in padding-top (matched by early.ts before X
+   measures a returning row) and ::after sits there. */
 html.eleven [data-eleven-labelled]:not([role="article"], [data-eleven-marker])::before,
-html.eleven [role="article"][data-eleven-labelled]:not([data-eleven-reposts]:hover)::after {
+html.eleven [data-eleven-labelled][data-eleven-marker]:not([role="article"])::after,
+html.eleven [role="article"][data-eleven-labelled]::after {
   content: attr(data-eleven-label);
   display: block;
   box-sizing: border-box;
@@ -205,11 +206,24 @@ html.eleven [role="article"][data-eleven-labelled]:not([data-eleven-reposts]:hov
   white-space: nowrap;
 }
 
+html.eleven [data-eleven-labelled][data-eleven-marker]:not([role="article"]) {
+  display: flex;
+  flex-direction: column;
+}
+
+html.eleven [data-eleven-labelled][data-eleven-marker]:not([role="article"])::before {
+  order: -2;
+}
+
+html.eleven [data-eleven-labelled][data-eleven-marker]:not([role="article"])::after {
+  order: -1;
+}
+
 html.eleven [role="article"][data-eleven-labelled] {
   padding-top: calc(var(--spacing-vertical, 12px) + var(--eleven-tag-height));
 }
 
-html.eleven [role="article"][data-eleven-labelled]:not([data-eleven-reposts]:hover)::after {
+html.eleven [role="article"][data-eleven-labelled]::after {
   position: absolute;
   top: 0;
   inset-inline: 0;
