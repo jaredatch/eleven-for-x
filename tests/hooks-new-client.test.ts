@@ -4,7 +4,7 @@
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultPageConfig, events, type PageConfig, receive, send } from '../src/core/bridge.ts';
-import type { TimelineEntry, TweetMeta } from '../src/core/tweets.ts';
+import type { FollowingOrder, TimelineEntry, TweetMeta } from '../src/core/tweets.ts';
 import { installHooks } from '../src/page/hooks.ts';
 import { defaultPacerOptions } from '../src/page/pace.ts';
 import {
@@ -20,6 +20,7 @@ const originalFetch = window.fetch;
 const scope = new AbortController();
 const tweets: string[] = [];
 const entries: string[] = [];
+const orders: FollowingOrder[] = [];
 let body: unknown;
 const network = vi.fn<typeof fetch>();
 
@@ -49,11 +50,15 @@ beforeAll(() => {
     (list) => entries.push(...list.flatMap((e) => e.ids)),
     scope.signal,
   );
+  receive<FollowingOrder>(events.followingOrder, (order) => orders.push(order), scope.signal);
 });
 
 beforeEach(() => {
   tweets.length = 0;
   entries.length = 0;
+  orders.length = 0;
+  send(events.config, defaultPageConfig);
+  network.mockClear();
 });
 
 afterAll(() => {
@@ -110,6 +115,147 @@ it('leaves new-client Following untouched when a Catch-up mark is sent', async (
     send(events.catchUp, { boundary: 0 });
     history.replaceState(null, '', '/');
   }
+});
+
+describe('Following order on the new client', () => {
+  const api = 'https://api.x.com/graphql/qid/HomeLatestTimelineQuery';
+  const sameOrigin = 'https://x.com/i/api/graphql/qid/HomeLatestTimelineQuery';
+  const postBody = (variables: Record<string, unknown>) =>
+    JSON.stringify({ variables, features: { sample: true }, queryId: 'qid' });
+
+  it.each([
+    ['api.x.com', api],
+    ['same-origin /i/api/graphql', sameOrigin],
+  ])(
+    'rewrites only enableRanking on %s when followingRecent is on, and reports recent',
+    async (_label, url) => {
+      send(events.config, { ...defaultPageConfig, followingRecent: true });
+      const controller = new AbortController();
+      const raw = postBody({ count: 20, enableRanking: true, includePromotedContent: true });
+      const init = {
+        method: 'POST',
+        headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
+        body: raw,
+        credentials: 'include' as const,
+        signal: controller.signal,
+        deferBounceCheck: true,
+      } as RequestInit;
+
+      await window.fetch(url, init);
+
+      expect(network).toHaveBeenCalledTimes(1);
+      const [sentUrl, sentInit] = network.mock.calls[0] ?? [];
+      expect(sentUrl).toBe(url);
+      expect(sentInit).not.toBe(init);
+      expect(init.body).toBe(raw);
+      expect(JSON.parse(String(sentInit?.body))).toEqual({
+        variables: { count: 20, enableRanking: false, includePromotedContent: true },
+        features: { sample: true },
+        queryId: 'qid',
+      });
+      expect((sentInit as Record<string, unknown> | undefined)?.deferBounceCheck).toBe(true);
+      expect(sentInit?.signal).toBe(controller.signal);
+      expect(sentInit?.headers).toBe(init.headers);
+      expect(sentInit?.credentials).toBe('include');
+      expect(orders).toEqual(['recent']);
+    },
+  );
+
+  it('leaves the request untouched and still reports the order when followingRecent is off or already false', async () => {
+    const popularInit: RequestInit = {
+      method: 'POST',
+      body: postBody({ count: 20, enableRanking: true }),
+    };
+    const recentInit: RequestInit = {
+      method: 'POST',
+      body: postBody({ count: 20, enableRanking: false }),
+    };
+
+    await window.fetch(api, popularInit);
+    await window.fetch(api, recentInit);
+    send(events.config, { ...defaultPageConfig, followingRecent: true });
+    await window.fetch(api, recentInit);
+
+    expect(network.mock.calls.map((c) => c[1])).toEqual([popularInit, recentInit, recentInit]);
+    expect(orders).toEqual(['popular', 'recent', 'recent']);
+  });
+
+  it('leaves requests without a boolean enableRanking or with invalid JSON untouched', async () => {
+    send(events.config, { ...defaultPageConfig, followingRecent: true });
+    const noFlag: RequestInit = { method: 'POST', body: postBody({ count: 20, cursor: 'c1' }) };
+    const badJson: RequestInit = { method: 'POST', body: '{not json' };
+
+    await window.fetch(api, noFlag);
+    await window.fetch(api, badJson);
+
+    expect(network.mock.calls.map((c) => c[1])).toEqual([noFlag, badJson]);
+    expect(orders).toEqual([]);
+  });
+
+  it('does not rewrite or report an already-aborted fetch', async () => {
+    send(events.config, { ...defaultPageConfig, followingRecent: true });
+    const controller = new AbortController();
+    controller.abort('cancelled');
+    const init: RequestInit = {
+      method: 'POST',
+      body: postBody({ count: 20, enableRanking: true }),
+      signal: controller.signal,
+    };
+
+    await window.fetch(api, init);
+    expect(network.mock.calls[0]?.[1]).toBe(init);
+    expect(orders).toEqual([]);
+  });
+
+  it('rewrites GET variables too if X sends HomeLatestTimelineQuery as GET', async () => {
+    send(events.config, { ...defaultPageConfig, followingRecent: true });
+    const url = `${api}?variables=${encodeURIComponent(JSON.stringify({ count: 20, enableRanking: true }))}&features=%7B%7D`;
+
+    await window.fetch(url, { method: 'GET' });
+
+    const sent = new URL(String(network.mock.calls[0]?.[0]));
+    expect(JSON.parse(sent.searchParams.get('variables') ?? '{}')).toEqual({
+      count: 20,
+      enableRanking: false,
+    });
+    expect(sent.searchParams.get('features')).toBe('{}');
+    expect(orders).toEqual(['recent']);
+  });
+
+  it('rewrites enableRanking and still holds a paced next-page request until release', async () => {
+    send(events.config, { ...defaultPageConfig, followingRecent: true, pace: ['timeline'] });
+    const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+    const sendPage = async (cursorValue?: string, nextBottom?: string) => {
+      body = nextBottom
+        ? [{ __typename: 'TimelineTimelineCursor', cursor_type: 'Bottom', value: nextBottom }]
+        : [];
+      const vars = cursorValue
+        ? { count: 20, enableRanking: true, cursor: cursorValue }
+        : { count: 20, enableRanking: true };
+      const promise = window.fetch(api, { method: 'POST', body: postBody(vars) });
+      await settled();
+      return promise;
+    };
+
+    await sendPage(undefined, 'f-0');
+    for (let i = 0; i < defaultPacerOptions.limit; i++) await sendPage(`f-${i}`, `f-${i + 1}`);
+    const sentBeforeHold = network.mock.calls.length;
+
+    const held = sendPage(`f-${defaultPacerOptions.limit}`);
+    await settled();
+    expect(network).toHaveBeenCalledTimes(sentBeforeHold);
+
+    send(events.paceRelease);
+    await held;
+    expect(network).toHaveBeenCalledTimes(sentBeforeHold + 1);
+    const heldSent = JSON.parse(String(network.mock.calls.at(-1)?.[1]?.body));
+    expect(heldSent.variables).toEqual({
+      count: 20,
+      enableRanking: false,
+      cursor: `f-${defaultPacerOptions.limit}`,
+    });
+  });
 });
 
 describe('a page whose first posts came without a request', () => {
