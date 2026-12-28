@@ -3,10 +3,30 @@ import css from './menu.shadow.css';
 import { applyTheme } from './theme.ts';
 import base from './ui.shadow.css';
 
-let close: (() => void) | undefined;
+export interface MenuOptions {
+  /** Lay the content out as full-width rows, like X's own menus. */
+  list?: boolean;
+  /** Focus the first interactive control when opened (for keyboard activation). */
+  focus?: boolean;
+  /** Where to return focus on Escape when focus is still inside the menu. */
+  returnFocusTo?: HTMLElement | null;
+  /** Called once when this menu closes. */
+  onClose?: () => void;
+}
+
+const FOCUSABLE =
+  'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+const canFocus = (el: HTMLElement | null | undefined): el is HTMLElement =>
+  Boolean(
+    el?.isConnected &&
+      !el.closest('[data-eleven-hidden], [data-eleven-collapsed]:not([data-eleven-open])'),
+  );
+
+let close: ((restoreFocus?: boolean) => void) | undefined;
 
 export function closeMenu() {
-  close?.();
+  close?.(false);
 }
 
 /**
@@ -18,15 +38,21 @@ export function openMenu(
   label: string,
   at: { x: number; y: number },
   content: readonly HTMLElement[],
-  list = false,
+  options: boolean | MenuOptions = false,
 ) {
   closeMenu();
+  const opts: MenuOptions = typeof options === 'boolean' ? { list: options } : options;
   const controller = new AbortController();
   const { signal } = controller;
 
   const menu = h(
     'div',
-    { class: list ? 'menu list ui' : 'menu ui', role: 'dialog', 'aria-label': label },
+    {
+      class: opts.list ? 'menu list ui' : 'menu ui',
+      role: 'dialog',
+      'aria-label': label,
+      tabindex: -1,
+    },
     ...content,
   );
   applyTheme(menu);
@@ -43,11 +69,24 @@ export function openMenu(
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 
-  close = () => {
+  if (opts.focus) {
+    const first = menu.querySelector<HTMLElement>(FOCUSABLE);
+    (first ?? menu).focus();
+  }
+
+  close = (restoreFocus = false) => {
+    const hadFocus = document.activeElement === host || host.contains(document.activeElement);
     close = undefined;
     controller.abort();
     host.remove();
+    opts.onClose?.();
+    if (restoreFocus && hadFocus && canFocus(opts.returnFocusTo)) opts.returnFocusTo.focus();
   };
+
+  // Keys pressed inside the menu must not reach X's one-key shortcuts (same as settings/view.ts).
+  for (const type of ['keydown', 'keypress', 'keyup'] as const) {
+    host.addEventListener(type, (event) => event.stopPropagation(), { signal });
+  }
   document.addEventListener(
     'pointerdown',
     (event) => {
@@ -58,10 +97,13 @@ export function openMenu(
   document.addEventListener(
     'keydown',
     (event) => {
-      if (event.key === 'Escape') closeMenu();
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close?.(true);
     },
     { capture: true, signal },
   );
   // The menu is fixed in place: once the post moves away from it, it means nothing.
-  window.addEventListener('scroll', closeMenu, { passive: true, signal });
+  window.addEventListener('scroll', () => closeMenu(), { passive: true, signal });
 }
