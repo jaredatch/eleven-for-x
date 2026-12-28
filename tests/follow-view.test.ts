@@ -879,30 +879,43 @@ describe('“People you follow” view on the old client', () => {
       expect(asideWhenSent).toEqual([undefined, undefined]);
       expect(elOf(stranger).dataset.elevenAside).toBeUndefined();
 
-      // Turning on again, then opening a photo on the same post re-sends true so the hold
-      // survives the page script's pathname reset.
+      // Turning on again, then opening a photo on the same post and returning does not resend
+      // anything: the page script keeps the flag across same-post sub-routes.
       clickSummaryLine();
       await settled();
       expect(sentStates).toEqual([true, false, true]);
 
       running.go(`${pathOf(root)}/photo/1`);
+      running.go(pathOf(root));
       await settled();
-      expect(sentStates).toEqual([true, false, true, true]);
+      expect(sentStates).toEqual([true, false, true]);
 
       // Navigating away from the post sends false.
       running.go('/home');
       await settled();
-      expect(sentStates).toEqual([true, false, true, true, false]);
+      expect(sentStates).toEqual([true, false, true, false]);
 
-      // Returning and turning the view on, then stopping the feature sends false.
+      // Returning and turning the view on, then restarting the feature on an option change sends
+      // false on stop, leaves the view off, and clicking the line again sends true.
       running.go(pathOf(root));
       await settled();
       clickSummaryLine();
       await settled();
-      expect(sentStates).toEqual([true, false, true, true, false, true]);
+      expect(sentStates).toEqual([true, false, true, false, true]);
 
       running.stop();
-      expect(sentStates).toEqual([true, false, true, true, false, true, false]);
+      expect(sentStates).toEqual([true, false, true, false, true, false]);
+
+      const restarted = start(replyTriage, pathOf(root), { ratio: true });
+      await settled();
+      expect(sentStates).toEqual([true, false, true, false, true, false]);
+      expect(summaryLine()).toBe('People you follow · 1');
+
+      clickSummaryLine();
+      await settled();
+      expect(sentStates).toEqual([true, false, true, false, true, false, true]);
+      restarted.stop();
+      expect(sentStates).toEqual([true, false, true, false, true, false, true, false]);
 
       // Starting and stopping while the view is off never emits spurious messages.
       sentStates.length = 0;

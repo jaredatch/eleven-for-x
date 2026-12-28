@@ -193,8 +193,8 @@ export default defineFeature({
     /** Whether the reader turned on the "People you follow" view for this post. */
     let viewOn = false;
     let view: FollowView = EMPTY_FOLLOW_VIEW;
-    /** Last view state reported to the page script, so we only send on changes (or sub-routes). */
-    let lastSentView: boolean | undefined = false;
+    /** Last view state reported to the page script, so we only send on changes. */
+    let lastSentView = false;
     const syncReplyView = () => {
       if (viewOn === lastSentView) return;
       lastSentView = viewOn;
@@ -526,14 +526,9 @@ export default defineFeature({
         view = EMPTY_FOLLOW_VIEW;
         closeOwnMenu();
         syncReplyView();
-      } else if (viewOn) {
-        // A same-post sub-route (e.g. /photo/1) triggers the page script's navigation reset;
-        // re-send after checkAll confirms the view is still active.
-        lastSentView = undefined;
       }
       route = next;
       checkAll();
-      syncReplyView();
     });
     ctx.onData(checkAll);
     ctx.watch(page.post, (el) => {
