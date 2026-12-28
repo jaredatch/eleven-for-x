@@ -159,7 +159,7 @@ If your feed is noisy, my first suggestion is the Following tab, newest first. T
 - **Open Home on Following.** Instead of For you. Off by default.
 - **Hide the For you tab.** Off by default.
 - **Replies to strangers.** X adds a reply to Home when someone you follow writes one, even when they're answering someone you don't follow. This collapses or hides those, along with the post being answered. Off by default.
-- **Catch-up.** Remembers the newest post you read in Following. Next visit, a divider says "You're caught up" where the new posts end, and it can dim the ones you've seen. It can also stop X from loading on past that point: older posts wait behind a "You're caught up · show older posts" button. It needs Following in Recent order, because X's Popular order reshuffles on every load. Off by default.
+- **Catch-up.** Remembers the newest post you read in Following. Next visit, a divider says "You're caught up" where the new posts end, and it can dim the ones you've seen. It needs Following in Recent order, because X's Popular order reshuffles on every load. Off by default.
 
 ### And the rest
 
@@ -217,7 +217,7 @@ In recent years some people had their X accounts suspended after using extension
 
 **It edits one response, on your machine.** Fewer "Show more" links (off by default) moves a long post's full text, which X already sent, into the place of its preview before X's code reads it. Nothing leaves your browser. If anything about the response looks unexpected, Eleven leaves it alone.
 
-**It slows X down when it has made the page short.** Folding posts shrinks the feed and X's infinite scroll responds by fetching page after page. That burst could look automated. So after four automatic loads in twenty seconds, Eleven holds X's next request and shows a "Show more posts" button. Click it and the request goes out unchanged. Catch-up's stop works the same way: when you've reached where you left off, it holds X's next request for older posts until you press its button. Eleven never drops one of X's requests and never invents one.
+**It slows X down when it has made the page short.** Folding posts shrinks the feed and X's infinite scroll responds by fetching page after page. That burst could look automated. So after four automatic loads in twenty seconds, Eleven holds X's next request and shows a "Show more posts" button. Click it and the request goes out unchanged. The "People you follow" view of replies does the same from its first load, for the same reason. Eleven never drops one of X's requests and never invents one.
 
 **It downloads one file, from GitHub.** While the bot filter is on, Eleven fetches the list of flagged accounts once a day (retrying hourly if a download fails) from this repository's `lists` branch. That request goes to GitHub, without cookies, and never to X or to the people who keep the lists.
 
@@ -248,7 +248,7 @@ Those are the only two. Eleven can't see your tabs, your history or other websit
 
 X is moving accounts to a rewritten web client. Eleven runs on both, but not all of it has made the move yet.
 
-On the new one you get the reply filters, the bot filter, word filters, reposts and rules per person, the Following settings (Recent order, opening Home on Following, hiding For you), Catch-up's divider and dimming, hiding Grok (in the menu, on posts, on profiles and on hover cards), and the left menu (hiding items and changing its width). Three parts of those haven't made the move: the "People you follow" view of replies, Catch-up's stop, and the "Rules for @name" row in a post's menu, though a rule you already set still applies. The filters work in Home, lists, search, under posts and in a profile's replies and reposts, but not on a list pinned to Home yet. If you open a post straight from a link, X may send its first replies along with the page itself. Eleven looks those up in what X's own code has loaded, but I haven't been able to try that on a real page yet, so some may stay unfiltered.
+On the new one you get the reply filters, the bot filter, word filters, reposts and rules per person, the Following settings (Recent order, opening Home on Following, hiding For you), Catch-up's divider and dimming, hiding Grok (in the menu, on posts, on profiles and on hover cards), and the left menu (hiding items and changing its width). Three parts of those haven't made the move: the "People you follow" view of replies, X's own sort menu winning over Recent order, and the "Rules for @name" row in a post's menu, though a rule you already set still applies. The filters work in Home, lists, search, under posts and in a profile's replies and reposts, but not on a list pinned to Home yet. If you open a post straight from a link, X may send its first replies along with the page itself. Eleven looks those up in what X's own code has loaded, but I haven't been able to try that on a real page yet, so some may stay unfiltered.
 
 Everything else says "Not on X's new version yet" in the settings, and whatever you had set for it is kept for when it gets there.
 
