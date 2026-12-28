@@ -42,9 +42,8 @@ export function installHooks(client: XClient) {
   let config: PageConfig = cachedPageConfig(client);
   receive<PageConfig>(events.config, (next) => {
     config = { ...defaultPageConfig, ...next };
-    // Pacing may have turned off for a surface: release only pace holds that no longer apply,
-    // leaving any Catch-up hold intact.
-    releaseUnpacedSurfaces();
+    // Settings changed: release pacing holds just as before, leaving any Catch-up hold intact.
+    releaseHeld('pace');
   });
 
   // Posts in full, for "Copy as Markdown": kept here and written out when the reader asks.
@@ -218,13 +217,11 @@ export function installHooks(client: XClient) {
   const followingOrders = new WeakMap<XMLHttpRequest, 'recent' | 'popular'>();
   const held = new Set<HeldRequest>();
   const heldXhrs = new WeakMap<XMLHttpRequest, () => void>();
-  /** Whether the reader is on Home's Following tab in Recent order (told by catch-up). */
-  let catchUpTab = true;
-  /** True while the reader switched Following's own sort to Popular (`enableRanking: true`). */
-  let followingSortPopular = false;
-  const catchUpVisible = () => catchUpTab && !followingSortPopular;
-  /** A held Following request parked while the reader is viewing another Home tab or Popular. */
-  const isParked = (item: HeldRequest) => item.reasons.has('catch-up') && !catchUpVisible();
+  /**
+   * Whether the reader is currently reading Following in Recent order, as reported by the
+   * Catch-up feature. Defaults to false: if no confirmation has arrived, never hold for Catch-up.
+   */
+  let catchUpReading = false;
 
   function remember(target: Set<string>, cursors: string[]) {
     for (const cursor of cursors) target.add(cursor);
@@ -282,18 +279,14 @@ export function installHooks(client: XClient) {
     }
   }
 
-  function hasVisibleReason(reason: HoldReason): boolean {
-    for (const item of held) {
-      if (isParked(item)) continue;
-      if (item.reasons.has(reason)) return true;
-    }
+  function hasReason(reason: HoldReason): boolean {
+    for (const item of held) if (item.reasons.has(reason)) return true;
     return false;
   }
 
   function currentHold(): HoldKind | undefined {
     let paceSurface: PacedSurface | undefined;
     for (const item of held) {
-      if (isParked(item)) continue;
       if (item.reasons.has('catch-up')) return 'catch-up';
       if (!paceSurface && item.reasons.has('pace') && item.surface) paceSurface = item.surface;
     }
@@ -330,7 +323,7 @@ export function installHooks(client: XClient) {
         isOldFollowing(url, operation) &&
         followingOrder === 'recent' &&
         parseRoute(location.pathname).name === 'home' &&
-        catchUpVisible() &&
+        catchUpReading &&
         catchUp.shouldHold() &&
         followingCursors.get(cursor) === 'recent'
       ) {
@@ -344,7 +337,7 @@ export function installHooks(client: XClient) {
         config.pace.includes(surface) &&
         (bottomCursors.has(cursor) || Boolean(fromStore && store?.isBottom(cursor)))
       ) {
-        const paceActive = hasVisibleReason('pace');
+        const paceActive = hasReason('pace');
         if (reasons.has('catch-up')) {
           // Already waiting on Catch-up: check whether pacing also wants it without charging an
           // unsent request against the burst window.
@@ -379,16 +372,14 @@ export function installHooks(client: XClient) {
 
   /**
    * Releases `reason` (or all reasons when omitted) from held requests, sending any that no longer
-   * have a reason to wait. Parked Following requests (while another Home tab or Popular is on
-   * screen) are left alone on a pill press meant for another timeline; explicit catch-up disarm /
-   * scoped catch-up release passes `includeParked: true`.
+   * have a reason to wait. When the reader asks for older posts (`consume: true`), Catch-up stands
+   * down for the rest of this Home visit.
    */
-  function releaseHeld(reason?: HoldReason, { consume = true, includeParked = false } = {}) {
+  function releaseHeld(reason?: HoldReason, { consume = true } = {}) {
     if (!reason || reason === 'pace') pacer.reset();
     const ready: HeldRequest[] = [];
     let releasedCatchUp = false;
     for (const item of held) {
-      if (!includeParked && isParked(item)) continue;
       if (reason) {
         if (item.reasons.delete(reason) && reason === 'catch-up') releasedCatchUp = true;
       } else {
@@ -411,33 +402,10 @@ export function installHooks(client: XClient) {
     syncNotice();
   }
 
-  function releaseUnpacedSurfaces() {
-    pacer.reset();
-    const ready: HeldRequest[] = [];
-    for (const item of held) {
-      if (!item.reasons.has('pace')) continue;
-      if (item.surface && config.pace.includes(item.surface)) continue;
-      item.reasons.delete('pace');
-      if (item.reasons.size === 0) {
-        held.delete(item);
-        ready.push(item);
-      }
-    }
-    for (const item of ready) {
-      try {
-        item.release();
-      } catch (error) {
-        console.warn('[eleven] could not send held request', error);
-      }
-    }
-    syncNotice();
-  }
-
   function releaseOnNavigate() {
     pacer.reset();
     catchUp.reset();
-    catchUpTab = true;
-    followingSortPopular = false;
+    catchUpReading = false;
     const items = [...held];
     held.clear();
     for (const item of items) {
@@ -553,8 +521,7 @@ export function installHooks(client: XClient) {
   }
 
   receive<HoldReason | undefined>(events.paceRelease, (reason) => {
-    if (reason === 'catch-up') releaseHeld('catch-up', { includeParked: true });
-    else if (reason === 'pace') releaseHeld('pace');
+    if (reason === 'pace' || reason === 'catch-up') releaseHeld(reason);
     else releaseHeld();
   });
   receive<CatchUpMessage>(events.catchUp, (message) => {
@@ -563,12 +530,15 @@ export function installHooks(client: XClient) {
       return;
     }
     if ('reading' in message) {
-      catchUpTab = message.reading;
-      syncNotice();
+      catchUpReading = message.reading;
+      if (!message.reading) releaseHeld('catch-up', { consume: false });
       return;
     }
     catchUp.setMark(message.boundary);
-    if (message.boundary <= 0) releaseHeld('catch-up', { consume: false, includeParked: true });
+    if (message.boundary <= 0) {
+      catchUpReading = false;
+      releaseHeld('catch-up', { consume: false });
+    }
   });
   for (const type of ['pointerdown', 'keydown'] as const) {
     document.addEventListener(
@@ -715,14 +685,7 @@ export function installHooks(client: XClient) {
     const operation = url ? operationOf(url) : undefined;
     const order =
       url && isOldFollowing(url, operation) ? followingOrderOf(url, adjusted) : undefined;
-    if (order) {
-      followingOrders.set(this, order);
-      const nextPopular = order === 'popular';
-      if (nextPopular !== followingSortPopular) {
-        followingSortPopular = nextPopular;
-        syncNotice();
-      }
-    }
+    if (order) followingOrders.set(this, order);
     const decision = url ? holdDecision(url, adjusted, order) : undefined;
     if (decision) {
       holdXhr(this, decision, () => xhrSend.call(this, adjusted));

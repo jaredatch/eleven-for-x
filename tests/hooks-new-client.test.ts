@@ -97,6 +97,7 @@ it('reads a post that comes on its own', async () => {
 it('leaves new-client Following untouched when a Catch-up mark is sent', async () => {
   history.pushState(null, '', '/home');
   send(events.catchUp, { boundary: Number.MAX_SAFE_INTEGER });
+  send(events.catchUp, { reading: true });
   try {
     await load('HomeLatestTimelineQuery', [tweet('4'), cursor]);
     network.mockClear();
