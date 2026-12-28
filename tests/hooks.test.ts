@@ -2111,9 +2111,9 @@ describe('reply view holds loading at once', () => {
     expect(xhrSend.mock.contexts[beforeView]).toBe(heldXhr);
     expect(pace.cleared()).toBe(1);
 
-    // Repeating view-off or paceRelease never resends it.
+    // Repeating view-off never resends it. Do NOT send paceRelease here so we verify view-off
+    // itself reset the pacer to a fresh window.
     send(events.replyView, false);
-    send(events.paceRelease);
     expect(counts().send).toBe(beforeView + 1);
 
     // Ordinary pacing took over from a fresh window: a full `limit` automatic loads pass before holding.
@@ -2301,5 +2301,212 @@ describe('reply view holds loading at once', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(['content-first', 'page-first'] as const)(
+    'keeps held requests and the view flag across same-post sub-routes and back (%s)',
+    (order) => {
+      vi.useFakeTimers();
+      try {
+        setConfig({ pace: ['replies'] });
+        const pace = trackPace();
+        const prefix = `rv-sub-${order}-${++cursorRun}`;
+
+        deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-1`));
+        send(events.replyView, true);
+
+        const heldXhr = xhrRequest(
+          'GET',
+          detailUrl({ focalTweetId: '500', cursor: `${prefix}-1` }),
+        );
+        expect(counts().send).toBe(1);
+        expect(pace.held).toEqual(['replies']);
+
+        // Open photo, video and analytics sub-routes on the same post via pushState.
+        for (const sub of ['/photo/1', '/video/1', '/analytics']) {
+          history.pushState(null, '', `${POST_PATH}${sub}`);
+          vi.advanceTimersByTime(500);
+          expect(counts().send).toBe(1);
+          expect(pace.cleared()).toBe(0);
+        }
+
+        // Navigate back to the post via popstate in either listener order:
+        // - content-first: even if a listener sent replyView: true before page's popstate,
+        //   page's popstate must not clear the flag or release the hold.
+        // - page-first: page's popstate keeps the flag and hold on its own with no re-send.
+        originals.replaceState.call(history, null, '', POST_PATH);
+        if (order === 'content-first') {
+          send(events.replyView, true);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        } else {
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }
+        vi.advanceTimersByTime(500);
+        expect(counts().send).toBe(1);
+        expect(pace.cleared()).toBe(0);
+
+        // Releasing sends the surviving held request once, and the next automatic page is still held.
+        send(events.paceRelease);
+        expect(counts().send).toBe(2);
+        expect(xhrSend.mock.contexts[1]).toBe(heldXhr);
+        expect(pace.cleared()).toBe(1);
+
+        deliver(heldXhr, detailPage(`${prefix}-2`));
+        xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-2` }));
+        expect(counts().send).toBe(2);
+        expect(pace.held).toEqual(['replies', 'replies']);
+
+        send(events.paceRelease);
+        expect(counts().send).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(['content-first', 'page-first'] as const)(
+    'handles real popstate departure with abort grace and sends at most once (%s)',
+    (order) => {
+      vi.useFakeTimers();
+      try {
+        setConfig({ pace: ['replies'] });
+        const pace = trackPace();
+        const prefix = `rv-dep-${order}-${++cursorRun}`;
+
+        const depart = (dest: string) => {
+          originals.replaceState.call(history, null, '', dest);
+          if (order === 'content-first') {
+            send(events.replyView, false);
+            window.dispatchEvent(new PopStateEvent('popstate'));
+          } else {
+            window.dispatchEvent(new PopStateEvent('popstate'));
+            send(events.replyView, false);
+          }
+        };
+
+        // Case 1: X aborts the held request during navigation grace -> never sent.
+        deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-1`));
+        send(events.replyView, true);
+        const abortedXhr = xhrRequest(
+          'GET',
+          detailUrl({ focalTweetId: '500', cursor: `${prefix}-1` }),
+        );
+        expect(counts().send).toBe(1);
+        expect(pace.held).toEqual(['replies']);
+
+        depart('/bob/status/600');
+        expect(counts().send).toBe(1);
+        expect(pace.cleared()).toBe(1);
+
+        vi.advanceTimersByTime(20);
+        abortedXhr.abort();
+        vi.advanceTimersByTime(500);
+        expect(counts().send).toBe(1);
+
+        // On the new post, replyView is false until turned on again.
+        deliver(xhrRequest('GET', detailUrl({ focalTweetId: '600' })), detailPage(`${prefix}-2`));
+        xhrRequest('GET', detailUrl({ focalTweetId: '600', cursor: `${prefix}-2` }));
+        expect(counts().send).toBe(3);
+
+        // Case 2: X never aborts after departing to another page -> sent once after grace.
+        send(events.replyView, true);
+        const unAbortedXhr = xhrRequest(
+          'GET',
+          detailUrl({ focalTweetId: '600', cursor: `${prefix}-2` }),
+        );
+        expect(counts().send).toBe(3);
+
+        depart('/home');
+        expect(counts().send).toBe(3);
+        expect(pace.cleared()).toBe(2);
+
+        vi.advanceTimersByTime(150);
+        expect(counts().send).toBe(4);
+        expect(xhrSend.mock.contexts[3]).toBe(unAbortedXhr);
+
+        // Repeated release/advance never sends it a second time.
+        send(events.paceRelease);
+        vi.advanceTimersByTime(500);
+        expect(counts().send).toBe(4);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('adds reply-view to an already-held pace request for this post so a config update cannot release it', () => {
+    setConfig({ pace: ['replies'] });
+    const pace = trackPace();
+    const prefix = `rv-upgrade-${++cursorRun}`;
+
+    // Exhaust ordinary reply pacing so a TweetDetail request for post 500 is held for 'pace' only.
+    deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-0`));
+    for (let i = 0; i < defaultPacerOptions.limit; i++) {
+      deliver(
+        xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-${i}` })),
+        detailPage(`${prefix}-${i + 1}`),
+      );
+    }
+    const beforeHold = counts().send;
+    const heldThisPost = xhrRequest(
+      'GET',
+      detailUrl({ focalTweetId: '500', cursor: `${prefix}-${defaultPacerOptions.limit}` }),
+    );
+    // Also queue a TweetDetail request for a different post behind the active pace hold.
+    deliver(xhrRequest('GET', detailUrl({ focalTweetId: '999' })), detailPage(`${prefix}-other`));
+    const heldOtherPost = xhrRequest(
+      'GET',
+      detailUrl({ focalTweetId: '999', cursor: `${prefix}-other` }),
+    );
+    expect(counts().send).toBe(beforeHold + 1);
+    expect(pace.held).toEqual(['replies']);
+
+    // Turn the view on for post 500: the existing hold for post 500 gains 'reply-view', while
+    // the hold for post 999 does not.
+    send(events.replyView, true);
+
+    // An unrelated config update releases 'pace': post 999 goes out, post 500 stays held.
+    setConfig({ pace: ['replies'], markdown: true });
+    expect(counts().send).toBe(beforeHold + 2);
+    expect(xhrSend.mock.contexts[beforeHold + 1]).toBe(heldOtherPost);
+    expect(pace.cleared()).toBe(0);
+
+    // Turning the view off releases post 500 once.
+    send(events.replyView, false);
+    expect(counts().send).toBe(beforeHold + 3);
+    expect(xhrSend.mock.contexts[beforeHold + 2]).toBe(heldThisPost);
+    expect(pace.cleared()).toBe(1);
+  });
+
+  it('sends a held request once on feature restart (config, cleanup false, then true) and holds the next', () => {
+    setConfig({ pace: ['replies'] });
+    const pace = trackPace();
+    const prefix = `rv-restart-${++cursorRun}`;
+
+    deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-1`));
+    send(events.replyView, true);
+    const heldXhr = xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-1` }));
+    expect(counts().send).toBe(1);
+    expect(pace.held).toEqual(['replies']);
+
+    // Feature restarts on an option change: config updates, cleanup sends false, then view turns on again.
+    setConfig({ pace: ['replies'] });
+    expect(counts().send).toBe(1); // Config alone doesn't drop reply-view.
+    send(events.replyView, false);
+    expect(counts().send).toBe(2); // Cleanup releases the held request once.
+    expect(xhrSend.mock.contexts[1]).toBe(heldXhr);
+    expect(pace.cleared()).toBe(1);
+
+    send(events.replyView, true);
+    expect(counts().send).toBe(2); // Never re-sent.
+
+    // The next automatic reply page is held at once.
+    deliver(heldXhr, detailPage(`${prefix}-2`));
+    xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-2` }));
+    expect(counts().send).toBe(2);
+    expect(pace.held).toEqual(['replies', 'replies']);
+
+    send(events.paceRelease);
+    expect(counts().send).toBe(3);
   });
 });

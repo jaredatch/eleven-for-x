@@ -316,10 +316,13 @@ export function installHooks(client: XClient) {
   interface HoldDecision {
     reasons: Set<HoldReason>;
     surface?: PacedSurface;
+    /** Status id for an old-client TweetDetail Bottom-cursor request, if this is one. */
+    replyPost?: string;
   }
   interface HeldRequest {
     reasons: Set<HoldReason>;
     surface?: PacedSurface;
+    replyPost?: string;
     release: () => void;
     /** Gives X a short turn after navigation to abort the request before we send it anyway. */
     onNavigate?: () => void;
@@ -454,14 +457,16 @@ export function installHooks(client: XClient) {
         reasons.add('catch-up');
       }
 
-      if (
-        isOldReplies(url, operation) &&
-        replyView &&
-        route.name === 'status' &&
-        bottomCursors.has(cursor)
-      ) {
-        const focal = variables?.focalTweetId;
-        if (typeof focal !== 'string' || focal === route.id) reasons.add('reply-view');
+      const replyPost =
+        isOldReplies(url, operation) && bottomCursors.has(cursor)
+          ? typeof variables?.focalTweetId === 'string'
+            ? variables.focalTweetId
+            : route.name === 'status'
+              ? route.id
+              : undefined
+          : undefined;
+      if (replyView && route.name === 'status' && replyPost && replyPost === route.id) {
+        reasons.add('reply-view');
       }
 
       const fromStore = suppliedSurface();
@@ -482,7 +487,7 @@ export function installHooks(client: XClient) {
       }
 
       if (!reasons.size) return undefined;
-      return { reasons, surface: reasons.has('pace') ? surface : undefined };
+      return { reasons, surface: reasons.has('pace') ? surface : undefined, replyPost };
     } catch (error) {
       console.warn('[eleven] could not pace', url, error);
       return undefined;
@@ -587,6 +592,7 @@ export function installHooks(client: XClient) {
     const entry: HeldRequest = {
       reasons: new Set(decision.reasons),
       surface: decision.surface,
+      replyPost: decision.replyPost,
       release,
       onNavigate: () => {
         if (settled) return;
@@ -632,6 +638,7 @@ export function installHooks(client: XClient) {
       const entry: HeldRequest = {
         reasons: new Set(decision.reasons),
         surface: decision.surface,
+        replyPost: decision.replyPost,
         release,
         onNavigate: signal
           ? () => {
@@ -663,10 +670,24 @@ export function installHooks(client: XClient) {
     else releaseHeld();
   });
   receive<boolean>(events.replyView, (active) => {
+    // Handle any pending navigation first (e.g. popstate where the content script's listener ran
+    // before ours) so a real departure uses navigation's abort grace instead of sending at once.
+    maybeNavigated();
     const next = active === true;
-    if (next === replyView && !hasReason('reply-view')) return;
-    replyView = next;
-    if (!next) releaseHeld('reply-view');
+    if (next) {
+      replyView = true;
+      const route = parseRoute(location.pathname);
+      if (route.name === 'status' && route.id) {
+        for (const item of held) {
+          if (item.replyPost === route.id) item.reasons.add('reply-view');
+        }
+        syncNotice();
+      }
+      return;
+    }
+    if (!replyView && !hasReason('reply-view')) return;
+    replyView = false;
+    releaseHeld('reply-view');
   });
   receive<CatchUpMessage>(events.catchUp, (message) => {
     if ('reached' in message) {
@@ -695,13 +716,15 @@ export function installHooks(client: XClient) {
     );
   }
 
-  // A new page starts a fresh window. Non-abortable requests go out right away (leaving one
-  // pending could leave X's state stuck loading); abortable fetches wait briefly so X can cancel
-  // them on unmount without Eleven sending a request X is about to drop.
-  let lastPath = location.pathname;
+  // A new page starts a fresh window. Sub-routes of the same post (photo, video, analytics) stay
+  // on that page so held reply loads and the reply-view flag survive them. Non-abortable requests
+  // go out right away (leaving one pending could leave X's state stuck loading); abortable fetches
+  // and XHRs wait briefly so X can cancel them on unmount without Eleven sending a dropped request.
+  let lastPage = pageKey();
   function maybeNavigated() {
-    if (location.pathname === lastPath) return;
-    lastPath = location.pathname;
+    const next = pageKey();
+    if (next === lastPage) return;
+    lastPage = next;
     releaseOnNavigate();
   }
   window.addEventListener('popstate', maybeNavigated);
