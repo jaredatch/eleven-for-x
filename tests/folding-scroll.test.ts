@@ -46,7 +46,6 @@ function height(li: HTMLElement): number {
     const padTop = norm(rule.style.paddingTop);
     if (rule.style.display === 'none') return 1;
     if (hVal === 'var(--eleven-line-height)') return 41;
-    if (hVal === 'var(--eleven-marker-height)') return 42;
     if (hVal === 'calc(var(--eleven-line-height)+var(--eleven-marker-height))') return 83;
     if (padTop === 'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))') return 328;
     if (padTop === 'calc(var(--spacing-vertical,12px)+var(--eleven-marker-height))') return 342;
@@ -57,8 +56,7 @@ function height(li: HTMLElement): number {
       return 370;
     }
   }
-  if (elevenHidden !== undefined) return marked ? 42 : 1;
-  if (elevenGrouped !== undefined) return 1;
+  if (elevenHidden !== undefined || elevenGrouped !== undefined) return 1;
   if (elevenCollapsed !== undefined && elevenOpen === undefined) return marked ? 83 : 41;
   return 300 + (elevenLabelled !== undefined ? 28 : 0) + (marked ? 42 : 0);
 }
@@ -390,8 +388,14 @@ describe('no row changes height above the reader', () => {
       controller.abort();
       stopCatchUp?.();
       expect(changed).toEqual([]);
-      const expected = { show: 342, label: 370, collapse: 83, hide: 42 }[markedTreatment];
-      expect(heights.get(10)).toBe(expected);
+      if (markedTreatment === 'hide') {
+        // Hidden first seen post never carries the divider: row 10 stays 1px and row 11 gets it.
+        expect(heights.get(10)).toBe(1);
+        expect(heights.get(11)).toBe(342);
+      } else {
+        const expected = { show: 342, label: 370, collapse: 83 }[markedTreatment];
+        expect(heights.get(10)).toBe(expected);
+      }
     },
   );
 });

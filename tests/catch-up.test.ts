@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CatchUpMessage, events, receive } from '../src/core/bridge.ts';
-import { releaseAll, treat } from '../src/core/collapse.ts';
+import { clearAside, release, releaseAll, setAside, treat } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
 import { type FeatureContext, stateOn, supports } from '../src/core/feature.ts';
 import type { Route } from '../src/core/route.ts';
@@ -236,6 +236,80 @@ describe('catch-up stop option', () => {
     expect(cells2[1]?.dataset.elevenMarker).toBeUndefined();
     expect(cells2[2]?.dataset.elevenMarker).toMatch(/^You’re caught up/);
     expect(messages.filter((m) => 'reached' in m)).toHaveLength(1);
+  });
+
+  it('keeps old-client marking per cell within its own siblings and leaves marked cells alone when later cells mount', async () => {
+    await chrome.storage.local.set({
+      catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
+    });
+    addEntries([
+      { time: 1_700_000_060_000, ids: ['901'] },
+      { time: 1_699_999_900_000, ids: ['902'] },
+      { time: 1_699_999_800_000, ids: ['903'] },
+      { time: 1_699_999_700_000, ids: ['904'] },
+    ]);
+    // Two separate containers: a new post at the end of container A must not mark the first cell
+    // of container B across containers.
+    document.body.innerHTML = `
+      <div data-testid="primaryColumn">
+        <nav><div role="tablist">
+          <div><div role="tab" aria-selected="false">For you</div></div>
+          <div><div role="tab" aria-selected="true">Following</div></div>
+        </div></nav>
+        <div id="list-a">
+          <div data-testid="cellInnerDiv"><article data-testid="tweet"><a href="/alice/status/901"><time></time></a></article></div>
+        </div>
+        <div id="list-b">
+          <div data-testid="cellInnerDiv"><article data-testid="tweet"><a href="/bob/status/902"><time></time></a></article></div>
+        </div>
+      </div>`;
+
+    const controller = new AbortController();
+    const stopFeature = catchUp.run?.({
+      options: { stop: true, dimSeen: false },
+      signal: controller.signal,
+      watch: (selector, cb) => watch(selector, cb, controller.signal),
+      onRoute(cb) {
+        routeCb = cb;
+        cb({ name: 'home', path: '/home' });
+      },
+      onData(cb) {
+        dataCb = cb;
+      },
+    });
+    cleanup = () => {
+      controller.abort();
+      stopFeature?.();
+    };
+    await settled();
+
+    const listA = document.getElementById('list-a') as HTMLElement;
+    const listB = document.getElementById('list-b') as HTMLElement;
+    expect(
+      listB.querySelector<HTMLElement>('[data-testid="cellInnerDiv"]')?.dataset.elevenMarker,
+    ).toBeUndefined();
+
+    // Now add a seen cell right after 901 inside list-a: it gets the divider.
+    const seenCell = h(
+      'div',
+      { 'data-testid': 'cellInnerDiv' },
+      h('article', { 'data-testid': 'tweet' }, h('a', { href: '/cora/status/903' }, h('time'))),
+    );
+    listA.append(seenCell);
+    await settled();
+    expect(seenCell.dataset.elevenMarker).toMatch(/^You’re caught up/);
+
+    // Removing the new post above and mounting a later cell does not re-scan and strip seenCell's divider.
+    listA.firstElementChild?.remove();
+    const laterCell = h(
+      'div',
+      { 'data-testid': 'cellInnerDiv' },
+      h('article', { 'data-testid': 'tweet' }, h('a', { href: '/dan/status/904' }, h('time'))),
+    );
+    listA.append(laterCell);
+    await settled();
+    expect(seenCell.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(laterCell.dataset.elevenMarker).toBeUndefined();
   });
 });
 
@@ -662,11 +736,14 @@ describe('catch-up on X’s new client', () => {
       'calc(var(--spacing-vertical,12px)+var(--eleven-marker-height))',
     );
 
-    // Hidden + marker: post box stays visible at the divider's 42px height while its content stays hidden.
-    expect(getComputedStyle(hidden).display).toBe('block');
-    expect(getComputedStyle(hidden).height).toBe('var(--eleven-marker-height)');
-    expect(getComputedStyle(hidden).pointerEvents).toBe('none');
-    expect(getComputedStyle(hidden.children[1] as Element).display).toBe('none');
+    // Hidden posts never carry the divider on the new client: core.css keeps display: none.
+    expect(getComputedStyle(hidden).display).toBe('none');
+
+    // Sturdy ::before positioning/bounding on the new client.
+    expect(getComputedStyle(plain).position).toBe('relative');
+    expect(getComputedStyle(plain).isolation).toBe('isolate');
+    expect(catchUpCss).toContain('min-height: 0;');
+    expect(catchUpCss).toContain('max-height: var(--eleven-marker-height);');
 
     // Labelled repost + marker: clicking the 42px divider does not open the repost menu,
     // while clicking the 28px label strip right below it (y = 42..70) does.
@@ -732,4 +809,380 @@ describe('catch-up on X’s new client', () => {
     stopReposts?.();
     style.remove();
   });
+
+  it('draws at most one divider across mixed transitions and timelines, survives remounts, and follows time changes', async () => {
+    await chrome.storage.local.set({ catchUp: { seenUntil: BOUNDARY, lastRead: BOUNDARY } });
+    // Two transitions in one list: [120, 90, 110, 80] around boundary 100.
+    addEntries([
+      { time: BOUNDARY + 20_000, ids: ['1801'] },
+      { time: BOUNDARY - 10_000, ids: ['1802'] },
+      { time: BOUNDARY + 10_000, ids: ['1803'] },
+      { time: BOUNDARY - 20_000, ids: ['1804'] },
+    ]);
+    const p120 = newPost('1801', { handle: 'u1' });
+    const p90 = newPost('1802', { handle: 'u2' });
+    const p110 = newPost('1803', { handle: 'u3' });
+    const p80 = newPost('1804', { handle: 'u4' });
+    const r0 = rowAt(0, p120);
+    const r1 = rowAt(1, p90);
+    const r2 = rowAt(2, p110);
+    const r3 = rowAt(3, p80);
+    const { list } = mountNewHome('following', [r0, r1, r2, r3]);
+
+    startNew(true);
+    await settled();
+
+    const earlySelectors = () =>
+      [...(document.querySelector<HTMLStyleElement>('#eleven-early')?.sheet?.cssRules ?? [])].map(
+        (rule) => (rule as CSSStyleRule).selectorText,
+      );
+
+    // Only the first transition (90) gets the divider and the early rule — never 80.
+    expect(document.querySelectorAll('[data-eleven-marker]')).toHaveLength(1);
+    expect(p90.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(p80.dataset.elevenMarker).toBeUndefined();
+    expect(earlySelectors()).toEqual([
+      'html.eleven [role="article"][data-href="/u2/status/1802"]:not([data-eleven-met])',
+    ]);
+
+    // When 120 unmounts, 90 stays marked and 80 stays unmarked.
+    r0.remove();
+    dataCb?.();
+    expect(p90.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(p80.dataset.elevenMarker).toBeUndefined();
+
+    // When 90 also unmounts, 80 must NOT steal the divider and 90 keeps its early rule.
+    r1.remove();
+    dataCb?.();
+    expect(document.querySelectorAll('[data-eleven-marker]')).toHaveLength(0);
+    expect(p80.dataset.elevenMarker).toBeUndefined();
+    expect(earlySelectors()).toEqual([
+      'html.eleven [role="article"][data-href="/u2/status/1802"]:not([data-eleven-met])',
+    ]);
+
+    // Remounting 80 leaves it unmarked; remounting 90 restores its divider immediately.
+    r3.remove();
+    const p80Again = newPost('1804', { handle: 'u4' });
+    list.append(rowAt(3, p80Again));
+    await settled();
+    expect(p80Again.dataset.elevenMarker).toBeUndefined();
+
+    const p90Again = newPost('1802', { handle: 'u2' });
+    list.prepend(rowAt(1, p90Again));
+    await settled();
+    expect(p90Again.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(p80Again.dataset.elevenMarker).toBeUndefined();
+
+    // If 90's time rises above the boundary while 90 is unmounted, the divider still moves cleanly
+    // to 80 and the early rule switches to 80.
+    p90Again.closest('li')?.remove();
+    addEntries([{ time: BOUNDARY + 30_000, ids: ['1802'] }]);
+    dataCb?.();
+    expect(document.querySelectorAll('[data-eleven-marker]')).toHaveLength(1);
+    expect(p80Again.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(earlySelectors()).toEqual([
+      'html.eleven [role="article"][data-href="/u4/status/1804"]:not([data-eleven-met])',
+    ]);
+
+    // If 110's time drops below the boundary while mounted above 80, 80 is no longer first seen
+    // and loses the divider (with no remaining new -> seen transition).
+    addEntries([{ time: BOUNDARY - 5_000, ids: ['1803'] }]);
+    dataCb?.();
+    expect(document.querySelectorAll('[data-eleven-marker]')).toHaveLength(0);
+    expect(p80Again.dataset.elevenMarker).toBeUndefined();
+    expect(earlySelectors()).toEqual([]);
+
+    // Restore 110 above boundary and mount a second timeline: still at most one divider across the page.
+    addEntries([
+      { time: BOUNDARY + 10_000, ids: ['1803'] },
+      { time: BOUNDARY + 40_000, ids: ['1805'] },
+      { time: BOUNDARY - 5_000, ids: ['1806'] },
+    ]);
+    const otherList = timeline(
+      rowAt(0, newPost('1805', { handle: 'u5' })),
+      rowAt(1, newPost('1806', { handle: 'u6' })),
+    );
+    document.body.append(otherList);
+    dataCb?.();
+    await settled();
+    expect(document.querySelectorAll('[data-eleven-marker]')).toHaveLength(1);
+    expect(p80Again.dataset.elevenMarker).toMatch(/^You’re caught up/);
+  });
+
+  it('never marks a hidden post on the new client and moves the divider to the next visible seen post', async () => {
+    await chrome.storage.local.set({ catchUp: { seenUntil: BOUNDARY, lastRead: BOUNDARY } });
+    addEntries([
+      { time: BOUNDARY + 60_000, ids: ['1901'] },
+      { time: BOUNDARY - 10_000, ids: ['1902'] },
+      { time: BOUNDARY - 20_000, ids: ['1903'] },
+      { time: BOUNDARY - 30_000, ids: ['1904'] },
+    ]);
+    const pNew = newPost('1901', { handle: 'ada' });
+    const pHidden1 = newPost('1902', { handle: 'bob' });
+    const pHidden2 = newPost('1903', { handle: 'cora' });
+    const pVisible = newPost('1904', { handle: 'dan' });
+    // Hide the first two seen posts before Catch-up starts.
+    treat(pHidden1, 'test', 'hide', '@bob · hidden · show', '1902');
+    treat(pHidden2, 'test', 'hide', '@cora · hidden · show', '1903');
+    const r0 = rowAt(0, pNew);
+    mountNewHome('following', [r0, rowAt(1, pHidden1), rowAt(2, pHidden2), rowAt(3, pVisible)]);
+
+    startNew(true);
+    await settled();
+
+    expect(pHidden1.dataset.elevenMarker).toBeUndefined();
+    expect(pHidden2.dataset.elevenMarker).toBeUndefined();
+    expect(pVisible.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(document.querySelectorAll('[data-eleven-marker]')).toHaveLength(1);
+
+    // Releasing pHidden1's hide moves the divider up to pHidden1 automatically.
+    release(pHidden1, 'test');
+    await settled();
+    expect(pHidden1.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(pVisible.dataset.elevenMarker).toBeUndefined();
+
+    // Even after pNew unmounts above, hiding pHidden1 again hands the divider to pVisible
+    // (skipping pHidden2, which is still hidden).
+    r0.remove();
+    treat(pHidden1, 'other', 'hide', '@bob · hidden · show', '1902');
+    await settled();
+    expect(pHidden1.dataset.elevenMarker).toBeUndefined();
+    expect(pHidden2.dataset.elevenMarker).toBeUndefined();
+    expect(pVisible.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    releaseAll('other');
+  });
 });
+
+describe.each(['old', 'new'] as const)(
+  'catch-up visibility and late-ad checks on the %s client',
+  (client) => {
+    const BOUNDARY = 1_700_000_000_000;
+    const prefix = client === 'old' ? '3' : '4';
+    const tid = (n: number) => `${prefix}${n}`;
+    let observerCb: IntersectionObserverCallback | undefined;
+    let cleanup: (() => void) | undefined;
+
+    const mountPage = (ids: string[]) => {
+      if (client === 'old') {
+        mountFollowingPage(ids);
+        return [...document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]')];
+      }
+      const posts = ids.map((id, i) => newPost(id, { handle: `u${i}` }));
+      document.body.replaceChildren(
+        h(
+          'div',
+          { role: 'tablist' },
+          h('button', { role: 'tab', 'data-pinned-timeline': 'for-you', 'aria-selected': 'false' }),
+          h('button', {
+            role: 'tab',
+            'data-pinned-timeline': 'following',
+            'aria-selected': 'true',
+          }),
+        ),
+        timeline(...posts.map((el, i) => rowAt(i, el))),
+      );
+      return posts;
+    };
+
+    const startClient = () => {
+      const controller = new AbortController();
+      const stopFeature = catchUp.run?.({
+        options: { stop: client === 'old', dimSeen: false },
+        signal: controller.signal,
+        watch: (selector, cb) => watch(selector, cb, controller.signal),
+        onRoute: (cb) => cb({ name: 'home', path: '/home' }),
+        onData: () => {},
+      });
+      cleanup = () => {
+        controller.abort();
+        stopFeature?.();
+      };
+    };
+
+    const intersect = (target: Element, ratio = 1, height = 300) =>
+      observerCb?.(
+        [
+          {
+            target,
+            intersectionRatio: ratio,
+            intersectionRect: { height },
+          } as unknown as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver,
+      );
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      setXPage(client);
+      if (client === 'new') document.documentElement.dataset.elevenClient = 'new';
+      setFollowingOrder('recent');
+      observerCb = undefined;
+      cleanup = undefined;
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(cb: IntersectionObserverCallback) {
+            observerCb = cb;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+    });
+
+    afterEach(() => {
+      cleanup?.();
+      releaseAll('test');
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      setXPage('old');
+      document.body.replaceChildren();
+      delete document.documentElement.dataset.elevenSettings;
+      delete document.documentElement.dataset.elevenClient;
+      (chrome.storage.local as unknown as { clear(): void }).clear();
+    });
+
+    it('does not count posts while settings are open, and counts already-on-screen posts once settings close', async () => {
+      const t1 = BOUNDARY + 60_000;
+      const t2 = BOUNDARY + 30_000;
+      addEntries([
+        { time: t1, ids: [tid(2001)] },
+        { time: t2, ids: [tid(2002)] },
+      ]);
+      const [p1, p2] = mountPage([tid(2001), tid(2002)]);
+      if (!p1 || !p2) throw new Error('missing posts');
+
+      // Settings are open over Following when Catch-up starts.
+      document.documentElement.dataset.elevenSettings = '';
+      startClient();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Both posts are on screen underneath the settings view: nothing counts yet.
+      intersect(p1, 0.9, 300);
+      intersect(p2, 0.2, 50); // Not mostly on screen.
+      await vi.advanceTimersByTimeAsync(2500);
+      expect((await chrome.storage.local.get('catchUp')).catchUp).toBeUndefined();
+
+      // Closing settings counts p1 immediately without any new IntersectionObserver event.
+      delete document.documentElement.dataset.elevenSettings;
+      await vi.advanceTimersByTimeAsync(2500);
+      const saved = (await chrome.storage.local.get('catchUp')).catchUp as {
+        seenUntil: number;
+        lastRead: number;
+      };
+      expect(saved.seenUntil).toBe(t1);
+      expect(saved.lastRead).toBeGreaterThan(0);
+    });
+
+    it('does not count collapsed, hidden, or set-aside posts until their content is shown, while labelled posts count', async () => {
+      const tCollapsed = BOUNDARY + 90_000;
+      const tHidden = BOUNDARY + 80_000;
+      const tAside = BOUNDARY + 70_000;
+      const tLabelled = BOUNDARY + 60_000;
+      const ids = [2101, 2102, 2103, 2104].map(tid);
+      addEntries([
+        { time: tCollapsed, ids: [ids[0]!] },
+        { time: tHidden, ids: [ids[1]!] },
+        { time: tAside, ids: [ids[2]!] },
+        { time: tLabelled, ids: [ids[3]!] },
+      ]);
+      const [pCollapsed, pHidden, pAside, pLabelled] = mountPage(ids);
+      if (!pCollapsed || !pHidden || !pAside || !pLabelled) throw new Error('missing posts');
+
+      treat(pCollapsed, 'test', 'collapse', '@u0 · flagged · show', ids[0]!);
+      treat(pHidden, 'test', 'hide', '@u1 · hidden · show', ids[1]!);
+      setAside(pAside, 'test', ids[2]!);
+      treat(pLabelled, 'test', 'label', 'unverified account', ids[3]!);
+
+      startClient();
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Collapsed, hidden, and set-aside posts do not count even when fully intersecting.
+      intersect(pCollapsed, 1, 41);
+      intersect(pHidden, 1, 1);
+      intersect(pAside, 1, 1);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect((await chrome.storage.local.get('catchUp')).catchUp).toBeUndefined();
+
+      // Labelled post's content is showing, so it DOES count.
+      intersect(pLabelled, 0.8, 300);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(
+        ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number }).seenUntil,
+      ).toBe(tLabelled);
+
+      // Clearing aside counts pAside without another intersection event.
+      clearAside(pAside, 'test');
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(
+        ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number }).seenUntil,
+      ).toBe(tAside);
+
+      // Unhiding pHidden counts it without another intersection event.
+      release(pHidden, 'test');
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(
+        ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number }).seenUntil,
+      ).toBe(tHidden);
+
+      // Opening pCollapsed counts it without another intersection event.
+      pCollapsed.click();
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(
+        ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number }).seenUntil,
+      ).toBe(tCollapsed);
+
+      // A collapsed post that scrolled off screen before being opened does NOT count on open.
+      const idOffscreen = tid(2105);
+      addEntries([{ time: BOUNDARY + 120_000, ids: [idOffscreen] }]);
+      const [pOff] = mountPage([idOffscreen]);
+      if (!pOff) throw new Error('missing post');
+      treat(pOff, 'test', 'collapse', '@u0 · flagged · show', idOffscreen);
+      await vi.advanceTimersByTimeAsync(0);
+      intersect(pOff, 1, 41);
+      intersect(pOff, 0, 0); // Scrolled off screen.
+      pOff.click();
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(
+        ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number }).seenUntil,
+      ).toBe(tCollapsed);
+    });
+
+    it('never counts a post identified as an ad after mount (from data or new-client markup)', async () => {
+      const idData = tid(2201);
+      const idDom = tid(2202);
+      addEntries([
+        { time: BOUNDARY + 90_000, ids: [idData] },
+        { time: BOUNDARY + 80_000, ids: [idDom] },
+      ]);
+      // Neither post is marked as an ad when mounted.
+      addTweets([
+        { id: idData, authorId: '1', handle: 'u0', text: 'looks normal at mount' },
+        { id: idDom, authorId: '2', handle: 'u1', text: 'looks normal at mount' },
+      ]);
+      const [pData, pDom] = mountPage([idData, idDom]);
+      if (!pData || !pDom) throw new Error('missing posts');
+
+      startClient();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(pData.dataset.elevenTime).toBe(String(BOUNDARY + 90_000));
+      expect(pDom.dataset.elevenTime).toBe(String(BOUNDARY + 80_000));
+
+      // Promoted flag arrives late in X's data before intersection is counted.
+      addTweets([{ id: idData, authorId: '1', handle: 'u0', text: 'ad', promoted: true }]);
+      intersect(pData, 1, 300);
+
+      // On the new client, also test a promoted marker added to the DOM after mount.
+      if (client === 'new') {
+        pDom.append(h('a', { id: 'late-promoted', href: '/u1' }, 'Ad'));
+        intersect(pDom, 1, 300);
+      }
+
+      await vi.advanceTimersByTimeAsync(2500);
+      expect((await chrome.storage.local.get('catchUp')).catchUp).toBeUndefined();
+      expect(pData.dataset.elevenTime).toBeUndefined();
+      if (client === 'new') expect(pDom.dataset.elevenTime).toBeUndefined();
+    });
+  },
+);
