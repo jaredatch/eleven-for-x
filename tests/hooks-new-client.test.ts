@@ -137,6 +137,78 @@ it('leaves new-client replies untouched when replyView is sent', async () => {
   }
 });
 
+it('releases a pacing hold and resets the pacing window when navigating from a post to /quotes with the view off', async () => {
+  const realSetTimeout = setTimeout;
+  const responseRead = () => new Promise((resolve) => realSetTimeout(resolve, 0));
+  const detailUrl = (cursor?: string) =>
+    `https://api.x.com/graphql/qid/TweetDetail?variables=${encodeURIComponent(
+      JSON.stringify(cursor ? { focalTweetId: '500', cursor } : { focalTweetId: '500' }),
+    )}`;
+  const sendPage = async (cursor: string | undefined, nextBottom: string) => {
+    body = [
+      tweet('500'),
+      { __typename: 'TimelineTimelineCursor', cursor_type: 'Bottom', value: nextBottom },
+    ];
+    await window.fetch(detailUrl(cursor));
+    await responseRead();
+  };
+
+  vi.useFakeTimers();
+  const track = new AbortController();
+  let cleared = 0;
+  const heldKinds: string[] = [];
+  receive<string>(events.paceHeld, (kind) => heldKinds.push(kind), track.signal);
+  receive(events.paceCleared, () => cleared++, track.signal);
+  try {
+    history.pushState(null, '', '/alice/status/500');
+    send(events.config, { ...defaultPageConfig, pace: ['replies'] });
+
+    // Exhaust ordinary reply pacing so the next fetch is held.
+    await sendPage(undefined, 'nc-q-0');
+    for (let i = 0; i < defaultPacerOptions.limit; i++) {
+      await sendPage(`nc-q-${i}`, `nc-q-${i + 1}`);
+    }
+    const beforeHold = network.mock.calls.length;
+    const controller = new AbortController();
+    const heldPromise = window.fetch(detailUrl(`nc-q-${defaultPacerOptions.limit}`), {
+      signal: controller.signal,
+    });
+    expect(network).toHaveBeenCalledTimes(beforeHold);
+    expect(heldKinds).toEqual(['replies']);
+
+    // Navigate to /quotes without aborting: pill clears immediately, fetch sends once after grace.
+    history.pushState(null, '', '/alice/status/500/quotes');
+    expect(cleared).toBe(1);
+    expect(network).toHaveBeenCalledTimes(beforeHold);
+
+    vi.advanceTimersByTime(150);
+    await heldPromise;
+    expect(network).toHaveBeenCalledTimes(beforeHold + 1);
+
+    // Partly used pacing window also resets across post -> /quotes (matches d31824f).
+    history.pushState(null, '', '/alice/status/500');
+    await sendPage(undefined, 'nc-w-0');
+    for (let i = 0; i < defaultPacerOptions.limit - 1; i++) {
+      await sendPage(`nc-w-${i}`, `nc-w-${i + 1}`);
+    }
+    const beforeQuotes = network.mock.calls.length;
+    history.pushState(null, '', '/alice/status/500/quotes');
+    for (let i = 0; i < defaultPacerOptions.limit; i++) {
+      await sendPage(
+        `nc-w-${defaultPacerOptions.limit - 1 + i}`,
+        `nc-w-${defaultPacerOptions.limit + i}`,
+      );
+    }
+    expect(network).toHaveBeenCalledTimes(beforeQuotes + defaultPacerOptions.limit);
+    expect(heldKinds).toEqual(['replies']);
+  } finally {
+    track.abort();
+    send(events.config, defaultPageConfig);
+    history.replaceState(null, '', '/');
+    vi.useRealTimers();
+  }
+});
+
 describe('Following order on the new client', () => {
   const api = 'https://api.x.com/graphql/qid/HomeLatestTimelineQuery';
   const sameOrigin = 'https://x.com/i/api/graphql/qid/HomeLatestTimelineQuery';

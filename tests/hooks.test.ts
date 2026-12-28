@@ -2322,8 +2322,8 @@ describe('reply view holds loading at once', () => {
         expect(counts().send).toBe(1);
         expect(pace.held).toEqual(['replies']);
 
-        // Open photo, video and analytics sub-routes on the same post via pushState.
-        for (const sub of ['/photo/1', '/video/1', '/analytics']) {
+        // Open photo and video sub-routes on the same post via pushState.
+        for (const sub of ['/photo/1', '/video/1']) {
           history.pushState(null, '', `${POST_PATH}${sub}`);
           vi.advanceTimersByTime(500);
           expect(counts().send).toBe(1);
@@ -2508,5 +2508,130 @@ describe('reply view holds loading at once', () => {
 
     send(events.paceRelease);
     expect(counts().send).toBe(3);
+  });
+
+  it('releases ordinary pacing holds and resets a partly used pacing window when navigating to /quotes with the view off', () => {
+    vi.useFakeTimers();
+    try {
+      setConfig({ pace: ['replies'] });
+      const pace = trackPace();
+      const prefix = `rv-quotes-off-${++cursorRun}`;
+
+      // Part 1: exhaust ordinary reply pacing (view off), hold a request, then navigate to /quotes.
+      deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-0`));
+      for (let i = 0; i < defaultPacerOptions.limit; i++) {
+        deliver(
+          xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-${i}` })),
+          detailPage(`${prefix}-${i + 1}`),
+        );
+      }
+      const beforeHold = counts().send;
+      const heldXhr = xhrRequest(
+        'GET',
+        detailUrl({ focalTweetId: '500', cursor: `${prefix}-${defaultPacerOptions.limit}` }),
+      );
+      expect(counts().send).toBe(beforeHold);
+      expect(pace.held).toEqual(['replies']);
+
+      history.pushState(null, '', `${POST_PATH}/quotes`);
+      expect(pace.cleared()).toBe(1);
+      expect(counts().send).toBe(beforeHold);
+
+      // Not aborted: sent once after navigation grace, pill stays cleared.
+      vi.advanceTimersByTime(150);
+      expect(counts().send).toBe(beforeHold + 1);
+      expect(xhrSend.mock.contexts[beforeHold]).toBe(heldXhr);
+      vi.advanceTimersByTime(500);
+      expect(counts().send).toBe(beforeHold + 1);
+
+      // Part 2: partly used pacing window resets across post -> /quotes (matches d31824f).
+      history.pushState(null, '', POST_PATH);
+      deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-w0`));
+      for (let i = 0; i < defaultPacerOptions.limit - 1; i++) {
+        deliver(
+          xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-w${i}` })),
+          detailPage(`${prefix}-w${i + 1}`),
+        );
+      }
+      const beforeQuotes = counts().send;
+
+      history.pushState(null, '', `${POST_PATH}/quotes`);
+      for (let i = 0; i < defaultPacerOptions.limit; i++) {
+        deliver(
+          xhrRequest(
+            'GET',
+            detailUrl({
+              focalTweetId: '500',
+              cursor: `${prefix}-w${defaultPacerOptions.limit - 1 + i}`,
+            }),
+          ),
+          detailPage(`${prefix}-w${defaultPacerOptions.limit + i}`),
+        );
+      }
+      expect(counts().send).toBe(beforeQuotes + defaultPacerOptions.limit);
+      expect(pace.held).toEqual(['replies']);
+
+      // The load after the fresh window is full holds as usual.
+      xhrRequest(
+        'GET',
+        detailUrl({
+          focalTweetId: '500',
+          cursor: `${prefix}-w${defaultPacerOptions.limit * 2 - 1}`,
+        }),
+      );
+      expect(pace.held).toEqual(['replies', 'replies']);
+      send(events.paceRelease);
+      expect(pace.cleared()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('treats navigating from a post to its /quotes as a departure when the view is on', () => {
+    vi.useFakeTimers();
+    try {
+      setConfig({ pace: ['replies'] });
+      const pace = trackPace();
+      const prefix = `rv-quotes-on-${++cursorRun}`;
+
+      // Case 1: un-aborted held request goes out once after grace, pill clears, flag goes false.
+      deliver(xhrRequest('GET', detailUrl({ focalTweetId: '500' })), detailPage(`${prefix}-1`));
+      send(events.replyView, true);
+      const unAborted = xhrRequest(
+        'GET',
+        detailUrl({ focalTweetId: '500', cursor: `${prefix}-1` }),
+      );
+      expect(counts().send).toBe(1);
+      expect(pace.held).toEqual(['replies']);
+
+      history.pushState(null, '', `${POST_PATH}/quotes`);
+      expect(pace.cleared()).toBe(1);
+      expect(counts().send).toBe(1);
+
+      vi.advanceTimersByTime(150);
+      expect(counts().send).toBe(2);
+      expect(xhrSend.mock.contexts[1]).toBe(unAborted);
+
+      // Returning to the post has replyView === false until the feature turns it on again.
+      history.pushState(null, '', POST_PATH);
+      deliver(unAborted, detailPage(`${prefix}-2`));
+      xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-2` }));
+      expect(counts().send).toBe(3);
+      expect(pace.held).toEqual(['replies']);
+
+      // Case 2: X aborts the held request during navigation grace -> never sent.
+      send(events.replyView, true);
+      const aborted = xhrRequest('GET', detailUrl({ focalTweetId: '500', cursor: `${prefix}-2` }));
+      expect(counts().send).toBe(3);
+
+      history.pushState(null, '', `${POST_PATH}/quotes`);
+      expect(pace.cleared()).toBe(2);
+      vi.advanceTimersByTime(20);
+      aborted.abort();
+      vi.advanceTimersByTime(500);
+      expect(counts().send).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

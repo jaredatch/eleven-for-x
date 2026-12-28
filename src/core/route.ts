@@ -40,6 +40,17 @@ const reserved = new Set([
   'jobs',
 ]);
 
+/**
+ * A post's own page, with or without one of its photos or videos open over it. The lists of its
+ * quotes and reposts have an address under it too, and are not the post itself.
+ */
+const postPage = /^\/\w+\/status\/\d+\/?(?:(?:photo|video)\/\d+\/?)?$/;
+
+export function isPostPage(target: Route | string): boolean {
+  const route = typeof target === 'string' ? parseRoute(target) : target;
+  return route.name === 'status' && postPage.test(route.path);
+}
+
 export function parseRoute(path: string): Route {
   const parts = path.split('/').filter(Boolean);
   const [first = '', second, third] = parts;
