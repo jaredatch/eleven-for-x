@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { skippedReplies, wouldFold } from '../src/core/collapse.ts';
+import { filtered, skippedReplies, wouldFold } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
 import type { Feature, FeatureContext, OptionSchema, OptionValue } from '../src/core/feature.ts';
 import { updateMenus } from '../src/core/menus.ts';
@@ -11,6 +11,7 @@ import { features } from '../src/features/index.ts';
 import peopleFeature from '../src/features/people/index.ts';
 import { setRepostsOn } from '../src/features/people/menu.ts';
 import postMenus from '../src/features/post-menus/index.ts';
+import { openMenu } from '../src/ui/menu.ts';
 import { pages } from '../src/ui/settings/pages.ts';
 import { peopleRules } from '../src/ui/settings/people.ts';
 import { setXPage } from '../src/x/page.ts';
@@ -48,6 +49,7 @@ const cellFor = (tweet: TweetMeta, extra: { repostedBy?: string; caret?: boolean
       h('button', {
         type: 'button',
         'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
         'data-testid': 'caret',
       }),
   );
@@ -56,6 +58,14 @@ const cellFor = (tweet: TweetMeta, extra: { repostedBy?: string; caret?: boolean
 
 const viewerNav = (handle: string) =>
   h('nav', {}, h('a', { 'data-testid': 'AppTabBar_Profile_Link', href: `/${handle}` }));
+
+const newViewerNav = (handle: string) => {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('data-icon', 'icon-person');
+  const link = h('a', { href: `/${handle}` });
+  link.append(icon);
+  return h('div', { 'data-app-frame-nav': '' }, h('nav', {}, link));
+};
 
 const svgPath = (d: string) => {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -67,11 +77,11 @@ const svgPath = (d: string) => {
 
 const menuItem = (
   label: string,
-  opts: { testid?: string; paths?: string[]; link?: string } = {},
+  opts: { testid?: string; paths?: string[]; link?: string; attrs?: Record<string, string> } = {},
 ) => {
   const el = opts.link
-    ? h('a', { role: 'menuitem', href: opts.link, 'data-testid': opts.testid })
-    : h('div', { role: 'menuitem', tabindex: '0', 'data-testid': opts.testid });
+    ? h('a', { role: 'menuitem', href: opts.link, 'data-testid': opts.testid, ...opts.attrs })
+    : h('div', { role: 'menuitem', tabindex: '0', 'data-testid': opts.testid, ...opts.attrs });
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   for (const d of opts.paths ?? ['M0 0']) {
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -109,21 +119,21 @@ function start<O extends OptionSchema>(
 
 const home: Route = { name: 'home', path: '/home' };
 
-beforeEach(() => {
+beforeEach(async () => {
   setXPage('old');
   setRepostsOn(false);
-  updatePeople(() => ({}));
+  await updatePeople(() => ({}));
   updateMenus(() => ({}));
   vi.stubGlobal('matchMedia', () => ({ matches: false }));
   document.body.replaceChildren();
   document.body.style.backgroundColor = 'rgb(255, 255, 255)';
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const stop of stops.splice(0)) stop();
   setXPage('old');
   setRepostsOn(false);
-  updatePeople(() => ({}));
+  await updatePeople(() => ({}));
   updateMenus(() => ({}));
   vi.unstubAllGlobals();
   document.body.replaceChildren();
@@ -255,6 +265,130 @@ describe('Rules for one person — posts filtering', () => {
     stop();
   });
 
+  it('waits until the reader’s menu link arrives before quieting anything, on the old client', async () => {
+    const reader = makeTweet({ authorId: '3003', handle: 'Reader' });
+    const quieted = makeTweet({ authorId: '1001', handle: 'QuietOne' });
+    addTweets([reader, quieted]);
+    updatePeople(() => {
+      let p = withPersonRule({}, '3003', 'Reader', 'posts', 'hide');
+      p = withPersonRule(p, '1001', 'QuietOne', 'posts', 'collapse');
+      return p;
+    });
+
+    const cReader = cellFor(reader);
+    const cQuieted = cellFor(quieted);
+    document.body.replaceChildren(cReader, cQuieted);
+    start(peopleFeature, home);
+    await settled();
+
+    // Reader is unknown: neither post folds, nothing logged, judge says false.
+    expect(cReader.dataset.elevenHidden).toBeUndefined();
+    expect(cQuieted.dataset.elevenCollapsed).toBeUndefined();
+    expect(wouldFold(reader.id)).toBe(false);
+    expect(wouldFold(quieted.id)).toBe(false);
+    expect(filtered().some((e) => e.id === reader.id)).toBe(false);
+
+    // Menu link arrives late: quieted account folds, reader's own post stays untouched.
+    document.body.append(viewerNav('Reader'));
+    await settled();
+    expect(cReader.dataset.elevenHidden).toBeUndefined();
+    expect(cQuieted.dataset.elevenCollapsed).toBe('people');
+    expect(wouldFold(reader.id)).toBe(false);
+    expect(wouldFold(quieted.id)).toBe(true);
+    expect(filtered().some((e) => e.id === reader.id)).toBe(false);
+  });
+
+  it('waits until the reader’s menu link arrives before quieting anything, on the new client', async () => {
+    setXPage('new');
+    const reader = makeTweet({ authorId: '3003', handle: 'Reader' });
+    const quieted = makeTweet({ authorId: '1001', handle: 'QuietOne' });
+    addTweets([reader, quieted]);
+    updatePeople(() => {
+      let p = withPersonRule({}, '3003', 'Reader', 'posts', 'hide');
+      p = withPersonRule(p, '1001', 'QuietOne', 'posts', 'collapse');
+      return p;
+    });
+
+    const pReader = newPost(reader.id, { handle: reader.handle });
+    const pQuieted = newPost(quieted.id, { handle: quieted.handle });
+    const tab = h('button', {
+      role: 'tab',
+      'data-pinned-timeline': 'for-you',
+      'aria-selected': 'true',
+    });
+    document.body.replaceChildren(tab, newTimeline(newRow(pReader), newRow(pQuieted)));
+    start(peopleFeature, home);
+    await settled();
+
+    expect(pReader.dataset.elevenHidden).toBeUndefined();
+    expect(pQuieted.dataset.elevenCollapsed).toBeUndefined();
+    expect(wouldFold(reader.id)).toBe(false);
+    expect(wouldFold(quieted.id)).toBe(false);
+
+    document.body.append(newViewerNav('Reader'));
+    await settled();
+    expect(pReader.dataset.elevenHidden).toBeUndefined();
+    expect(pQuieted.dataset.elevenCollapsed).toBe('people');
+    expect(pQuieted.dataset.elevenLabel).toBe('@QuietOne · quieted · show');
+    expect(wouldFold(reader.id)).toBe(false);
+    expect(wouldFold(quieted.id)).toBe(true);
+  });
+
+  it('uses the outer post id on quote posts when a quoted timestamp appears first', async () => {
+    const quieted = makeTweet({ authorId: '1001', handle: 'QuietOne' });
+    const outer = makeTweet({ authorId: '2002', handle: 'OuterAuthor', quoteOf: quieted.id });
+    addTweets([quieted, outer]);
+    updatePeople(() => withPersonRule({}, '1001', 'QuietOne', 'posts', 'collapse'));
+
+    // Focal quote post: quoted timestamp appears BEFORE the focal post's own timestamp.
+    const focalArticle = h(
+      'article',
+      { 'data-testid': 'tweet', tabindex: '-1' },
+      h('div', { role: 'link' }, h('a', { href: `/QuietOne/status/${quieted.id}` }, h('time'))),
+      h('a', { href: `/OuterAuthor/status/${outer.id}` }, h('time')),
+      h('button', {
+        type: 'button',
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'true',
+        'data-testid': 'caret',
+      }),
+    );
+    const focalCell = h('div', { 'data-testid': 'cellInnerDiv' }, focalArticle);
+    const statusRoute: Route = {
+      name: 'status',
+      path: `/OuterAuthor/status/${outer.id}`,
+      user: 'OuterAuthor',
+      id: outer.id,
+    };
+    document.body.replaceChildren(viewerNav('Reader'), focalCell);
+    start(peopleFeature, statusRoute);
+    await settled();
+
+    // Focal post is NOT folded even though the quoted author is quieted.
+    expect(focalCell.dataset.elevenCollapsed).toBeUndefined();
+
+    // Opening the focal post's ⋯ menu names the outer author, not the quoted author.
+    const dropdown = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
+    document.body.append(h('div', { role: 'menu' }, h('div', {}, dropdown)));
+    await settled();
+    expect(dropdown.querySelector('[data-eleven-people="rules"] span')?.textContent).toBe(
+      'Rules for @OuterAuthor',
+    );
+
+    // Timeline quote post with quoted timestamp inside [role="link"] before outer timestamp.
+    const timelineArticle = h(
+      'article',
+      { 'data-testid': 'tweet' },
+      h('div', { role: 'link' }, h('a', { href: `/QuietOne/status/${quieted.id}` }, h('time'))),
+      h('a', { href: `/OuterAuthor/status/${outer.id}` }, h('time')),
+    );
+    const timelineCell = h('div', { 'data-testid': 'cellInnerDiv' }, timelineArticle);
+    document.body.replaceChildren(viewerNav('Reader'), timelineCell);
+    start(peopleFeature, home);
+    await settled();
+    expect(timelineCell.dataset.elevenCollapsed).toBeUndefined();
+  });
+
   it('registers a judge for unmounted replies (Markdown) and declares pace only when a posts rule exists', async () => {
     const root = makeTweet({ authorId: '2002', handle: 'Author' });
     const quietReply = makeTweet({ authorId: '1001', handle: 'QuietOne', replyToId: root.id });
@@ -278,6 +412,7 @@ describe('Rules for one person — posts filtering', () => {
       user: 'Author',
       id: root.id,
     };
+    document.body.replaceChildren(viewerNav('Reader'));
     const stop = start(peopleFeature, statusRoute);
     await settled();
 
@@ -291,26 +426,6 @@ describe('Rules for one person — posts filtering', () => {
 
     stop();
     expect(wouldFold(quietReply.id)).toBe(false);
-  });
-
-  it('applies posts rules on X’s new client without touching post menus', async () => {
-    setXPage('new');
-    const quieted = makeTweet({ authorId: '1001', handle: 'QuietOne' });
-    addTweets([quieted]);
-    updatePeople(() => withPersonRule({}, '1001', 'QuietOne', 'posts', 'collapse'));
-
-    const postEl = newPost(quieted.id, { handle: quieted.handle });
-    const tab = h('button', {
-      role: 'tab',
-      'data-pinned-timeline': 'for-you',
-      'aria-selected': 'true',
-    });
-    document.body.replaceChildren(tab, newTimeline(newRow(postEl)));
-    start(peopleFeature, home);
-    await settled();
-
-    expect(postEl.dataset.elevenCollapsed).toBe('people');
-    expect(postEl.dataset.elevenLabel).toBe('@QuietOne · quieted · show');
   });
 });
 
@@ -330,11 +445,8 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     const wrapper = h('div', {}, dropdown);
     const menu = h('div', { role: 'menu' }, wrapper);
     document.body.replaceChildren(viewerNav('Reader'), cell);
-    if (viaClick) {
-      caret.click();
-    } else {
-      caret.setAttribute('aria-expanded', 'true');
-    }
+    if (viaClick) caret.click();
+    caret.setAttribute('aria-expanded', 'true');
     document.body.append(menu);
     return { caret, menu, wrapper, dropdown };
   };
@@ -393,6 +505,56 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     expect(getPeople()['1001']).toEqual({ handle: 'Alice', posts: 'collapse', quotes: 'hide' });
   });
 
+  it('skips disabled/selected templates and strips stray attributes from the cloned row', async () => {
+    const author = makeTweet({ authorId: '1001', handle: 'Alice' });
+    addTweets([author]);
+    start(peopleFeature, home);
+
+    const disabledRow = menuItem('Disabled', {
+      attrs: { 'aria-disabled': 'true', class: 'disabled-cls' },
+    });
+    const selectedRow = menuItem('Selected', {
+      attrs: { 'aria-selected': 'true', class: 'selected-cls' },
+    });
+    const dirtyPlain = menuItem('Report post', {
+      testid: 'report',
+      attrs: {
+        id: 'x-row-1',
+        class: 'x-row-style',
+        'aria-disabled': 'false',
+        'aria-describedby': 'tip-1',
+        'aria-selected': 'false',
+        onclick: 'alert(1)',
+        'data-eleven-menu-hidden': '',
+      },
+    });
+    dirtyPlain.querySelector('span')?.setAttribute('data-testid', 'inner-label');
+    dirtyPlain.querySelector('span')?.setAttribute('id', 'inner-id');
+
+    const { dropdown } = openMoreMenu(author, [disabledRow, selectedRow, dirtyPlain]);
+    await settled();
+
+    const row = dropdown.querySelector<HTMLElement>('[data-eleven-people="rules"]');
+    expect(row).not.toBeNull();
+    expect(row?.className).toBe('x-row-style');
+    expect(row?.getAttribute('role')).toBe('menuitem');
+    expect(row?.getAttribute('tabindex')).toBe('0');
+    for (const attr of [
+      'id',
+      'data-testid',
+      'aria-disabled',
+      'aria-describedby',
+      'aria-selected',
+      'onclick',
+      'data-eleven-menu-hidden',
+    ]) {
+      expect(row?.hasAttribute(attr), attr).toBe(false);
+    }
+    const span = row?.querySelector('span');
+    expect(span?.hasAttribute('data-testid')).toBe(false);
+    expect(span?.hasAttribute('id')).toBe(false);
+  });
+
   it('hides Reposts and Quote posts groups in Eleven’s menu when Reposts and quotes is off', async () => {
     const author = makeTweet({ authorId: '1001', handle: 'Alice' });
     addTweets([author]);
@@ -402,7 +564,9 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     const { dropdown } = openMoreMenu(author, undefined, false);
     await settled();
 
-    dropdown.querySelector<HTMLElement>('[data-eleven-people="rules"]')?.click();
+    dropdown
+      .querySelector<HTMLElement>('[data-eleven-people="rules"]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 120 }));
     const dialog = document
       .getElementById('eleven-menu-host')
       ?.shadowRoot?.querySelector<HTMLElement>('.menu');
@@ -410,45 +574,170 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     expect(labels).toEqual(['Posts']);
   });
 
-  it('opens Eleven’s menu from Enter or Space on the row', async () => {
+  it.each(['Enter', ' '] as const)(
+    'opens Eleven’s menu from %s with focus, blocks shortcuts to X, and restores focus on Escape',
+    async (key) => {
+      const author = makeTweet({ authorId: '1001', handle: 'Alice' });
+      addTweets([author]);
+      start(peopleFeature, home);
+
+      const { caret, menu, dropdown } = openMoreMenu(author, undefined, false);
+      await settled();
+
+      let escaped = false;
+      menu.addEventListener('keyup', (e) => {
+        if ((e as KeyboardEvent).key === 'Escape') escaped = true;
+      });
+
+      const row = dropdown.querySelector<HTMLElement>('[data-eleven-people="rules"]');
+      row?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      expect(escaped).toBe(true);
+
+      const host = document.getElementById('eleven-menu-host');
+      const firstButton = host?.shadowRoot?.querySelector<HTMLButtonElement>('button');
+      expect(document.activeElement).toBe(host);
+      expect(host?.shadowRoot?.activeElement).toBe(firstButton);
+
+      // Keys pressed inside the menu do not reach X's document-level shortcuts.
+      const leaked: string[] = [];
+      const onDocKey = (e: KeyboardEvent) => leaked.push(e.key);
+      document.addEventListener('keydown', onDocKey);
+      firstButton?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'n', bubbles: true, composed: true }),
+      );
+      document.removeEventListener('keydown', onDocKey);
+      expect(leaked).toEqual([]);
+
+      // Pressing Escape closes the menu and puts focus back on the post's caret button.
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(document.getElementById('eleven-menu-host')).toBeNull();
+      expect(document.activeElement).toBe(caret);
+
+      // If the post was hidden while the menu was open, Escape does not focus the hidden caret.
+      row?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      caret
+        .closest<HTMLElement>('[data-testid="cellInnerDiv"]')
+        ?.setAttribute('data-eleven-hidden', 'people');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(document.activeElement).not.toBe(caret);
+    },
+  );
+
+  it('leaves archive list menu pointer behavior without stealing focus', () => {
+    const trigger = h('button', { type: 'button' }, 'Archive');
+    document.body.append(trigger);
+    trigger.focus();
+
+    openMenu(
+      'View archived',
+      { x: 100, y: 100 },
+      [h('a', { href: 'https://example.com' }, 'Wayback')],
+      true,
+    );
+    expect(document.activeElement).toBe(trigger);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.getElementById('eleven-menu-host')).toBeNull();
+  });
+
+  it('closes an open person menu when rules change from outside, while staying open on its own clicks', async () => {
     const author = makeTweet({ authorId: '1001', handle: 'Alice' });
     addTweets([author]);
     start(peopleFeature, home);
 
-    const { menu, dropdown } = openMoreMenu(author);
+    const { dropdown } = openMoreMenu(author);
     await settled();
+    dropdown
+      .querySelector<HTMLElement>('[data-eleven-people="rules"]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 300, clientY: 200 }));
 
-    let escaped = false;
-    menu.addEventListener('keyup', (e) => {
-      if ((e as KeyboardEvent).key === 'Escape') escaped = true;
-    });
-
-    const row = dropdown.querySelector<HTMLElement>('[data-eleven-people="rules"]');
-    row?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(escaped).toBe(true);
+    // Own click inside the menu keeps it open.
+    const collapseBtn = [
+      ...(document
+        .getElementById('eleven-menu-host')
+        ?.shadowRoot?.querySelectorAll<HTMLButtonElement>('button') ?? []),
+    ].find((b) => b.textContent === 'Collapse');
+    collapseBtn?.click();
     expect(document.getElementById('eleven-menu-host')).not.toBeNull();
+
+    // External update closes the menu so stale state is never shown.
+    await updatePeople((p) => withPersonRule(p, '1001', 'Alice', 'posts', 'hide'));
+    expect(document.getElementById('eleven-menu-host')).toBeNull();
   });
 
-  it('does not add the row on the reader’s own post, an ad, a Share menu, or a non-post menu', async () => {
+  it('credits a dropdown to the actually expanded caret and drops stale or ambiguous presses', async () => {
+    const alice = makeTweet({ authorId: '1001', handle: 'Alice' });
+    const bob = makeTweet({ authorId: '2002', handle: 'Bob' });
+    addTweets([alice, bob]);
+    start(peopleFeature, home);
+
+    // Click Alice's caret (expanded), then Bob's caret (not expanded) before Alice's dropdown mounts.
+    const aliceCell = cellFor(alice, { caret: true });
+    const bobCell = cellFor(bob, { caret: true });
+    document.body.replaceChildren(viewerNav('Reader'), aliceCell, bobCell);
+    const aliceCaret = aliceCell.querySelector<HTMLElement>('[data-testid="caret"]') as HTMLElement;
+    const bobCaret = bobCell.querySelector<HTMLElement>('[data-testid="caret"]') as HTMLElement;
+    aliceCaret.click();
+    aliceCaret.setAttribute('aria-expanded', 'true');
+    bobCaret.click();
+    const aliceDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
+    document.body.append(h('div', { role: 'menu' }, h('div', {}, aliceDrop)));
+    await settled();
+    expect(aliceDrop.querySelector('[data-eleven-people="rules"] span')?.textContent).toBe(
+      'Rules for @Alice',
+    );
+
+    // A caret click that opens nothing (aria-expanded stays "false") is not credited to a later
+    // unrelated dropdown.
+    aliceCaret.setAttribute('aria-expanded', 'false');
+    bobCaret.click();
+    const orphanDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Copy link'));
+    document.body.append(h('div', { role: 'menu' }, h('div', {}, orphanDrop)));
+    await settled();
+    expect(orphanDrop.querySelector('[data-eleven-people]')).toBeNull();
+
+    // Ambiguous: two carets both aria-expanded="true" with no fresh matching press -> no row.
+    aliceCaret.setAttribute('aria-expanded', 'true');
+    bobCaret.setAttribute('aria-expanded', 'true');
+    const ambigDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
+    document.body.append(h('div', { role: 'menu' }, h('div', {}, ambigDrop)));
+    await settled();
+    expect(ambigDrop.querySelector('[data-eleven-people]')).toBeNull();
+
+    // Stale press (>500ms old, even without aria-expanded="false") is dropped.
+    aliceCaret.removeAttribute('aria-expanded');
+    bobCaret.removeAttribute('aria-expanded');
+    const nowSpy = vi.spyOn(performance, 'now');
+    nowSpy.mockReturnValue(1000);
+    aliceCaret.click();
+    nowSpy.mockReturnValue(1600);
+    const staleDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
+    document.body.append(h('div', { role: 'menu' }, h('div', {}, staleDrop)));
+    await settled();
+    nowSpy.mockRestore();
+    expect(staleDrop.querySelector('[data-eleven-people]')).toBeNull();
+  });
+
+  it('does not add the row when viewer is unknown, on own posts, ads, Share menus, or non-post menus', async () => {
     const own = makeTweet({ authorId: '3003', handle: 'Reader' });
     const ad = makeTweet({ authorId: '1001', handle: 'Sponsor', promoted: true });
     const normal = makeTweet({ authorId: '2002', handle: 'Alice' });
     addTweets([own, ad, normal]);
     start(peopleFeature, home);
 
+    // Viewer unknown (no nav link): no row added even on a normal post.
+    const noNavCell = cellFor(normal, { caret: true });
+    document.body.replaceChildren(noNavCell);
+    const noNavCaret = noNavCell.querySelector<HTMLElement>('[data-testid="caret"]') as HTMLElement;
+    noNavCaret.setAttribute('aria-expanded', 'true');
+    const noNavDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Report post'));
+    document.body.append(h('div', { role: 'menu' }, h('div', {}, noNavDrop)));
+    await settled();
+    expect(noNavDrop.querySelector('[data-eleven-people]')).toBeNull();
+
     // Reader's own post (matched by viewer).
     let opened = openMoreMenu(own);
     await settled();
     expect(opened.dropdown.querySelector('[data-eleven-people]')).toBeNull();
-
-    // Reader's own post (matched by pin row even without nav).
-    const cell = cellFor(normal, { caret: true });
-    document.body.replaceChildren(cell);
-    cell.querySelector<HTMLElement>('[data-testid="caret"]')?.click();
-    const ownDrop = h('div', { 'data-testid': 'Dropdown' }, menuItem('Pin', { testid: 'pin' }));
-    document.body.append(h('div', { role: 'menu' }, h('div', {}, ownDrop)));
-    await settled();
-    expect(ownDrop.querySelector('[data-eleven-people]')).toBeNull();
 
     // Ad.
     opened = openMoreMenu(ad);
@@ -456,7 +745,11 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     expect(opened.dropdown.querySelector('[data-eleven-people]')).toBeNull();
 
     // Share menu on a normal post (button has SHARE_ICON, not data-testid="caret").
-    const shareBtn = h('button', { type: 'button', 'aria-haspopup': 'menu' }, svgPath(SHARE_ICON));
+    const shareBtn = h(
+      'button',
+      { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'true' },
+      svgPath(SHARE_ICON),
+    );
     const article = h(
       'article',
       { 'data-testid': 'tweet' },
@@ -474,6 +767,7 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     const trendCaret = h('button', {
       type: 'button',
       'aria-haspopup': 'menu',
+      'aria-expanded': 'true',
       'data-testid': 'caret',
     });
     document.body.replaceChildren(viewerNav('Reader'), trendCaret);
@@ -524,22 +818,44 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     ).toBe(true);
   });
 
-  it('removes the added row when the feature stops', async () => {
+  it('removes the added row and undoes menu lifting when the feature stops', async () => {
     const author = makeTweet({ authorId: '1001', handle: 'Alice' });
     addTweets([author]);
     const stop = start(peopleFeature, home);
 
-    const { dropdown } = openMoreMenu(author);
+    const { menu, dropdown } = openMoreMenu(author);
+    menu.getBoundingClientRect = () => {
+      const dy = Number(menu.style.transform.match(/translateY\((-?\d+)px\)/)?.[1] ?? 0);
+      return new DOMRect(0, window.innerHeight - 100 + dy, 220, 150);
+    };
+    Object.defineProperty(dropdown, 'scrollHeight', { configurable: true, value: 150 });
     await settled();
+
     expect(dropdown.querySelector('[data-eleven-people="rules"]')).not.toBeNull();
+    expect(menu.style.transform).toMatch(/^translateY\(-\d+px\)$/);
 
     stop();
+    await settled();
     expect(dropdown.querySelector('[data-eleven-people="rules"]')).toBeNull();
+    expect(menu.style.transform).toBe('');
+
+    // Stopping before the queued microtask runs leaves no transform behind either.
+    const stop2 = start(peopleFeature, home);
+    const second = openMoreMenu(author);
+    second.menu.getBoundingClientRect = () => {
+      const dy = Number(second.menu.style.transform.match(/translateY\((-?\d+)px\)/)?.[1] ?? 0);
+      return new DOMRect(0, window.innerHeight - 100 + dy, 220, 150);
+    };
+    Object.defineProperty(second.dropdown, 'scrollHeight', { configurable: true, value: 150 });
+    await Promise.resolve(); // Let MutationObserver watch run, before queued microtask settles.
+    stop2();
+    await settled();
+    expect(second.menu.style.transform).toBe('');
   });
 });
 
 describe('People settings page editor', () => {
-  it('lists all three rules per account, updates and clears them, and dims inactive features', () => {
+  it('uses pills for Posts and select menus for Reposts and Quote posts, updates and clears them, and dims inactive features', () => {
     updatePeople(() => ({
       '10': { handle: 'Alice', posts: 'hide', quotes: 'collapse' },
       '20': { handle: 'Bob', reposts: 'show' },
@@ -554,24 +870,36 @@ describe('People settings page editor', () => {
     const aliceRules = [...(rows[0]?.querySelectorAll<HTMLElement>('.person-rule') ?? [])];
     expect(aliceRules.map((el) => el.classList.contains('dim'))).toEqual([false, true, true]);
 
-    // Current values are reflected as checked.
+    // Posts keeps its three segmented pills; Reposts and Quote posts use <select> menus.
     expect(
       view.querySelector('[data-key="person|10|posts|hide"]')?.getAttribute('aria-checked'),
     ).toBe('true');
-    expect(
-      view.querySelector('[data-key="person|10|reposts|default"]')?.getAttribute('aria-checked'),
-    ).toBe('true');
-    expect(
-      view.querySelector('[data-key="person|10|quotes|collapse"]')?.getAttribute('aria-checked'),
-    ).toBe('true');
+    const repostsSelect = view.querySelector<HTMLSelectElement>('[data-key="person|10|reposts"]');
+    const quotesSelect = view.querySelector<HTMLSelectElement>('[data-key="person|10|quotes"]');
+    expect(repostsSelect?.tagName).toBe('SELECT');
+    expect(repostsSelect?.value).toBe('default');
+    expect(repostsSelect?.className).toBe('select');
+    expect(quotesSelect?.tagName).toBe('SELECT');
+    expect(quotesSelect?.value).toBe('collapse');
+    expect(quotesSelect?.className).toBe('select act');
 
     // Clearing Posts to Default leaves Quotes intact.
     view.querySelector<HTMLButtonElement>('[data-key="person|10|posts|default"]')?.click();
     expect(getPeople()['10']).toEqual({ handle: 'Alice', quotes: 'collapse' });
 
-    // Changing Reposts adds it.
-    view.querySelector<HTMLButtonElement>('[data-key="person|10|reposts|hide"]')?.click();
+    // Changing Reposts via its menu adds it.
+    if (repostsSelect) {
+      repostsSelect.value = 'hide';
+      repostsSelect.dispatchEvent(new Event('change'));
+    }
     expect(getPeople()['10']).toEqual({ handle: 'Alice', quotes: 'collapse', reposts: 'hide' });
+
+    // Clearing Quotes back to default via its menu drops only Quotes.
+    if (quotesSelect) {
+      quotesSelect.value = 'default';
+      quotesSelect.dispatchEvent(new Event('change'));
+    }
+    expect(getPeople()['10']).toEqual({ handle: 'Alice', reposts: 'hide' });
 
     // Clicking remove clears all rules for that account at once.
     view.querySelector<HTMLButtonElement>('[data-key="person|10|remove"]')?.click();
