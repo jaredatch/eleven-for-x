@@ -270,9 +270,10 @@ describe('new-client fetch hooks', () => {
     expect(entries.flatMap((e) => e.ids)).toEqual(['202']);
   });
 
-  it('passes untouched init through as-is, and preserves every field when rewriting Following', async () => {
+  it('passes init through untouched with nothing dropped', async () => {
+    setConfig({ followingRecent: true, repliesRanking: 'Recency' });
     const controller = new AbortController();
-    const untouchedInit = {
+    const init = {
       method: 'POST',
       headers: { authorization: 'Bearer tok', 'content-type': 'application/json' },
       body: JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
@@ -284,45 +285,20 @@ describe('new-client fetch hooks', () => {
     const fakeResponse = new Response('{}', { status: 200 });
     fetchSpy.mockResolvedValueOnce(fakeResponse);
 
-    // With followingRecent off, init passes through strictly untouched.
-    const untouchedResult = await window.fetch(url, untouchedInit);
-    expect(untouchedResult).toBe(fakeResponse);
-    const sentUntouched = fetchSpy.mock.calls[0]?.[1] as Record<string, unknown> | undefined;
+    const result = await window.fetch(url, init);
+    expect(result).toBe(fakeResponse);
+    const sentInit = fetchSpy.mock.calls[0]?.[1] as Record<string, unknown> | undefined;
     expect(fetchSpy.mock.calls[0]?.[0]).toBe(url);
-    expect(sentUntouched).toBe(untouchedInit);
-    expect(sentUntouched?.deferBounceCheck).toBe(true);
-    expect(sentUntouched?.signal).toBe(controller.signal);
-    expect(sentUntouched?.headers).toBe(untouchedInit.headers);
-
-    // With followingRecent on, only enableRanking changes; init is not mutated and nothing is dropped.
-    setConfig({ followingRecent: true, repliesRanking: 'Recency' });
-    const rewrittenBody = JSON.stringify({
-      variables: { count: 20, enableRanking: true },
-      queryId: 'qid',
-    });
-    const rewrittenInit = { ...untouchedInit, body: rewrittenBody } as RequestInit;
-    const secondResponse = new Response('{}', { status: 200 });
-    fetchSpy.mockResolvedValueOnce(secondResponse);
-
-    const rewrittenResult = await window.fetch(url, rewrittenInit);
-    expect(rewrittenResult).toBe(secondResponse);
-    const sentRewritten = fetchSpy.mock.calls[1]?.[1] as Record<string, unknown> | undefined;
-    expect(fetchSpy.mock.calls[1]?.[0]).toBe(url);
-    expect(sentRewritten).not.toBe(rewrittenInit);
-    expect(rewrittenInit.body).toBe(rewrittenBody);
-    expect(JSON.parse(String(sentRewritten?.body))).toEqual({
-      variables: { count: 20, enableRanking: false },
-      queryId: 'qid',
-    });
-    expect(sentRewritten?.deferBounceCheck).toBe(true);
-    expect(sentRewritten?.signal).toBe(controller.signal);
-    expect(sentRewritten?.headers).toBe(rewrittenInit.headers);
-    expect(sentRewritten?.credentials).toBe('include');
-    expect(sentRewritten?.method).toBe('POST');
+    expect(sentInit).toBe(init);
+    expect(sentInit?.deferBounceCheck).toBe(true);
+    expect(sentInit?.signal).toBe(controller.signal);
+    expect(sentInit?.headers).toBe(init.headers);
   });
 
-  it('leaves unsupported reply-order rewrites off new-client fetch requests', async () => {
+  it('does not half-apply old-client rewrites to new-client fetch requests, and never rewrites fetch or HomeLatestTimelineQuery XHR on the old client', async () => {
     setConfig({ followingRecent: true, repliesRanking: 'Recency' });
+    const orders: string[] = [];
+    receive<string>(events.followingOrder, (order) => orders.push(order), scope.signal);
 
     const detailWithString = apiUrl('TweetDetail', {
       focalTweetId: '555',
@@ -336,16 +312,30 @@ describe('new-client fetch hooks', () => {
       focalTweetId: '555',
       rankingMode: 'Relevance',
     });
+    const followingUrl = apiUrl('HomeLatestTimelineQuery');
+    const followingBody = JSON.stringify({
+      variables: { count: 20, enableRanking: true },
+      queryId: 'qid',
+    });
 
     await window.fetch(detailWithString, { method: 'GET' });
     await window.fetch(detailWithNull, { method: 'GET' });
     await window.fetch(sameOriginDetail, { method: 'GET' });
+    await window.fetch(followingUrl, { method: 'POST', body: followingBody });
 
     expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual([
       detailWithString,
       detailWithNull,
       sameOriginDetail,
+      followingUrl,
     ]);
+    expect(fetchSpy.mock.calls[3]?.[1]?.body).toBe(followingBody);
+
+    // Old-client XHR stays strictly HomeLatestTimeline, not HomeLatestTimelineQuery.
+    const queryXhrUrl = graphqlUrl('HomeLatestTimelineQuery');
+    xhrRequest('POST', queryXhrUrl, followingBody);
+    expect(xhrSend.mock.calls[0]?.[0]).toBe(followingBody);
+    expect(orders).toEqual([]);
   });
 
   it.each([
