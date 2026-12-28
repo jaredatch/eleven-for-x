@@ -2,19 +2,13 @@
 // each of X's clients like x/page.ts does.
 
 import type { FeatureContext } from '../core/feature.ts';
-import type { Route } from '../core/route.ts';
+import { isPostPage, type Route } from '../core/route.ts';
 import { xPage } from './page.ts';
 import { newHomeTab } from './selectors.ts';
 
 /** Home's own tabs on the new client. Pinned lists sit beside them, under names of their own. */
 const homeTab = newHomeTab();
 const homeTimelines = ['for-you', 'following'];
-
-/**
- * A post's own page on the new client, with or without one of its photos open over it. The lists
- * of its quotes and reposts have an address under it too.
- */
-const postPage = /^\/\w+\/status\/\d+\/?(?:(?:photo|video)\/\d+\/?)?$/;
 
 /** A list's own timeline on the new client (not its members, followers or other sub-pages). */
 const listPage = /^\/i\/lists\/\d+\/?$/;
@@ -65,7 +59,7 @@ export function filterable(
     }
     return (
       route?.name === 'search' ||
-      (route?.name === 'status' && postPage.test(route.path)) ||
+      (route !== undefined && isPostPage(route)) ||
       (route?.name === 'list' && listPage.test(route.path)) ||
       (route?.name === 'profile' && profilePage.test(route.path))
     );

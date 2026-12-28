@@ -11,7 +11,7 @@ import {
 } from '../../core/collapse.ts';
 import { h } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
-import type { Route } from '../../core/route.ts';
+import { isPostPage, type Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
 import { answeredBy, getTweet, snowflakeTime, type TweetMeta } from '../../core/tweets.ts';
 import { accountAge, lopsidedFollows } from '../../core/users.ts';
@@ -227,7 +227,7 @@ export default defineFeature({
     };
 
     const refreshView = () => {
-      if (!ctx.options.followView || route?.name !== 'status' || !route.id || !allowed(route)) {
+      if (!ctx.options.followView || !route || !isPostPage(route) || !route.id || !allowed(route)) {
         if (viewOn) {
           viewOn = false;
           closeOwnMenu();

@@ -19,7 +19,7 @@ import {
   send,
 } from '../core/bridge.ts';
 import { debug } from '../core/log.ts';
-import { parseRoute } from '../core/route.ts';
+import { isPostPage, parseRoute } from '../core/route.ts';
 import type { XClient } from '../x/client.ts';
 import { expandPosts } from './expand.ts';
 import { extractEntries, extractTweets, extractUsers, operationOf } from './extract.ts';
@@ -457,15 +457,16 @@ export function installHooks(client: XClient) {
         reasons.add('catch-up');
       }
 
+      const onPost = isPostPage(route);
       const replyPost =
         isOldReplies(url, operation) && bottomCursors.has(cursor)
           ? typeof variables?.focalTweetId === 'string'
             ? variables.focalTweetId
-            : route.name === 'status'
+            : onPost
               ? route.id
               : undefined
           : undefined;
-      if (replyView && route.name === 'status' && replyPost && replyPost === route.id) {
+      if (replyView && onPost && replyPost && replyPost === route.id) {
         reasons.add('reply-view');
       }
 
@@ -544,7 +545,36 @@ export function installHooks(client: XClient) {
     syncNotice();
   }
 
-  function releaseOnNavigate() {
+  function releaseOnNavigate(prevPath: string, nextPath: string) {
+    const prev = parseRoute(prevPath);
+    const next = parseRoute(nextPath);
+    if (
+      replyView &&
+      isPostPage(prev) &&
+      isPostPage(next) &&
+      prev.id !== undefined &&
+      prev.id === next.id
+    ) {
+      // Narrow exception for the active reply view: opening a photo/video over the same post and
+      // returning keeps the view flag and every request held with 'reply-view' intact.
+      const releasing: HeldRequest[] = [];
+      for (const item of held) {
+        if (item.reasons.has('reply-view')) continue;
+        held.delete(item);
+        releasing.push(item);
+      }
+      for (const item of releasing) {
+        item.reasons.clear();
+        try {
+          if (item.onNavigate) item.onNavigate();
+          else item.release();
+        } catch (error) {
+          console.warn('[eleven] could not send held request', error);
+        }
+      }
+      syncNotice();
+      return;
+    }
     pacer.reset();
     catchUp.reset();
     catchUpReading = false;
@@ -677,7 +707,7 @@ export function installHooks(client: XClient) {
     if (next) {
       replyView = true;
       const route = parseRoute(location.pathname);
-      if (route.name === 'status' && route.id) {
+      if (isPostPage(route) && route.id) {
         for (const item of held) {
           if (item.replyPost === route.id) item.reasons.add('reply-view');
         }
@@ -716,16 +746,16 @@ export function installHooks(client: XClient) {
     );
   }
 
-  // A new page starts a fresh window. Sub-routes of the same post (photo, video, analytics) stay
-  // on that page so held reply loads and the reply-view flag survive them. Non-abortable requests
-  // go out right away (leaving one pending could leave X's state stuck loading); abortable fetches
-  // and XHRs wait briefly so X can cancel them on unmount without Eleven sending a dropped request.
-  let lastPage = pageKey();
+  // A new page starts a fresh window. Non-abortable requests go out right away (leaving one
+  // pending could leave X's state stuck loading); abortable fetches wait briefly so X can cancel
+  // them on unmount without Eleven sending a request X is about to drop.
+  let lastPath = location.pathname;
   function maybeNavigated() {
-    const next = pageKey();
-    if (next === lastPage) return;
-    lastPage = next;
-    releaseOnNavigate();
+    const nextPath = location.pathname;
+    if (nextPath === lastPath) return;
+    const prevPath = lastPath;
+    lastPath = nextPath;
+    releaseOnNavigate(prevPath, nextPath);
   }
   window.addEventListener('popstate', maybeNavigated);
 
