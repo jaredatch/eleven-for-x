@@ -210,7 +210,7 @@ describe('on a post’s page of the new client', () => {
 
     const plainEl = document.querySelector<HTMLElement>(`[data-href$="/status/${PLAIN}"]`);
     expect(plainEl?.dataset.elevenLabelled).toBe('reply-triage');
-    expect(plainEl?.dataset.elevenLabel).toBe('unverified');
+    expect(plainEl?.dataset.elevenLabel).toBe('unverified account');
     expect(plainEl?.dataset.elevenCollapsed).toBeUndefined();
     expect(
       document.querySelector<HTMLElement>(`[data-href$="/status/${VERIFIED}"]`)?.dataset
@@ -344,7 +344,7 @@ describe('on a post’s page of the new client', () => {
     await vi.advanceTimersByTimeAsync(50);
     const el = document.querySelector<HTMLElement>(`[data-href$="/status/${PLAIN}"]`);
     expect(el?.dataset.elevenLabelled).toBe('bots');
-    expect(el?.dataset.elevenLabel).toBe('flagged as spam');
+    expect(el?.dataset.elevenLabel).toBe('account flagged as spam');
   });
 
   it.each(['/op/with_replies', '/op/reposts'])(

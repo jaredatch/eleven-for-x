@@ -19,6 +19,12 @@ const reasons: Record<string, string> = {
   ai: 'flagged as AI slop',
 };
 
+/** Standalone wording for the label strip above a post, where no handle comes first. */
+const labelReasons: Record<string, string> = {
+  spam: 'account flagged as spam',
+  ai: 'account flagged as AI slop',
+};
+
 /**
  * Posts the reader went looking for, and people they chose to follow, are never filtered. Nor is
  * someone they may follow, when X didn't say, or an ad.
@@ -112,9 +118,10 @@ export default defineFeature({
       const id = page.idOf(el);
       const hit = verdict(id);
       if (!id || !hit) return release(el, 'bots');
-      const reason = reasons[hit.reason] ?? 'flagged';
       const label =
-        ctx.options.filtered === 'label' ? reason : `@${hit.tweet.handle} · ${reason} · show`;
+        ctx.options.filtered === 'label'
+          ? (labelReasons[hit.reason] ?? 'flagged account')
+          : `@${hit.tweet.handle} · ${reasons[hit.reason] ?? 'flagged'} · show`;
       treat(el, 'bots', ctx.options.filtered, label, id);
     };
     const checkAll = () => {

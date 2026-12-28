@@ -193,11 +193,36 @@ describe('Reply triage', () => {
     expect(wouldFold(unmounted.id)).toBe(false);
   });
 
-  it('labels replies with only the reason when set to Label, keeps highlights, and skips pacing and judges', async () => {
+  it('labels every reason with standalone wording when set to Label, keeps highlights, and skips pacing and judges', async () => {
     const root = post();
+    const idAt = (ms: number) => String(BigInt(ms - 1288834974657) << 22n);
+    const fastRoot = post({ id: idAt(Date.parse('2026-11-10T12:00:00Z')) });
+    const fastReplyPost = post({
+      id: idAt(Date.parse('2026-11-10T12:00:02Z')),
+      replyToId: fastRoot.id,
+      blueVerified: true,
+      text: 'This is a long reply written far too quickly to be typed by hand.',
+    });
     const unverified = post({ replyToId: root.id });
     const friend = post({ replyToId: root.id, following: true });
     const fresh = post({ replyToId: root.id, blueVerified: true, authorCreatedAt: young });
+    const ratio = post({
+      replyToId: root.id,
+      blueVerified: true,
+      authorFollowing: 5000,
+      authorFollowers: 3,
+    });
+    const botReq = post({
+      replyToId: root.id,
+      blueVerified: true,
+      mentions: ['2085838061347217408'],
+    });
+    const botAns = post({
+      replyToId: root.id,
+      authorId: '2085838061347217408',
+      replyToUserId: root.authorId,
+      blueVerified: true,
+    });
     const unmounted = post({ replyToId: root.id });
     addTweets([unmounted]);
     const route: Route = {
@@ -207,19 +232,40 @@ describe('Reply triage', () => {
       id: root.id,
     };
 
-    const datasets = await run(replyTriage, route, [root, unverified, friend, fresh], {
-      filtered: 'label',
-    });
-    expect(datasets.map(folded)).toEqual([false, false, false, false]);
+    const datasets = await run(
+      replyTriage,
+      route,
+      [root, unverified, friend, fresh, ratio, botReq, botAns],
+      { filtered: 'label', ratio: true, bot: true },
+    );
+    expect(datasets.map(folded)).toEqual([false, false, false, false, false, false, false]);
     expect(datasets[1]?.elevenLabelled).toBe('reply-triage');
-    expect(datasets[1]?.elevenLabel).toBe('unverified');
+    expect(datasets[1]?.elevenLabel).toBe('unverified account');
     expect(datasets[2]?.elevenHighlight).toBe('');
     expect(datasets[2]?.elevenLabelled).toBeUndefined();
-    expect(datasets[3]?.elevenLabelled).toBe('reply-triage');
-    expect(datasets[3]?.elevenLabel).toBe('5 days old');
+    expect(datasets[3]?.elevenLabel).toBe('account is 5 days old');
+    expect(datasets[4]?.elevenLabel).toBe('account follows 5,000, 3 followers');
+    expect(datasets[5]?.elevenLabel).toBe('@bot request');
+    expect(datasets[6]?.elevenLabel).toBe('answer to a @bot request');
     expect(wouldFold(unverified.id)).toBe(false);
     expect(wouldFold(fresh.id)).toBe(false);
     expect(wouldFold(unmounted.id)).toBe(false);
+
+    const fastRoute: Route = {
+      name: 'status',
+      path: `/${fastRoot.handle}/status/${fastRoot.id}`,
+      user: fastRoot.handle,
+      id: fastRoot.id,
+    };
+    const fastDatasets = await run(replyTriage, fastRoute, [fastRoot, fastReplyPost], {
+      filtered: 'label',
+    });
+    expect(fastDatasets[1]?.elevenLabel).toBe('fast reply · 2s');
+    // Collapsed lines keep their original fragment wording after @handle.
+    const collapsedFast = await run(replyTriage, fastRoute, [fastRoot, fastReplyPost], {
+      filtered: 'collapse',
+    });
+    expect(collapsedFast[1]?.elevenLabel).toBe(`@${fastReplyPost.handle} · replied in 2s · show`);
 
     const defaults = Object.fromEntries(
       Object.entries(replyTriage.options ?? {}).map(([key, o]) => [key, o.default]),
@@ -294,9 +340,10 @@ describe('Bots and AI slop', () => {
     expect(wouldFold(unmountedSpam.id)).toBe(false);
   });
 
-  it('labels flagged posts with only the reason when set to Label, and skips pacing and judges', async () => {
+  it('labels flagged posts with standalone wording when set to Label, and skips pacing and judges', async () => {
     const spammer = post();
     const aiBot = post();
+    const otherFlagged = post();
     const ad = post({ promoted: true });
     const lists = [
       {
@@ -306,18 +353,36 @@ describe('Bots and AI slop', () => {
         rest: '',
       },
       { source: 'https://example.com', reason: 'ai', strict: aiBot.authorId, rest: '' },
+      {
+        source: 'https://example.com',
+        reason: 'unknown-code',
+        strict: otherFlagged.authorId,
+        rest: '',
+      },
     ];
     await chrome.storage.local.set({ [LISTS_KEY]: { version: 1, updated: 'now', lists } });
 
-    const datasets = await run(bots, home, [spammer, aiBot, ad], { filtered: 'label' });
-    expect(datasets.map(folded)).toEqual([false, false, false]);
+    const datasets = await run(bots, home, [spammer, aiBot, otherFlagged, ad], {
+      filtered: 'label',
+    });
+    expect(datasets.map(folded)).toEqual([false, false, false, false]);
     expect(datasets[0]?.elevenLabelled).toBe('bots');
-    expect(datasets[0]?.elevenLabel).toBe('flagged as spam');
+    expect(datasets[0]?.elevenLabel).toBe('account flagged as spam');
     expect(datasets[1]?.elevenLabelled).toBe('bots');
-    expect(datasets[1]?.elevenLabel).toBe('flagged as AI slop');
-    expect(datasets[2]?.elevenLabelled).toBeUndefined();
+    expect(datasets[1]?.elevenLabel).toBe('account flagged as AI slop');
+    expect(datasets[2]?.elevenLabelled).toBe('bots');
+    expect(datasets[2]?.elevenLabel).toBe('flagged account');
+    expect(datasets[3]?.elevenLabelled).toBeUndefined();
     expect(wouldFold(spammer.id)).toBe(false);
     expect(wouldFold(aiBot.id)).toBe(false);
+
+    // Collapsed lines keep their original wording.
+    const collapsed = await run(bots, home, [spammer, aiBot, otherFlagged], {
+      filtered: 'collapse',
+    });
+    expect(collapsed[0]?.elevenLabel).toBe(`@${spammer.handle} · flagged as spam · show`);
+    expect(collapsed[1]?.elevenLabel).toBe(`@${aiBot.handle} · flagged as AI slop · show`);
+    expect(collapsed[2]?.elevenLabel).toBe(`@${otherFlagged.handle} · flagged · show`);
 
     expect(bots.page?.({ strictness: 'standard', filtered: 'label' })?.pace).toEqual([]);
     expect(bots.page?.({ strictness: 'standard', filtered: 'collapse' })?.pace).toEqual([
