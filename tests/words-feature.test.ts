@@ -619,8 +619,8 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
 });
 
 describe('Word filters editor and Filters page status', () => {
-  it('adds entries on submit, marks invalid patterns, removes rows, and enforces the 200 limit', () => {
-    updateWords(() => []);
+  it('adds entries on submit, marks invalid and empty-matching patterns, removes rows, and enforces the 200 limit', async () => {
+    await updateWords(() => []);
     const mount = () => {
       const el = wordFilters();
       document.body.replaceChildren(el);
@@ -637,32 +637,98 @@ describe('Word filters editor and Filters page status', () => {
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(getWords()).toEqual([]);
 
-    // Adding a valid word and an invalid pattern keeps both; invalid pattern is marked.
+    // Adding a valid word, an invalid pattern, and an empty-matching pattern keeps all three.
     input.value = 'MRR';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(input.value).toBe('');
     input.value = '/[unclosed/i';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
-    expect(getWords()).toEqual(['MRR', '/[unclosed/i']);
+    input.value = '/x*/';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(getWords()).toEqual(['MRR', '/[unclosed/i', '/x*/']);
 
     el = mount();
     const rows = [...el.querySelectorAll('.word')];
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]?.classList.contains('invalid')).toBe(false);
     expect(rows[0]?.querySelector('.word-invalid')).toBeNull();
     expect(rows[1]?.classList.contains('invalid')).toBe(true);
     expect(rows[1]?.querySelector('.word-invalid')?.textContent).toBe('Invalid pattern');
+    expect(rows[2]?.classList.contains('invalid')).toBe(true);
+    expect(rows[2]?.querySelector('.word-invalid')?.textContent).toBe('Matches everything');
 
-    // Remove the first entry.
-    rows[0]?.querySelector<HTMLButtonElement>('.remove')?.click();
-    expect(getWords()).toEqual(['/[unclosed/i']);
+    // Remove by value even if another tab already removed an earlier entry in storage.
+    await updateWords(() => ['alpha', 'beta', 'gamma']);
+    el = mount();
+    await chrome.storage.local.set({ words: ['beta', 'gamma'] });
+    el.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
+    await settled();
+    expect(getWords()).toEqual(['gamma']);
 
     // At the 200-entry limit, input and Add button are disabled.
-    updateWords(() => Array.from({ length: MAX_WORDS }, (_, i) => `word${i}`));
+    await updateWords(() => Array.from({ length: MAX_WORDS }, (_, i) => `word${i}`));
     el = mount();
     expect(el.querySelector<HTMLInputElement>('.word-input')?.disabled).toBe(true);
     expect(el.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
     expect(el.textContent).toContain(`Limit of ${MAX_WORDS}`);
+  });
+
+  it('keeps the draft across settings redraws and keeps focus inside the editor on add and remove', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
+    Element.prototype.scrollIntoView = () => {};
+    await updateWords(() => ['alpha', 'beta', 'gamma']);
+    const { openSettings, toggleSettings } = await import('../src/ui/settings/view.ts');
+    const { updateSettings } = await import('../src/content/engine.ts');
+    try {
+      openSettings({ focus: 'filters' });
+      const shadow = document.getElementById('eleven-settings-host')?.shadowRoot as ShadowRoot;
+      const focusedKey = () => (shadow.activeElement as HTMLElement | null)?.dataset.key;
+
+      // Type a draft, then trigger an unrelated settings redraw (like async filter counts).
+      const input = shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')!;
+      input.focus();
+      input.value = 'airdr';
+      input.dispatchEvent(new Event('input'));
+      updateSettings((s) => ({ ...s }));
+      const redrawnInput = shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')!;
+      expect(redrawnInput.value).toBe('airdr');
+      expect(focusedKey()).toBe('words|new');
+
+      // Submitting with the Add button clears the draft and keeps focus on the input.
+      const addBtn = shadow.querySelector<HTMLButtonElement>('[data-key="words|add"]')!;
+      addBtn.focus();
+      addBtn.click();
+      expect(getWords()).toEqual(['alpha', 'beta', 'gamma', 'airdr']);
+      expect(shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')?.value).toBe('');
+      expect(focusedKey()).toBe('words|new');
+
+      // Removing a middle row focuses the next neighbor (same index).
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
+      expect(getWords()).toEqual(['alpha', 'gamma', 'airdr']);
+      expect(focusedKey()).toBe('words|remove|1');
+
+      // Removing the last row focuses the previous neighbor.
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|2"]')?.click();
+      expect(getWords()).toEqual(['alpha', 'gamma']);
+      expect(focusedKey()).toBe('words|remove|1');
+
+      // Removing down to empty puts focus on the input field.
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
+      expect(focusedKey()).toBe('words|remove|0');
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|0"]')?.click();
+      expect(getWords()).toEqual([]);
+      expect(focusedKey()).toBe('words|new');
+    } finally {
+      if (document.getElementById('eleven-settings-host')) toggleSettings();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('includes words in the Filters page status only when active entries exist', () => {
