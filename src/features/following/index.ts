@@ -1,7 +1,32 @@
 import { watch } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
+import type { Route } from '../../core/route.ts';
 import { xPage } from '../../x/page.ts';
 import { newHomeTab, sel } from '../../x/selectors.ts';
+
+/**
+ * The Home arrival already handled on this page. Kept outside a single run() so restarting the
+ * feature (e.g. changing Following order while on Home) does not re-select Following after the
+ * reader chose For you by hand; a real navigation produces a new Route and clears it.
+ */
+let handledArrival: Route | undefined;
+
+const usableTab = (tab: HTMLElement | null) =>
+  tab && !tab.matches('a[href]') && tab.getAttribute('aria-disabled') !== 'true' ? tab : undefined;
+
+/**
+ * Home's For you and Following tabs within one tablist, once the tablist is usable and settled
+ * (has a selected tab). Returns undefined while tabs are missing, unusable, or not yet settled.
+ */
+function findNewHomeTabs(
+  tablist: Element,
+): { forYou: HTMLElement; following: HTMLElement } | undefined {
+  const forYou = usableTab(tablist.querySelector<HTMLElement>(newHomeTab('for-you')));
+  const following = usableTab(tablist.querySelector<HTMLElement>(newHomeTab('following')));
+  if (!forYou || !following) return undefined;
+  if (!tablist.querySelector('[role="tab"][aria-selected="true"]')) return undefined;
+  return { forYou, following };
+}
 
 export default defineFeature({
   id: 'following',
@@ -41,19 +66,45 @@ export default defineFeature({
     ctx.onRoute((route) => {
       waiting?.abort();
       waiting = undefined;
-      if (route.name !== 'home') return;
+      if (route.name !== 'home') {
+        handledArrival = undefined;
+        return;
+      }
+      if (route === handledArrival) return;
       const arrival = new AbortController();
       waiting = arrival;
       if (xPage().client === 'new') {
+        const observed = new Set<Element>();
+        const tryTablist = (tablist: Element) => {
+          if (arrival.signal.aborted || location.pathname !== route.path) return;
+          const pair = findNewHomeTabs(tablist);
+          if (!pair) return;
+          handledArrival = route;
+          arrival.abort();
+          if (pair.forYou.getAttribute('aria-selected') === 'true') pair.following.click();
+        };
+        const observer = new MutationObserver(() => {
+          for (const tablist of observed) {
+            tryTablist(tablist);
+            if (arrival.signal.aborted) break;
+          }
+        });
+        arrival.signal.addEventListener('abort', () => {
+          observer.disconnect();
+          observed.clear();
+        });
         watch(
-          newHomeTab(),
-          () => {
-            if (arrival.signal.aborted || location.pathname !== route.path) return;
-            const forYou = document.querySelector<HTMLElement>(newHomeTab('for-you'));
-            const following = document.querySelector<HTMLElement>(newHomeTab('following'));
-            if (!forYou || !following) return;
-            arrival.abort();
-            if (forYou.getAttribute('aria-selected') === 'true') following.click();
+          '[role="tablist"]',
+          (tablist) => {
+            tryTablist(tablist);
+            if (arrival.signal.aborted || observed.has(tablist)) return;
+            observed.add(tablist);
+            observer.observe(tablist, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['aria-selected', 'aria-disabled'],
+            });
           },
           arrival.signal,
         );
@@ -69,6 +120,7 @@ export default defineFeature({
           // The route changes before X swaps the page, so the tabs of the page being left (a
           // profile, search, notifications) can still be here. Theirs are links; Home's are not.
           if (!forYou || forYou.matches('a[href]')) return;
+          handledArrival = route;
           arrival.abort();
           if (forYou.getAttribute('aria-selected') === 'true') following?.click();
         },

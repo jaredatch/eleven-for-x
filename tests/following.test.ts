@@ -64,11 +64,12 @@ function oldClientTabs(selectedIndex: number, asLinks = false) {
 function startFeature(
   options: { open: boolean; sort: 'popular' | 'recent'; hideForYou: boolean },
   initialPath: string,
+  sharedRoute?: Route,
 ) {
   history.replaceState(null, '', initialPath);
   const controller = new AbortController();
   const routeListeners = new Set<(route: Route) => void>();
-  let current = parseRoute(initialPath);
+  let current = sharedRoute ?? parseRoute(initialPath);
   const ctx: FeatureContext<NonNullable<typeof following.options>> = {
     options,
     signal: controller.signal,
@@ -81,6 +82,9 @@ function startFeature(
   };
   const cleanup = following.run?.(ctx);
   return {
+    get route() {
+      return current;
+    },
     navigate(path: string) {
       history.replaceState(null, '', path);
       current = parseRoute(path);
@@ -255,6 +259,131 @@ describe('open Home on Following (new client)', () => {
     expect(clicks).not.toHaveBeenCalled();
     handle.stop();
   });
+
+  it('does not re-select Following when restarted on the same Home arrival after the reader chose For you', async () => {
+    const { list, tabs } = newClientTabs('for-you');
+    const clicks = vi.fn(() => {
+      tabs.get('for-you')?.setAttribute('aria-selected', 'false');
+      tabs.get('following')?.setAttribute('aria-selected', 'true');
+    });
+    tabs.get('following')?.addEventListener('click', clicks);
+    document.body.append(list);
+
+    const first = startFeature({ open: true, sort: 'popular', hideForYou: false }, '/home');
+    const arrivalRoute = first.route;
+    await tick();
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    // Reader chooses For you by hand, then changes Following order (engine restarts the feature
+    // with the same Route object).
+    tabs.get('for-you')?.setAttribute('aria-selected', 'true');
+    tabs.get('following')?.setAttribute('aria-selected', 'false');
+    first.stop();
+
+    const restarted = startFeature(
+      { open: true, sort: 'recent', hideForYou: false },
+      '/home',
+      arrivalRoute,
+    );
+    await tick();
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    // Leaving Home and returning is a new arrival and switches once again.
+    restarted.navigate('/explore');
+    restarted.navigate('/home');
+    await tick();
+    expect(clicks).toHaveBeenCalledTimes(2);
+    restarted.stop();
+  });
+
+  it('requires both tabs in the same tablist, skips links and aria-disabled, and waits until a tab is selected', async () => {
+    // Tabs in two different tablists must not be paired.
+    const listA = h(
+      'div',
+      { role: 'tablist' },
+      h('button', { role: 'tab', 'data-pinned-timeline': 'for-you', 'aria-selected': 'true' }),
+    );
+    const separateFollowing = h('button', {
+      role: 'tab',
+      'data-pinned-timeline': 'following',
+      'aria-selected': 'false',
+    });
+    const separateClicks = vi.fn();
+    separateFollowing.addEventListener('click', separateClicks);
+    const listB = h('div', { role: 'tablist' }, separateFollowing);
+    document.body.append(listA, listB);
+
+    const handle = startFeature({ open: true, sort: 'popular', hideForYou: false }, '/home');
+    await tick();
+    expect(separateClicks).not.toHaveBeenCalled();
+
+    // Link tab or aria-disabled="true" tab in one tablist must not be clicked.
+    const linkFollowing = h('a', {
+      href: '/home',
+      role: 'tab',
+      'data-pinned-timeline': 'following',
+      'aria-selected': 'false',
+    });
+    const linkClicks = vi.fn();
+    linkFollowing.addEventListener('click', linkClicks);
+    document.body.replaceChildren(
+      h(
+        'div',
+        { role: 'tablist' },
+        h('button', { role: 'tab', 'data-pinned-timeline': 'for-you', 'aria-selected': 'true' }),
+        linkFollowing,
+      ),
+    );
+    await tick();
+    expect(linkClicks).not.toHaveBeenCalled();
+
+    // Unsettled tablist (no aria-selected="true" yet) and disabled Following must not burn the attempt.
+    const forYou = h('button', {
+      role: 'tab',
+      'data-pinned-timeline': 'for-you',
+      'aria-selected': 'false',
+    });
+    const followingTab = h('button', {
+      role: 'tab',
+      'data-pinned-timeline': 'following',
+      'aria-selected': 'false',
+      'aria-disabled': 'true',
+    });
+    const realClicks = vi.fn();
+    followingTab.addEventListener('click', realClicks);
+    document.body.replaceChildren(h('div', { role: 'tablist' }, forYou, followingTab));
+    await tick();
+    expect(realClicks).not.toHaveBeenCalled();
+
+    // Once For you is selected, Following is still disabled so it still waits.
+    forYou.setAttribute('aria-selected', 'true');
+    await tick();
+    expect(realClicks).not.toHaveBeenCalled();
+
+    // Once Following is usable, the single switch happens.
+    followingTab.removeAttribute('aria-disabled');
+    await tick();
+    expect(realClicks).toHaveBeenCalledTimes(1);
+    handle.stop();
+  });
+
+  it('consumes the arrival when Home opens on a pinned list, so picking For you later is not hijacked', async () => {
+    const { list, tabs } = newClientTabs('12345', ['12345']);
+    const clicks = vi.fn();
+    tabs.get('following')?.addEventListener('click', clicks);
+    document.body.append(list);
+
+    const handle = startFeature({ open: true, sort: 'popular', hideForYou: false }, '/home');
+    await tick();
+    expect(clicks).not.toHaveBeenCalled();
+
+    // Reader later clicks For you by hand while still on Home.
+    tabs.get('12345')?.setAttribute('aria-selected', 'false');
+    tabs.get('for-you')?.setAttribute('aria-selected', 'true');
+    await tick();
+    expect(clicks).not.toHaveBeenCalled();
+    handle.stop();
+  });
 });
 
 describe('open Home on Following (old client)', () => {
@@ -276,6 +405,39 @@ describe('open Home on Following (old client)', () => {
     await tick();
     expect(homeClicks).toHaveBeenCalledTimes(1);
     handle.stop();
+  });
+
+  it('does not re-select Following when restarted on the same Home arrival after the reader chose For you', async () => {
+    const home = oldClientTabs(0, false);
+    const clicks = vi.fn(() => {
+      home.tabs[0]?.setAttribute('aria-selected', 'false');
+      home.tabs[1]?.setAttribute('aria-selected', 'true');
+    });
+    home.tabs[1]?.addEventListener('click', clicks);
+    document.body.append(home.col);
+
+    const first = startFeature({ open: true, sort: 'popular', hideForYou: false }, '/home');
+    const arrivalRoute = first.route;
+    await tick();
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    home.tabs[0]?.setAttribute('aria-selected', 'true');
+    home.tabs[1]?.setAttribute('aria-selected', 'false');
+    first.stop();
+
+    const restarted = startFeature(
+      { open: true, sort: 'recent', hideForYou: false },
+      '/home',
+      arrivalRoute,
+    );
+    await tick();
+    expect(clicks).toHaveBeenCalledTimes(1);
+
+    restarted.navigate('/explore');
+    restarted.navigate('/home');
+    await tick();
+    expect(clicks).toHaveBeenCalledTimes(2);
+    restarted.stop();
   });
 });
 
@@ -536,5 +698,56 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
     const sent = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
     expect(sent.variables.enableRanking).toBe(false);
     expect(followingOrder()).toBe('recent');
+  });
+
+  it('caches both clients’ configs when settings load or change on the old client without leaking unsupported options, and sends only old’s config', async () => {
+    trackListeners();
+    const receivedConfigs: unknown[] = [];
+    document.addEventListener(events.config, (event) => {
+      receivedConfigs.push(JSON.parse((event as CustomEvent<string>).detail));
+    });
+    document.body.append(h('div', { id: 'react-root' }));
+
+    vi.resetModules();
+    const { saveSettings } = await import('../src/core/settings.ts');
+    // Enable both following.sort (supported on both clients) and expand (old client only).
+    await saveSettings({
+      features: {
+        following: { opts: { sort: 'recent' } },
+        expand: { on: true, opts: { limit: '300' } },
+      },
+    });
+    const { boot, updateSettings } = await import('../src/content/engine.ts');
+    await boot();
+
+    expect(cachedPageConfig('old')).toMatchObject({ followingRecent: true, expandPosts: 3 });
+    expect(cachedPageConfig('new')).toMatchObject({ followingRecent: true, expandPosts: 0 });
+    expect(receivedConfigs.at(-1)).toMatchObject({ followingRecent: true, expandPosts: 3 });
+
+    // Changing following.sort on the old client immediately updates the new-client cache too.
+    updateSettings((prev) => ({
+      ...prev,
+      features: { ...prev.features, following: { opts: { sort: 'popular' } } },
+    }));
+    expect(cachedPageConfig('old').followingRecent).toBe(false);
+    expect(cachedPageConfig('new').followingRecent).toBe(false);
+    updateSettings((prev) => ({
+      ...prev,
+      features: { ...prev.features, following: { opts: { sort: 'recent' } } },
+    }));
+    expect(cachedPageConfig('new').followingRecent).toBe(true);
+
+    // Next new-client page starts warm from that cache and rewrites its very first request.
+    const fetchSpy = vi.fn<typeof fetch>(async () => new Response('{}', { status: 200 }));
+    window.fetch = fetchSpy;
+    vi.resetModules();
+    const { installHooks } = await import('../src/page/hooks.ts');
+    installHooks('new');
+    await window.fetch('https://api.x.com/graphql/qid/HomeLatestTimelineQuery', {
+      method: 'POST',
+      body: JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+    });
+    const sent = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(sent.variables.enableRanking).toBe(false);
   });
 });
