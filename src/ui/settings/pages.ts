@@ -36,6 +36,7 @@ export interface Table {
 }
 
 export type CustomId =
+  | 'followingSetup'
   | 'review'
   | 'people'
   | 'services'
@@ -267,6 +268,15 @@ export const pages: readonly Page[] = [
         '',
       ),
     blocks: [
+      {
+        items: [
+          {
+            custom: 'followingSetup',
+            label: 'Catch up with people you follow',
+            keywords: 'following recent chronological newest first catch-up setup',
+          },
+        ],
+      },
       {
         title: 'Following',
         items: [
