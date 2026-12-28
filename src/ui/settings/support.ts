@@ -2,6 +2,7 @@ import { getClient } from '../../content/engine.ts';
 import { type Feature, type OptionValue, stateOn, supports } from '../../core/feature.ts';
 import type { ResolvedFeature, Settings } from '../../core/settings.ts';
 import { features } from '../../features/index.ts';
+import { FOLLOWING_SETUP_NEEDS } from './following.ts';
 import { type CustomId, flatten, type Item } from './pages.ts';
 
 /**
@@ -18,20 +19,29 @@ const byId = new Map(features.map((feature) => [feature.id, feature]));
 export const works = (feature: Feature, option?: string): boolean =>
   supports(feature, getClient(), option);
 
-/** The feature behind an editor the view draws itself. The others work anywhere. */
-const editorOf: Partial<Record<CustomId, string>> = {
-  people: 'reposts',
-  services: 'archive',
-  postMenu: 'post-menus',
-  shareMenu: 'post-menus',
+/** What must work on this client for an editor the view draws itself. The others work anywhere. */
+const editorNeeds: Partial<Record<CustomId, readonly (readonly [string, string?])[]>> = {
+  followingSetup: FOLLOWING_SETUP_NEEDS,
+  people: [['reposts']],
+  services: [['archive']],
+  postMenu: [['post-menus']],
+  shareMenu: [['post-menus']],
 };
 
 export function itemWorks(item: Item): boolean {
-  const id = 'custom' in item ? editorOf[item.custom] : 'table' in item ? item.table : item.feature;
+  if ('custom' in item) {
+    const needs = editorNeeds[item.custom];
+    if (!needs) return true;
+    return needs.every(([id, option]) => {
+      const feature = byId.get(id);
+      return feature ? works(feature, option) : true;
+    });
+  }
+  const id = 'table' in item ? item.table : item.feature;
   const feature = id ? byId.get(id) : undefined;
   if (!feature) return true;
   if ('table' in item) return item.options.some((key) => works(feature, key));
-  return works(feature, 'option' in item ? item.option : undefined);
+  return works(feature, item.option);
 }
 
 /** Whether nothing among these items, nested ones included, works here. */

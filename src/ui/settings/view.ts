@@ -35,6 +35,7 @@ import { segmented } from '../controls.ts';
 import { applyTheme, onThemeChange } from '../theme.ts';
 import base from '../ui.shadow.css';
 import { archiveServices } from './archives.ts';
+import { applyFollowingSetup, followingSetup, isFollowingSetUp } from './following.ts';
 import { menuEditor } from './menus.ts';
 import { type Block, flatten, type Item, type Page, pages, type Row, type Table } from './pages.ts';
 import { repostRules } from './people.ts';
@@ -610,6 +611,13 @@ function problemLink() {
 
 function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean): HTMLElement {
   switch (id) {
+    case 'followingSetup':
+      return followingSetup(isFollowingSetUp(stateOf('following'), stateOf('catch-up')), () => {
+        if (stateOf('following').options.sort !== 'recent') pending = true;
+        commit(undefined, (stored) =>
+          applyFollowingSetup(stored, featureOf('following'), featureOf('catch-up')),
+        );
+      });
     case 'review':
       return reviewCard(v);
     case 'people':
