@@ -1,8 +1,10 @@
+import { writeFollowingPopularOverride } from '../../core/bridge.ts';
 import { watch } from '../../core/dom.ts';
-import { defineFeature } from '../../core/feature.ts';
+import { defineFeature, type FeatureContext } from '../../core/feature.ts';
 import type { Route } from '../../core/route.ts';
 import { xPage } from '../../x/page.ts';
 import { newHomeTab, sel } from '../../x/selectors.ts';
+import { watchSortMenu } from './sort-menu.ts';
 
 /**
  * The Home arrival already handled on this page. Kept outside a single run() so restarting the
@@ -28,6 +30,77 @@ function findNewHomeTabs(
   return { forYou, following };
 }
 
+function watchOpenHome(ctx: Pick<FeatureContext, 'onRoute'>): () => void {
+  // Switch once per arrival on Home, so choosing For you by hand still works. A wait for
+  // tabs that never came (the reader left first) ends with the page it was for.
+  let waiting: AbortController | undefined;
+  ctx.onRoute((route) => {
+    waiting?.abort();
+    waiting = undefined;
+    if (route.name !== 'home') {
+      handledArrival = undefined;
+      return;
+    }
+    if (route === handledArrival) return;
+    const arrival = new AbortController();
+    waiting = arrival;
+    if (xPage().client === 'new') {
+      const observed = new Set<Element>();
+      const tryTablist = (tablist: Element) => {
+        if (arrival.signal.aborted || location.pathname !== route.path) return;
+        const pair = findNewHomeTabs(tablist);
+        if (!pair) return;
+        handledArrival = route;
+        arrival.abort();
+        if (pair.forYou.getAttribute('aria-selected') === 'true') pair.following.click();
+      };
+      const observer = new MutationObserver(() => {
+        for (const tablist of observed) {
+          tryTablist(tablist);
+          if (arrival.signal.aborted) break;
+        }
+      });
+      arrival.signal.addEventListener('abort', () => {
+        observer.disconnect();
+        observed.clear();
+      });
+      watch(
+        '[role="tablist"]',
+        (tablist) => {
+          tryTablist(tablist);
+          if (arrival.signal.aborted || observed.has(tablist)) return;
+          observed.add(tablist);
+          observer.observe(tablist, {
+            childList: true,
+            subtree: true,
+            attributes: true,
+            attributeFilter: ['aria-selected', 'aria-disabled'],
+          });
+        },
+        arrival.signal,
+      );
+      return;
+    }
+    watch(
+      sel.homeTabs,
+      (tabs) => {
+        if (arrival.signal.aborted || location.pathname !== route.path) return;
+        const [forYou, following] = tabs.querySelectorAll<HTMLElement>(
+          ':scope > div > [role="tab"]',
+        );
+        // The route changes before X swaps the page, so the tabs of the page being left (a
+        // profile, search, notifications) can still be here. Theirs are links; Home's are not.
+        if (!forYou || forYou.matches('a[href]')) return;
+        handledArrival = route;
+        arrival.abort();
+        if (forYou.getAttribute('aria-selected') === 'true') following?.click();
+      },
+      arrival.signal,
+    );
+  });
+  return () => waiting?.abort();
+}
+
 export default defineFeature({
   id: 'following',
   name: 'Following',
@@ -48,7 +121,8 @@ export default defineFeature({
       type: 'choice',
       default: 'popular',
       label: 'Following order',
-      description: 'Popular is X’s ranking. Recent is newest first.',
+      description:
+        'Popular is X’s ranking. Recent is newest first; picking Popular in X’s own menu wins until you close the tab.',
       neutral: 'popular',
       choices: [
         { value: 'popular', label: 'Popular' },
@@ -59,74 +133,16 @@ export default defineFeature({
   },
   page: (options) => ({ followingRecent: options.sort === 'recent' }),
   run(ctx) {
-    if (!ctx.options.open) return;
-    // Switch once per arrival on Home, so choosing For you by hand still works. A wait for
-    // tabs that never came (the reader left first) ends with the page it was for.
-    let waiting: AbortController | undefined;
-    ctx.onRoute((route) => {
-      waiting?.abort();
-      waiting = undefined;
-      if (route.name !== 'home') {
-        handledArrival = undefined;
-        return;
-      }
-      if (route === handledArrival) return;
-      const arrival = new AbortController();
-      waiting = arrival;
-      if (xPage().client === 'new') {
-        const observed = new Set<Element>();
-        const tryTablist = (tablist: Element) => {
-          if (arrival.signal.aborted || location.pathname !== route.path) return;
-          const pair = findNewHomeTabs(tablist);
-          if (!pair) return;
-          handledArrival = route;
-          arrival.abort();
-          if (pair.forYou.getAttribute('aria-selected') === 'true') pair.following.click();
-        };
-        const observer = new MutationObserver(() => {
-          for (const tablist of observed) {
-            tryTablist(tablist);
-            if (arrival.signal.aborted) break;
-          }
-        });
-        arrival.signal.addEventListener('abort', () => {
-          observer.disconnect();
-          observed.clear();
-        });
-        watch(
-          '[role="tablist"]',
-          (tablist) => {
-            tryTablist(tablist);
-            if (arrival.signal.aborted || observed.has(tablist)) return;
-            observed.add(tablist);
-            observer.observe(tablist, {
-              childList: true,
-              subtree: true,
-              attributes: true,
-              attributeFilter: ['aria-selected', 'aria-disabled'],
-            });
-          },
-          arrival.signal,
-        );
-        return;
-      }
-      watch(
-        sel.homeTabs,
-        (tabs) => {
-          if (arrival.signal.aborted || location.pathname !== route.path) return;
-          const [forYou, following] = tabs.querySelectorAll<HTMLElement>(
-            ':scope > div > [role="tab"]',
-          );
-          // The route changes before X swaps the page, so the tabs of the page being left (a
-          // profile, search, notifications) can still be here. Theirs are links; Home's are not.
-          if (!forYou || forYou.matches('a[href]')) return;
-          handledArrival = route;
-          arrival.abort();
-          if (forYou.getAttribute('aria-selected') === 'true') following?.click();
-        },
-        arrival.signal,
-      );
-    });
-    return () => waiting?.abort();
+    const cleanups: (() => void)[] = [];
+    if (ctx.options.open) cleanups.push(watchOpenHome(ctx));
+    // Old client only: X's new-client Following sort menu has not been mapped yet.
+    if (xPage().client === 'old') {
+      if (ctx.options.sort === 'recent') cleanups.push(watchSortMenu(ctx));
+      else writeFollowingPopularOverride(false);
+    }
+    if (!cleanups.length) return;
+    return () => {
+      for (const stop of cleanups) stop();
+    };
   },
 });

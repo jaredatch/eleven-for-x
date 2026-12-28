@@ -6,6 +6,46 @@ html.eleven-following--hide-for-you[data-eleven-route="home"]
   display: none !important;
 }
 
+/* Following sort menu (old client only): while Eleven rewrites Following to Recent and X's own
+   check sits on Popular (row 1), hide X's check there and draw Eleven's own check on Recent
+   (row 2). All sizing, placement and color numbers live in these variables so they can be tuned
+   against X's live check in one place. */
+html:not([data-eleven-client="new"]).eleven-following--sort-recent
+[data-eleven-following-sort="recent"] {
+  --eleven-sort-check-size: 20px;
+  --eleven-sort-check-inset: 16px;
+  --eleven-sort-check-color: rgb(29, 155, 240);
+  --eleven-sort-check-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5 10 17.5 19.5 6.5'/%3E%3C/svg%3E");
+}
+
+html:not([data-eleven-client="new"]).eleven-following--sort-recent
+  [data-eleven-following-sort="recent"]
+  [data-eleven-sort-check="hide"]
+  svg {
+  visibility: hidden !important;
+}
+
+html:not([data-eleven-client="new"]).eleven-following--sort-recent
+  [data-eleven-following-sort="recent"]
+  [data-eleven-sort-check="show"] {
+  position: relative !important;
+}
+
+html:not([data-eleven-client="new"]).eleven-following--sort-recent
+  [data-eleven-following-sort="recent"]
+  [data-eleven-sort-check="show"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: var(--eleven-sort-check-inset);
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--eleven-sort-check-size);
+  height: var(--eleven-sort-check-size);
+  pointer-events: none;
+  background-color: var(--eleven-sort-check-color);
+  mask: var(--eleven-sort-check-icon) center / contain no-repeat;
+}
+
 /* X's new client: hide the For you tab (and its wrapper, if it sits alone in one) without
    touching Following or pinned lists beside it. */
 html[data-eleven-client="new"].eleven-following--hide-for-you[data-eleven-route="home"]
