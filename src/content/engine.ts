@@ -229,8 +229,13 @@ function applySettings(client: XClient) {
   const here = settingsOn(settings, features, client);
   apply(present(here, features), client);
   const config = pageConfig(here);
+  const other: XClient = client === 'new' ? 'old' : 'new';
+  const otherConfig = pageConfig(settingsOn(settings, features, other));
   try {
+    // Store each client's own cached config so a setting changed on one client is already in
+    // place for the first request of the other, while keeping unsupported options out of it.
     localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
+    localStorage.setItem(pageConfigKey(other), JSON.stringify(otherConfig));
   } catch {}
   send(events.config, config);
   // Before the features start, and only on routes a running feature inspects on the new client.
