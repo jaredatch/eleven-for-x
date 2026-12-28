@@ -2759,7 +2759,7 @@ describe('Following sort-menu override (old client)', () => {
     expect(firstPages).toEqual(['popular', 'popular']);
   });
 
-  it('stands Catch-up stop down immediately on a Popular pick until a fresh Recent first page arrives', () => {
+  it('stands Catch-up stop down for the rest of the page load on a Popular pick, even after picking Recent and a Recent first page', () => {
     history.replaceState(null, '', '/home');
     setConfig({ followingRecent: true });
     send(events.catchUp, { boundary: 1_700_000_000_000 });
@@ -2822,8 +2822,8 @@ describe('Following sort-menu override (old client)', () => {
     expect(counts().send).toBe(1);
     expect(pace.held).toEqual(['catch-up']);
 
-    // Reader picks Popular: the held Catch-up request releases immediately, and a further cursor
-    // request omitting enableRanking (cursor recorded as recent from page 1) is NOT held.
+    // Reader picks Popular: the held Catch-up request releases immediately (once), and a further
+    // cursor request omitting enableRanking is NOT held.
     send(events.followingOverride, true);
     expect(counts().send).toBe(2);
     expect(pace.cleared()).toBe(1);
@@ -2839,18 +2839,9 @@ describe('Following sort-menu override (old client)', () => {
     expect(counts().send).toBe(3);
     expect(pace.held).toEqual(['catch-up']);
 
-    // Even if the reader clears the override (picks Recent) without a fresh first page arriving,
-    // Catch-up stays stood down on the mixed timeline.
+    // Reader picks Recent again and a fresh Recent first page arrives (rewritten to enableRanking:
+    // false): Catch-up stays off for the rest of this page load (no entries noted, no stop hold).
     send(events.followingOverride, false);
-    xhrRequest(
-      'POST',
-      url,
-      JSON.stringify({ variables: { count: 20, cursor: `${prefix}-b1` }, queryId: 'qid' }),
-    );
-    expect(counts().send).toBe(4);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Once a fresh first page in Recent order arrives, Catch-up stop works again.
     deliver(
       xhrRequest(
         'POST',
@@ -2859,6 +2850,8 @@ describe('Following sort-menu override (old client)', () => {
       ),
       makeResponse(`${prefix}-b3`),
     );
+    expect(JSON.parse(String(xhrSend.mock.calls[3]?.[0])).variables.enableRanking).toBe(false);
+
     xhrRequest(
       'POST',
       url,
@@ -2868,8 +2861,31 @@ describe('Following sort-menu override (old client)', () => {
       }),
     );
     expect(counts().send).toBe(5);
-    expect(pace.held).toEqual(['catch-up', 'catch-up']);
-    send(events.paceRelease);
+    expect(pace.held).toEqual(['catch-up']);
+
+    // Navigating away and back to Home in the same page load still does not re-arm Catch-up.
+    history.pushState(null, '', '/explore');
+    history.pushState(null, '', '/home');
+    send(events.catchUp, { boundary: 1_700_000_000_000 });
+    send(events.catchUp, { reading: true });
+    deliver(
+      xhrRequest(
+        'POST',
+        url,
+        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+      ),
+      makeResponse(`${prefix}-b4`),
+    );
+    xhrRequest(
+      'POST',
+      url,
+      JSON.stringify({
+        variables: { count: 20, cursor: `${prefix}-b4`, enableRanking: true },
+        queryId: 'qid',
+      }),
+    );
+    expect(counts().send).toBe(7);
+    expect(pace.held).toEqual(['catch-up']);
     history.replaceState(null, '', '/');
   });
 
