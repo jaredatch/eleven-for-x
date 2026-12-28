@@ -197,6 +197,8 @@ const folds = new Map<string, { owner: string; line: boolean }>();
 const labels = new Map<string, string>();
 /** Reply hidden because the post it answers is folded → that post. */
 const answers = new Map<string, string>();
+/** Posts whose treatment was stripped: rechecked once the current pass finishes. */
+const freed = new Set<HTMLElement>();
 /** Every post met on this page: its address, and the place of its row in the list. */
 const met = new Map<string, { href?: string; at?: string }>();
 /** The posts mounted at the last pass. */
@@ -298,7 +300,10 @@ function hideAnswers(parts: Part[], onStatus: boolean) {
     root = undefined;
     chain.clear();
     if (id) answers.delete(id);
-    if (mine) strip(el);
+    if (mine) {
+      strip(el);
+      freed.add(el);
+    }
   }
 }
 
@@ -355,18 +360,47 @@ function takeStock(lists: Part[][]) {
   return now;
 }
 
+/** Asks running features to look again at elements whose treatment was just stripped. */
+function recheckFreed(): boolean {
+  if (!freed.size) return false;
+  const pending = [...freed];
+  freed.clear();
+  let checked = false;
+  for (const el of pending) {
+    if (
+      el.isConnected &&
+      el.dataset.elevenCollapsed === undefined &&
+      el.dataset.elevenHidden === undefined &&
+      el.dataset.elevenLabelled === undefined
+    ) {
+      recheck(el);
+      checked = true;
+    }
+  }
+  return checked;
+}
+
 function regroup() {
-  regrouping = false;
-  const onStatus = document.documentElement.dataset.elevenRoute === 'status';
-  const lists = xPage().timelines();
-  const now = takeStock(lists);
-  for (const parts of lists) hideAnswers(parts, onStatus);
-  pruneRuns((id) => folded(id) && folds.get(id)?.line === true);
-  for (const parts of lists) groupRuns(parts, onStatus);
-  mounted = now;
-  nameLines();
-  setEarly(foldedShapes());
-  meet();
+  try {
+    recheckFreed();
+    const onStatus = document.documentElement.dataset.elevenRoute === 'status';
+    const lists = xPage().timelines();
+    let now = takeStock(lists);
+    for (const parts of lists) hideAnswers(parts, onStatus);
+    // An answer revealed when its parent opened may still belong to another feature (e.g. a label).
+    if (recheckFreed()) {
+      now = takeStock(lists);
+      for (const parts of lists) hideAnswers(parts, onStatus);
+    }
+    pruneRuns((id) => folded(id) && folds.get(id)?.line === true);
+    for (const parts of lists) groupRuns(parts, onStatus);
+    mounted = now;
+    nameLines();
+    setEarly(foldedShapes());
+    meet();
+  } finally {
+    regrouping = false;
+  }
 }
 
 /** What there is to see of each treated post, on the page or not, by its address. */
@@ -578,6 +612,7 @@ export function treat(
     if (labelled && labelled !== owner) return false;
     release(el, owner);
     if (restored.has(tweetId) || expanded.has(tweetId)) return false;
+    freed.delete(el);
     el.dataset.elevenFor = tweetId;
     el.dataset.elevenLabelled = owner;
     el.dataset.elevenLabel = label;
@@ -588,12 +623,14 @@ export function treat(
   if (under !== undefined) {
     if (restored.has(under) || expanded.has(under)) return false;
     strip(el); // Replaces any label from another feature.
+    freed.delete(el);
     el.dataset.elevenFor = tweetId;
     el.dataset.elevenUnder = under;
     el.dataset.elevenHidden = owner;
     return true;
   }
   strip(el); // Replaces any label from another feature.
+  freed.delete(el);
   countFiltered(owner, tweetId);
   log.set(tweetId, { id: tweetId, owner, label: label.replace(/ · show$/, '') });
   el.dataset.elevenFor = tweetId;
@@ -616,6 +653,7 @@ export function release(el: HTMLElement, owner: string) {
     el.dataset.elevenLabelled === owner
   ) {
     strip(el);
+    freed.add(el);
   }
 }
 

@@ -530,7 +530,7 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
 
     // Bots labels, reply-triage collapses: bots' label stays on verified, yields on unverified.
     start(bots, pathOf(root), { filtered: 'label' });
-    start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    const triage = start(replyTriage, pathOf(root), { filtered: 'collapse' });
     await settled();
     expect([flaggedVerified, answer, flaggedUnverified].map(state)).toEqual([
       'label:flagged as spam',
@@ -539,6 +539,63 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
     ]);
     expect(elOf(flaggedUnverified).dataset.elevenLabelled).toBeUndefined();
     expect(elOf(flaggedUnverified).dataset.elevenCollapsed).toBe('reply-triage');
+
+    // Switching reply-triage off brings bots' label back without waiting for new data or remount.
+    triage.stop();
+    await settled();
+    expect(state(flaggedUnverified)).toBe('label:flagged as spam');
+  });
+
+  it('re-labels a reply when reply-triage releases it on new data, and when its folded parent opens', async () => {
+    const root = tweet();
+    const parent = tweet({ replyToId: root.id });
+    const labelledAnswer = tweet({ replyToId: parent.id, blueVerified: true });
+    const both = tweet({ replyToId: root.id });
+    await flag(labelledAnswer, both);
+    show(focusedRow(root), rowOf(parent), rowOf(labelledAnswer), rowOf(both));
+
+    start(bots, pathOf(root), { filtered: 'label' });
+    const triage = start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    await settled();
+    expect([parent, labelledAnswer, both].map(state)).toEqual([
+      'unverified',
+      'answer',
+      'unverified',
+    ]);
+
+    // Author answers `both`, so reply-triage releases it: bots' label comes back.
+    tweet({ replyToId: both.id, handle: root.handle });
+    triage.data();
+    await settled();
+    expect(state(both)).toBe('label:flagged as spam');
+
+    // Reader opens `parent`, revealing its hidden answer: bots' label comes back on the answer.
+    elOf(parent).click();
+    await settled();
+    expect([parent, labelledAnswer].map(state)).toEqual(['open', 'label:flagged as spam']);
+  });
+
+  it('re-labels a repost when a per-person repost rule changes from Collapse to Show', async () => {
+    document.body.append(homeTabs('for-you'));
+    const original = tweet();
+    tweet({ repostOf: original.id, handle: 'Ann', authorId: '550' });
+    addUsers([{ id: '550', handle: 'Ann' }]);
+    await flag(original);
+    updatePeople(() => ({ 550: { handle: 'Ann', reposts: 'collapse' } }));
+    try {
+      show(rowOf(original, { repostedBy: 'Ann' }));
+      start(bots, '/home', { filtered: 'label' });
+      start(reposts, '/home', { reposts: 'show' });
+      await settled();
+      expect(elOf(original).dataset.elevenCollapsed).toBe('reposts');
+      expect(elOf(original).dataset.elevenLabelled).toBeUndefined();
+
+      updatePeople(() => ({ 550: { handle: 'Ann', reposts: 'show' } }));
+      await settled();
+      expect(state(original)).toBe('label:flagged as spam');
+    } finally {
+      updatePeople(() => ({}));
+    }
   });
 });
 
