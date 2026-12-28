@@ -597,6 +597,36 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
       updatePeople(() => ({}));
     }
   });
+
+  it('keeps an opened or restored post visible when Bots turns off while Reposts is set to Hide', async () => {
+    document.body.append(homeTabs('for-you'));
+    const openedPost = tweet();
+    const restoredPost = tweet();
+    tweet({ repostOf: openedPost.id, handle: 'Ann', authorId: '550' });
+    tweet({ repostOf: restoredPost.id, handle: 'Ann', authorId: '550' });
+    addUsers([{ id: '550', handle: 'Ann' }]);
+    await flag(openedPost, restoredPost);
+
+    show(rowOf(openedPost, { repostedBy: 'Ann' }), rowOf(restoredPost, { repostedBy: 'Ann' }));
+    const botsRun = start(bots, '/home', { filtered: 'collapse' });
+    await settled();
+    start(reposts, '/home', { reposts: 'hide' });
+    await settled();
+    expect([openedPost, restoredPost].map(state)).toEqual(['flagged as spam', 'flagged as spam']);
+
+    // Reader opens the first from its line, and restores the second from the settings list.
+    elOf(openedPost).click();
+    restore(restoredPost.id);
+    await settled();
+    expect([openedPost, restoredPost].map(state)).toEqual(['open', '']);
+
+    // Bots is switched off: Reposts (Hide) is rechecked and must leave both visible.
+    botsRun.stop();
+    await settled();
+    expect(elOf(openedPost).dataset.elevenHidden).toBeUndefined();
+    expect(elOf(restoredPost).dataset.elevenHidden).toBeUndefined();
+    expect([openedPost, restoredPost].map(state)).toEqual(['', '']);
+  });
 });
 
 describe('Home’s tabs on the new client', () => {
