@@ -1,7 +1,7 @@
 import { type CatchUpMessage, events, send } from '../../core/bridge.ts';
 import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
-import { entryTime, followingOrder } from '../../core/tweets.ts';
+import { entryTime, followingOrder, getTweet } from '../../core/tweets.ts';
 import { sel, selectedHomeTab } from '../../x/selectors.ts';
 
 const STORAGE_KEY = 'catchUp';
@@ -60,10 +60,19 @@ export default defineFeature({
     let onHome = false;
     let visit = 0;
     let notifiedReached = false;
+    let lastReading: boolean | undefined;
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
     const notifyPage = (message: CatchUpMessage) => {
       if (ctx.options.stop) send(events.catchUp, message);
+    };
+
+    const syncReading = () => {
+      if (!onHome || !boundary) return;
+      const active = reading();
+      if (active === lastReading) return;
+      lastReading = active;
+      notifyPage({ reading: active });
     };
 
     const save = () => {
@@ -99,7 +108,8 @@ export default defineFeature({
       const article = cell.querySelector(sel.tweet);
       const id = article && tweetIdOf(article);
       const time = id ? entryTime(id) : undefined;
-      if (!onHome || !time || !reading()) return clear(cell);
+      // Leave promoted posts untouched: never dim them, mark them, or let an old ad trip the stop.
+      if (!onHome || !id || !time || getTweet(id)?.promoted || !reading()) return clear(cell);
 
       cell.dataset.elevenTime = String(time);
       seen.observe(cell);
@@ -127,8 +137,13 @@ export default defineFeature({
       }
     };
     const checkAll = () => {
+      syncReading();
       for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) check(cell);
     };
+
+    // Home tabs switch without changing URL or necessarily making a request (cached tabs), so
+    // watch aria-selected to keep Catch-up's pill and markers tied to Following (Recent order).
+    const tabObserver = new MutationObserver(checkAll);
 
     const loaded = chrome.storage.local.get(STORAGE_KEY).then((data) => {
       const stored = data[STORAGE_KEY] as { seenUntil?: number; lastRead?: number } | undefined;
@@ -140,6 +155,7 @@ export default defineFeature({
       const current = ++visit;
       onHome = route.name === 'home';
       notifiedReached = false;
+      lastReading = undefined;
       if (!onHome) {
         notifyPage({ boundary: 0 });
         checkAll();
@@ -154,10 +170,19 @@ export default defineFeature({
       checkAll();
     });
     ctx.onData(checkAll);
+    ctx.watch(sel.homeTabs, (tabs) => {
+      tabObserver.observe(tabs, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['aria-selected'],
+      });
+      checkAll();
+    });
     ctx.watch(sel.cell, check);
 
     return () => {
       notifyPage({ boundary: 0 });
+      tabObserver.disconnect();
       seen.disconnect();
       if (saveTimer) chrome.storage.local.set({ [STORAGE_KEY]: { seenUntil, lastRead } });
       for (const cell of document.querySelectorAll<HTMLElement>('[data-eleven-time]')) clear(cell);
