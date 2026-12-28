@@ -9,6 +9,7 @@
 @import "./following/style.css";
 @import "./catch-up/style.css";
 @import "./people/style.css";
+@import "./words/style.css";
 @import "./reply-triage/style.css";
 @import "./reposts/style.css";
 @import "./why/style.css";

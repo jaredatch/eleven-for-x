@@ -29,7 +29,7 @@ import {
 } from '../../core/settings.ts';
 import { loadStats } from '../../core/stats.ts';
 import { followingOrder, getTweet } from '../../core/tweets.ts';
-import { getWords, updateWords } from '../../core/words.ts';
+import { getCompiledWords, getWords, onWordsChanged, updateWords } from '../../core/words.ts';
 import { features } from '../../features/index.ts';
 import { sel } from '../../x/selectors.ts';
 import { segmented } from '../controls.ts';
@@ -43,6 +43,7 @@ import { peopleRules } from './people.ts';
 import { previews } from './previews.ts';
 import { itemWorks, NOT_HERE, noneWork, shownSettings, shownState, works } from './support.ts';
 import css from './view.shadow.css';
+import { wordFilters } from './words.ts';
 
 /**
  * Eleven's settings: a view over X's content, to the right of X's menu, laid out like X's own
@@ -629,6 +630,12 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
     }
     case 'review':
       return reviewCard(v);
+    case 'words': {
+      const el = wordFilters();
+      el.classList.toggle('sub', nested);
+      el.classList.toggle('dim', parentOff);
+      return el;
+    }
     case 'people':
       return peopleRules({
         postsOn: stateOf('people').on,
@@ -956,6 +963,7 @@ function renderList(v: View): HTMLElement[] {
   const context = {
     rules: countRules(getPeople()),
     menus: getMenus(),
+    words: getCompiledWords().entries.filter((entry) => entry.regex !== undefined).length,
     version: chrome.runtime.getManifest().version,
   };
   const out: HTMLElement[] = [];
@@ -1311,12 +1319,14 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
 
   const offSettings = onSettings(v.render);
   const offPeople = onPeopleChanged(v.render);
+  const offWords = onWordsChanged(v.render);
   const offMenus = onMenusChanged(v.render);
   const offServices = onServicesChanged(v.render);
   signal.addEventListener('abort', () => {
     resize.disconnect();
     offSettings();
     offPeople();
+    offWords();
     offMenus();
     offServices();
   });

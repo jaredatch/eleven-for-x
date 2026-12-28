@@ -1,0 +1,629 @@
+// Word filters through its own run(), on both of X's clients, plus pacing, judges, caching,
+// streamed posts on the new client, and the settings editor.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { restore, skippedReplies, wouldFold } from '../src/core/collapse.ts';
+import { h, watch } from '../src/core/dom.ts';
+import {
+  type Feature,
+  type OptionSchema,
+  type OptionValue,
+  settingsOn,
+} from '../src/core/feature.ts';
+import { LISTS_KEY } from '../src/core/lists.ts';
+import { parseRoute, type Route } from '../src/core/route.ts';
+import { resolve } from '../src/core/settings.ts';
+import { addTweets, type TweetMeta } from '../src/core/tweets.ts';
+import { getCompiledWords, getWords, MAX_WORDS, updateWords } from '../src/core/words.ts';
+import bots from '../src/features/bots/index.ts';
+import { features } from '../src/features/index.ts';
+import replyTriage from '../src/features/reply-triage/index.ts';
+import words from '../src/features/words/index.ts';
+import { extractTweets } from '../src/page/extract.ts';
+import { pages } from '../src/ui/settings/pages.ts';
+import { wordFilters } from '../src/ui/settings/words.ts';
+import type { XClient } from '../src/x/client.ts';
+import { setXPage, xPage } from '../src/x/page.ts';
+import { focusedPost, leftMenu, post as newPost, quote, row, timeline } from './helpers/x-new.ts';
+
+let next = BigInt(Date.now() - 1288834974657) << 22n;
+const newId = () => {
+  next += 1n << 40n;
+  return String(next);
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+const tweet = (facts: Partial<TweetMeta> = {}): TweetMeta => {
+  const id = facts.id ?? newId();
+  const made: TweetMeta = {
+    id,
+    authorId: `9${id}`,
+    handle: `u${id.slice(-12)}`,
+    blueVerified: false,
+    orgVerified: false,
+    following: false,
+    followedBy: false,
+    text: 'ordinary post',
+    ...facts,
+  };
+  addTweets([made]);
+  return made;
+};
+
+const client = () => xPage().client;
+
+const oldCell = ({ id, handle }: TweetMeta, focused = false) =>
+  h(
+    'div',
+    { 'data-testid': 'cellInnerDiv' },
+    h(
+      'article',
+      { 'data-testid': 'tweet', role: 'article', tabindex: focused ? '-1' : '0' },
+      h('a', { href: `/${handle}/status/${id}` }, h('time')),
+    ),
+  );
+
+const rowOf = (meta: TweetMeta, opts: { ad?: boolean; quoting?: string } = {}) =>
+  client() === 'old'
+    ? oldCell(meta)
+    : row(
+        newPost(meta.id, {
+          handle: meta.handle,
+          ad: opts.ad,
+          quoting: opts.quoting ? quote(opts.quoting) : undefined,
+        }),
+      );
+
+const focusedRow = (meta: TweetMeta) => {
+  if (client() === 'old') return oldCell(meta, true);
+  const el = focusedPost();
+  el.querySelector('article')?.append(
+    h('a', { href: `/${meta.handle}/status/${meta.id}/analytics` }, '12 views'),
+  );
+  return row(el);
+};
+
+const menuFor = (handle: string) =>
+  client() === 'old'
+    ? h('nav', {}, h('a', { 'data-testid': 'AppTabBar_Profile_Link', href: `/${handle}` }))
+    : leftMenu(handle);
+
+const homeTabs = (open: string) =>
+  h(
+    'div',
+    { role: 'tablist' },
+    ...['for-you', 'following', '1234'].map((name) =>
+      h('button', {
+        role: 'tab',
+        'data-pinned-timeline': name,
+        'aria-selected': String(name === open),
+      }),
+    ),
+  );
+
+const list = timeline();
+const show = (...rows: HTMLElement[]) => {
+  list.replaceChildren(...rows);
+  if (!list.isConnected) document.body.append(list);
+};
+
+const elOf = (meta: TweetMeta) =>
+  [...document.querySelectorAll<HTMLElement>(xPage().post)].find(
+    (el) => xPage().idOf(el) === meta.id,
+  ) as HTMLElement;
+
+const state = (meta: TweetMeta) => {
+  const d = elOf(meta).dataset;
+  if (d.elevenHidden !== undefined) return d.elevenHidden === 'answers' ? 'answer' : 'hidden';
+  if (d.elevenLabelled !== undefined) return `label:${d.elevenLabel ?? ''}`;
+  if (d.elevenCollapsed === undefined) return '';
+  return d.elevenOpen === undefined ? (d.elevenLabel ?? '') : 'open';
+};
+
+let stops: (() => void)[] = [];
+
+function start<O extends OptionSchema>(
+  feature: Feature<O>,
+  path: string,
+  options: Record<string, OptionValue> = {},
+) {
+  const abort = new AbortController();
+  const onRoute = new Set<(route: Route) => void>();
+  const onData = new Set<() => void>();
+  const at = (to: string) => {
+    history.replaceState(null, '', to);
+    const route = parseRoute(to);
+    document.documentElement.dataset.elevenRoute = route.name;
+    return route;
+  };
+  let route = at(path);
+  const defaults = Object.entries(feature.options ?? {}).map(([key, o]) => [key, o.default]);
+  const cleanup = feature.run?.({
+    options: { ...Object.fromEntries(defaults), ...options } as never,
+    signal: abort.signal,
+    watch: (selector, callback) => watch(selector, callback, abort.signal),
+    onRoute: (callback) => {
+      onRoute.add(callback);
+      callback(route);
+    },
+    onData: (callback) => onData.add(callback),
+  });
+  const stop = () => {
+    abort.abort();
+    onRoute.clear();
+    onData.clear();
+    cleanup?.();
+  };
+  stops.push(stop);
+  return {
+    stop,
+    data: () => {
+      for (const callback of onData) callback();
+    },
+    go: (to: string) => {
+      route = at(to);
+      for (const callback of onRoute) callback(route);
+    },
+  };
+}
+
+const pathOf = ({ handle, id }: TweetMeta) => `/${handle}/status/${id}`;
+const flagBot = (...accounts: TweetMeta[]) =>
+  chrome.storage.local.set({
+    [LISTS_KEY]: {
+      version: 1,
+      updated: 'now',
+      lists: [
+        {
+          source: 'https://example.com',
+          reason: 'spam',
+          strict: accounts.map((t) => t.authorId).join('\n'),
+          rest: '',
+        },
+      ],
+    },
+  });
+
+Object.assign(chrome.runtime, { sendMessage: vi.fn(async () => {}) });
+
+afterEach(async () => {
+  for (const stop of stops) stop();
+  stops = [];
+  updateWords(() => []);
+  document.body.replaceChildren();
+  list.replaceChildren();
+  await settled();
+  setXPage('old');
+});
+
+describe('feature registration and pacing', () => {
+  it('registers right after bots and before reply-triage, on by default on both clients', () => {
+    const ids = features.map((f) => f.id);
+    expect(ids.indexOf('words')).toBe(ids.indexOf('bots') + 1);
+    expect(ids.indexOf('words')).toBeLessThan(ids.indexOf('reply-triage'));
+    expect(words.default).toBe(true);
+    expect(words.newClient).toBe(true);
+  });
+
+  it('declares timeline and replies pacing only when active and shortening the page', () => {
+    updateWords(() => []);
+    expect(words.page?.({ filtered: 'collapse' })).toEqual({ pace: [] });
+    expect(words.page?.({ filtered: 'hide' })).toEqual({ pace: [] });
+    expect(words.page?.({ filtered: 'label' })).toEqual({ pace: [] });
+
+    // Only invalid patterns cannot shorten a page.
+    updateWords(() => ['/[unclosed/i', '/foo/g']);
+    expect(words.page?.({ filtered: 'collapse' })).toEqual({ pace: [] });
+
+    updateWords(() => ['MRR']);
+    expect(words.page?.({ filtered: 'collapse' })).toEqual({ pace: ['timeline', 'replies'] });
+    expect(words.page?.({ filtered: 'hide' })).toEqual({ pace: ['timeline', 'replies'] });
+    expect(words.page?.({ filtered: 'label' })).toEqual({ pace: [] });
+
+    // Works on the new client too.
+    const onNew = settingsOn(resolve({}, [words]), [words], 'new');
+    expect(onNew.features.words?.on).toBe(true);
+  });
+});
+
+describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) => {
+  beforeEach(() => setXPage(which));
+
+  it('folds matching posts including followed accounts, and names the entry on the line', async () => {
+    updateWords(() => ['MRR']);
+    const friend = tweet({ handle: 'alice', following: true, text: 'hit $10k MRR this month' });
+    const mutual = tweet({
+      handle: 'bob',
+      following: undefined,
+      followedBy: true,
+      text: 'growing mrr!',
+    });
+    const clean = tweet({ handle: 'carol', text: 'quiet morning walk' });
+    document.body.append(homeTabs('for-you'));
+    show(rowOf(friend), rowOf(mutual), rowOf(clean));
+
+    start(words, '/home');
+    await settled();
+
+    expect(state(friend)).toBe('@alice · matches “\u2068MRR\u2069” · show');
+    expect(state(mutual)).toBe('@bob · matches “\u2068MRR\u2069” · show');
+    expect(state(clean)).toBe('');
+  });
+
+  it('matches Home, lists, and status replies, and leaves other routes alone', async () => {
+    updateWords(() => ['MRR']);
+    const root = tweet({ text: 'unrelated topic' });
+    const post = tweet({ replyToId: root.id, text: 'talking about MRR' });
+    document.body.append(homeTabs('following'));
+    show(focusedRow(root), rowOf(post));
+    const { go } = start(words, '/home');
+    await settled();
+
+    const matchedAt = async (path: string) => {
+      go(path);
+      await settled();
+      return state(post) !== '';
+    };
+
+    for (const path of ['/home', '/i/lists/5', '/i/lists/5/', pathOf(root)]) {
+      expect(await matchedAt(path), path).toBe(true);
+    }
+    for (const path of [
+      '/search',
+      '/alice',
+      '/alice/with_replies',
+      '/alice/reposts',
+      '/i/bookmarks',
+      '/notifications',
+      '/explore',
+    ]) {
+      expect(await matchedAt(path), path).toBe(false);
+    }
+
+    if (which === 'new') {
+      expect(await matchedAt('/i/lists/5/members')).toBe(false);
+      expect(await matchedAt(`${pathOf(root)}/quotes`)).toBe(false);
+      // Pinned list tab on Home is not filterable on the new client.
+      go('/home');
+      for (const tab of document.querySelectorAll('[role="tab"]')) {
+        tab.setAttribute(
+          'aria-selected',
+          String(tab.getAttribute('data-pinned-timeline') === '1234'),
+        );
+      }
+      await settled();
+      expect(state(post)).toBe('');
+    }
+  });
+
+  it('spares the focused post, ancestor posts above it, ads, the reader, and restored posts', async () => {
+    updateWords(() => ['MRR']);
+    const ancestor = tweet({ text: 'ancestor mentions MRR' });
+    const root = tweet({ replyToId: ancestor.id, text: 'root mentions MRR' });
+    const reply = tweet({ replyToId: root.id, text: 'reply mentions MRR' });
+    const mine = tweet({ replyToId: root.id, handle: `Me${which}`, text: 'my MRR post' });
+    const dataAd = tweet({ replyToId: root.id, promoted: true, text: 'sponsored MRR' });
+    const domAd = tweet({ replyToId: root.id, text: 'promoted MRR' });
+    const toRestore = tweet({ replyToId: root.id, text: 'restorable MRR' });
+
+    show(
+      rowOf(ancestor),
+      focusedRow(root),
+      rowOf(reply),
+      rowOf(mine),
+      rowOf(dataAd),
+      rowOf(domAd, { ad: which === 'new' }),
+      rowOf(toRestore),
+    );
+    start(words, pathOf(root));
+    await settled();
+    document.body.prepend(menuFor(`Me${which}`));
+    await settled();
+
+    expect(state(ancestor)).toBe('');
+    if (which === 'old') expect(state(root)).toBe('');
+    expect(state(reply)).toContain('matches “\u2068MRR\u2069”');
+    expect(state(mine)).toBe('');
+    expect(state(dataAd)).toBe('');
+    if (which === 'new') expect(state(domAd)).toBe('');
+
+    restore(toRestore.id);
+    await settled();
+    expect(state(toRestore)).toBe('');
+  });
+
+  it('matches long posts (note_tweet) and quoted posts, never handles or link cards', async () => {
+    updateWords(() => ['MRR']);
+    // Extract a real long post whose match appears past the 280-char preview.
+    const longId = newId();
+    const extracted = extractTweets({
+      __typename: 'Tweet',
+      rest_id: longId,
+      core: {
+        user_results: {
+          result: { __typename: 'User', rest_id: '77', core: { screen_name: 'writer' } },
+        },
+      },
+      legacy: { full_text: 'x'.repeat(280) },
+      note_tweet: {
+        note_tweet_results: {
+          result: { text: `${'a '.repeat(160)}growing MRR fast` },
+        },
+      },
+    });
+    addTweets(extracted);
+    const longPost = extracted[0] as TweetMeta;
+
+    const quotedMatch = tweet({ text: 'our MRR is soaring' });
+    const quoting = tweet({ text: 'interesting take', quoteOf: quotedMatch.id });
+    const quotingMissing = tweet({ text: 'interesting take', quoteOf: '999999999999999999' });
+    const byHandle = tweet({ handle: 'MRR_daily', text: 'good morning everyone' });
+    const withCard = tweet({
+      text: 'read this https://t.co/abc',
+      card: { tco: 'https://t.co/abc', url: 'https://mrr.example/post', domain: 'mrr.example' },
+    });
+
+    document.body.append(homeTabs('for-you'));
+    show(
+      rowOf(longPost),
+      rowOf(quoting, { quoting: quotedMatch.id }),
+      rowOf(quotingMissing),
+      rowOf(byHandle),
+      rowOf(withCard),
+    );
+    start(words, '/home');
+    await settled();
+
+    expect(state(longPost)).toBe('@writer · matches “\u2068MRR\u2069” · show');
+    expect(state(quoting)).toContain('matches “\u2068MRR\u2069”');
+    expect(state(quotingMissing)).toBe('');
+    expect(state(byHandle)).toBe('');
+    expect(state(withCard)).toBe('');
+  });
+
+  it('supports Label, Collapse and Hide, and respects priority between bots and reply-triage', async () => {
+    updateWords(() => ['MRR']);
+    const root = tweet({ text: 'topic' });
+    const botAndWord = tweet({ replyToId: root.id, text: 'bot talking MRR' });
+    const wordAndUnverified = tweet({ replyToId: root.id, text: 'stranger talking MRR' });
+    const onlyUnverified = tweet({ replyToId: root.id, text: 'stranger talking cats' });
+    await flagBot(botAndWord);
+
+    start(bots, pathOf(root), { filtered: 'collapse' });
+    // Let bots finish its initial async read of the feed from storage.local.
+    await settled();
+    start(words, pathOf(root), { filtered: 'collapse' });
+    start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    show(focusedRow(root), rowOf(botAndWord), rowOf(wordAndUnverified), rowOf(onlyUnverified));
+    await settled();
+
+    expect(elOf(botAndWord).dataset.elevenCollapsed).toBe('bots');
+    expect(elOf(wordAndUnverified).dataset.elevenCollapsed).toBe('words');
+    expect(elOf(onlyUnverified).dataset.elevenCollapsed).toBe('reply-triage');
+
+    // Reset and test Label: bots label yields to words collapse; words label yields to reply-triage collapse.
+    for (const stop of stops.splice(0)) stop();
+    await settled();
+    const verifiedWord = tweet({ replyToId: root.id, blueVerified: true, text: 'verified MRR' });
+    start(bots, pathOf(root), { filtered: 'label' });
+    start(words, pathOf(root), { filtered: 'collapse' });
+    show(focusedRow(root), rowOf(botAndWord));
+    await settled();
+    expect(elOf(botAndWord).dataset.elevenCollapsed).toBe('words');
+    expect(elOf(botAndWord).dataset.elevenLabelled).toBeUndefined();
+
+    for (const stop of stops.splice(0)) stop();
+    await settled();
+    show(focusedRow(root), rowOf(wordAndUnverified), rowOf(verifiedWord));
+    start(words, pathOf(root), { filtered: 'label' });
+    start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    await settled();
+
+    expect(state(verifiedWord)).toBe('label:matches “\u2068MRR\u2069”');
+    expect(elOf(wordAndUnverified).dataset.elevenCollapsed).toBe('reply-triage');
+    expect(elOf(wordAndUnverified).dataset.elevenLabelled).toBeUndefined();
+
+    // Hide removes the post.
+    for (const stop of stops.splice(0)) stop();
+    await settled();
+    show(focusedRow(root), rowOf(verifiedWord));
+    start(words, pathOf(root), { filtered: 'hide' });
+    await settled();
+    expect(state(verifiedWord)).toBe('hidden');
+  });
+
+  it('registers a judge for Markdown replies (including unmounted), and skips it on Label', async () => {
+    updateWords(() => ['MRR']);
+    const root = tweet({ text: 'topic' });
+    const matched = tweet({ replyToId: root.id, text: 'MRR growth' });
+    const answer = tweet({ replyToId: matched.id, text: 'nice!' });
+    const unmounted = tweet({ replyToId: root.id, text: 'unmounted MRR' });
+    const clean = tweet({ replyToId: root.id, text: 'plain reply' });
+
+    show(focusedRow(root), rowOf(matched), rowOf(answer), rowOf(clean));
+    const running = start(words, pathOf(root), { filtered: 'collapse' });
+    await settled();
+
+    expect(wouldFold(matched.id)).toBe(true);
+    expect(wouldFold(unmounted.id)).toBe(true);
+    expect(wouldFold(clean.id)).toBe(false);
+    expect(wouldFold(root.id)).toBe(false);
+    expect(skippedReplies([[matched.id, answer.id], [unmounted.id], [clean.id]], root.id)).toEqual([
+      matched.id,
+      answer.id,
+      unmounted.id,
+    ]);
+
+    running.stop();
+    expect(wouldFold(matched.id)).toBe(false);
+    expect(wouldFold(unmounted.id)).toBe(false);
+
+    // Label does not register a judge so Markdown keeps labelled replies.
+    start(words, pathOf(root), { filtered: 'label' });
+    await settled();
+    expect(wouldFold(matched.id)).toBe(false);
+    expect(wouldFold(unmounted.id)).toBe(false);
+  });
+
+  it('judges each post once per list version and re-checks when the list changes', async () => {
+    updateWords(() => ['MRR']);
+    const post = tweet({ text: 'growing MRR' });
+    document.body.append(homeTabs('for-you'));
+    show(rowOf(post));
+
+    const regex = getCompiledWords().entries[0]?.regex as RegExp;
+    const spy = vi.spyOn(regex, 'test');
+    const { data } = start(words, '/home');
+    await settled();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(state(post)).toContain('MRR');
+
+    // Repeated data updates and remounts reuse the cached verdict without running regexes again.
+    data();
+    data();
+    show(rowOf(post));
+    await settled();
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // Changing the word list compiles a fresh regex, invalidates the cache, and releases posts.
+    updateWords(() => ['crypto']);
+    const nextRegex = getCompiledWords().entries[0]?.regex as RegExp;
+    const nextSpy = vi.spyOn(nextRegex, 'test');
+    await settled();
+    expect(state(post)).toBe('');
+    // Still cached for the new version on subsequent checks.
+    const callsAfterChange = nextSpy.mock.calls.length;
+    data();
+    show(rowOf(post));
+    await settled();
+    expect(nextSpy).toHaveBeenCalledTimes(callsAfterChange);
+    spy.mockRestore();
+    nextSpy.mockRestore();
+  });
+});
+
+describe('Word filters editor and Filters page status', () => {
+  it('adds entries on submit, marks invalid patterns, removes rows, and enforces the 200 limit', () => {
+    updateWords(() => []);
+    const mount = () => {
+      const el = wordFilters();
+      document.body.replaceChildren(el);
+      return el;
+    };
+
+    let el = mount();
+    const form = el.querySelector('form') as HTMLFormElement;
+    const input = el.querySelector<HTMLInputElement>('.word-input') as HTMLInputElement;
+    expect(el.querySelector('.words')?.hasAttribute('hidden')).toBe(true);
+
+    // Blank submission does nothing.
+    input.value = '   ';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(getWords()).toEqual([]);
+
+    // Adding a valid word and an invalid pattern keeps both; invalid pattern is marked.
+    input.value = 'MRR';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(input.value).toBe('');
+    input.value = '/[unclosed/i';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(getWords()).toEqual(['MRR', '/[unclosed/i']);
+
+    el = mount();
+    const rows = [...el.querySelectorAll('.word')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.classList.contains('invalid')).toBe(false);
+    expect(rows[0]?.querySelector('.word-invalid')).toBeNull();
+    expect(rows[1]?.classList.contains('invalid')).toBe(true);
+    expect(rows[1]?.querySelector('.word-invalid')?.textContent).toBe('Invalid pattern');
+
+    // Remove the first entry.
+    rows[0]?.querySelector<HTMLButtonElement>('.remove')?.click();
+    expect(getWords()).toEqual(['/[unclosed/i']);
+
+    // At the 200-entry limit, input and Add button are disabled.
+    updateWords(() => Array.from({ length: MAX_WORDS }, (_, i) => `word${i}`));
+    el = mount();
+    expect(el.querySelector<HTMLInputElement>('.word-input')?.disabled).toBe(true);
+    expect(el.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+    expect(el.textContent).toContain(`Limit of ${MAX_WORDS}`);
+  });
+
+  it('includes words in the Filters page status only when active entries exist', () => {
+    const filtersPage = pages.find((p) => p.id === 'filters');
+    const settings = resolve({}, features);
+    expect(filtersPage?.status(settings, { rules: 0, menus: {}, words: 0, version: '1.0.0' })).toBe(
+      'Bots, reply triage',
+    );
+    expect(filtersPage?.status(settings, { rules: 0, menus: {}, words: 2, version: '1.0.0' })).toBe(
+      'Bots, words, reply triage',
+    );
+  });
+
+  it('re-sends page config pacing when words are added or removed, and Reset clears them', async () => {
+    const configs: { pace: string[] }[] = [];
+    const onConfig = (event: Event) => {
+      configs.push(JSON.parse((event as CustomEvent<string>).detail));
+    };
+    document.addEventListener('eleven:config', onConfig);
+    try {
+      const { boot } = await import('../src/content/engine.ts');
+      await chrome.storage.sync.set({
+        settings: {
+          features: {
+            bots: { on: false },
+            'reply-triage': { on: false },
+            reposts: { on: false },
+            'stray-replies': { on: false },
+          },
+        },
+      });
+      await boot();
+      expect(configs.at(-1)?.pace).toEqual([]);
+
+      updateWords(() => ['MRR']);
+      expect(configs.at(-1)?.pace).toEqual(['timeline', 'replies']);
+
+      updateWords(() => []);
+      expect(configs.at(-1)?.pace).toEqual([]);
+    } finally {
+      document.removeEventListener('eleven:config', onConfig);
+      (chrome.storage.sync as unknown as { clear(): void }).clear();
+    }
+  });
+
+  it('imports and resets word filters from the Eleven settings view', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
+    Element.prototype.scrollIntoView = () => {};
+    const { openSettings, toggleSettings } = await import('../src/ui/settings/view.ts');
+    try {
+      openSettings({ focus: 'eleven' });
+      const shadow = document.getElementById('eleven-settings-host')?.shadowRoot as ShadowRoot;
+      const file = shadow.querySelector<HTMLInputElement>('input[type="file"]');
+      const text = JSON.stringify({
+        app: 'eleven',
+        settings: {},
+        words: ['MRR', '/airdrop/i'],
+      });
+      Object.defineProperty(file, 'files', { value: [{ text: async () => text }] });
+      file?.dispatchEvent(new Event('change'));
+      await settled();
+      expect(getWords()).toEqual(['MRR', '/airdrop/i']);
+
+      // Clicking Reset twice clears word filters too.
+      shadow.querySelector<HTMLButtonElement>('[data-key="reset"]')?.click();
+      shadow.querySelector<HTMLButtonElement>('[data-key="reset"]')?.click();
+      expect(getWords()).toEqual([]);
+    } finally {
+      if (document.getElementById('eleven-settings-host')) toggleSettings();
+      vi.unstubAllGlobals();
+    }
+  });
+});

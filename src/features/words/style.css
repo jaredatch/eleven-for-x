@@ -1,0 +1,6 @@
+/* A long unbroken entry on the old client's collapsed line wraps instead of overflowing the
+   column. On the new client core.css clips to a single 41px line for early.ts. */
+html.eleven.eleven-words
+[data-eleven-collapsed="words"]:not([data-eleven-open], [role="article"])::before {
+  overflow-wrap: anywhere;
+}
