@@ -304,7 +304,7 @@ describe('no row changes height above the reader', () => {
       );
       const controller = new AbortController();
       const stopCatchUp = catchUp.run?.({
-        options: { stop: false, dimSeen: true },
+        options: { dimSeen: true },
         signal: controller.signal,
         watch: (selector, cb) => watch(selector, cb, controller.signal),
         onRoute: (cb) => cb({ name: 'home', path: '/home' }),

@@ -9,8 +9,8 @@ import {
 
 /**
  * The one-press setup at the top of the Home feed page: puts Home on Following in Recent order
- * with Catch-up on, without hiding For you or changing Catch-up's stop option. Nothing of its own
- * is stored; it reads the three settings as they apply on this client.
+ * with Catch-up on, without hiding For you. Nothing of its own is stored; it reads the three
+ * settings as they apply on this client.
  */
 
 export const FOLLOWING_SETUP_NEEDS = [

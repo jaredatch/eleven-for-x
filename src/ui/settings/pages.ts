@@ -296,7 +296,7 @@ export const pages: readonly Page[] = [
           row('following', 'hideForYou'),
           {
             feature: 'catch-up',
-            children: [row('catch-up', 'stop'), row('catch-up', 'dimSeen')],
+            children: [row('catch-up', 'dimSeen')],
           },
         ],
       },

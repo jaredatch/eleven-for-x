@@ -7,8 +7,8 @@ import {
   defaultPageConfig,
   events,
   FOLLOWING_POPULAR_KEY,
-  type HoldKind,
   PAGE_CONFIG_KEY,
+  type PacedSurface,
   type PageConfig,
   receive,
   send,
@@ -98,9 +98,9 @@ function exhaustPacer() {
 }
 
 function trackPace() {
-  const held: HoldKind[] = [];
+  const held: PacedSurface[] = [];
   let cleared = 0;
-  receive<HoldKind>(events.paceHeld, (kind) => held.push(kind), scope.signal);
+  receive<PacedSurface>(events.paceHeld, (surface) => held.push(surface), scope.signal);
   receive(events.paceCleared, () => cleared++, scope.signal);
   return { held, cleared: () => cleared };
 }
@@ -137,7 +137,6 @@ beforeEach(() => {
   scope = new AbortController();
   sessionStorage.clear();
   setConfig({});
-  send(events.catchUp, { boundary: 0 });
   send(events.replyView, false);
   xhrOpen.mockClear();
   xhrSend.mockClear();
@@ -151,7 +150,6 @@ afterEach(() => scope.abort());
 afterAll(() => {
   setConfig({});
   sessionStorage.clear();
-  send(events.catchUp, { boundary: 0 });
   send(events.replyView, false);
   XMLHttpRequest.prototype.open = originals.open;
   XMLHttpRequest.prototype.send = originals.send;
@@ -818,9 +816,6 @@ describe('request hooks', () => {
       markdown: true,
     });
     send(events.paceRelease);
-    send(events.catchUp, { boundary: Date.parse('2026-12-20T12:00:00Z') });
-    send(events.catchUp, { reached: true });
-    send(events.catchUp, { boundary: 0 });
     send(events.replyView, true);
     send(events.replyView, false);
     send(events.markdownAsk, { id: '42', build: true });
@@ -856,587 +851,80 @@ describe('request hooks', () => {
 
     expect(counts()).toEqual({ open: 3, send: 3, fetch: 2 });
   });
-});
 
-describe('catch-up stop at the mark', () => {
-  const MARK = Date.parse('2026-12-20T12:00:00Z');
-  const MINUTE = 60_000;
-  let seq = 0;
-
-  /** A tweet snowflake id whose embedded timestamp is `ms`. */
-  const idAt = (ms: number) => String((BigInt(ms - 1288834974657) << 22n) + BigInt(++seq));
-
-  const topCursor = (value: string) => ({
-    __typename: 'TimelineTimelineCursor',
-    cursorType: 'Top',
-    value,
-  });
-
-  const timelineEntry = (ms: number, promoted = false) => {
-    const id = idAt(ms);
-    return {
-      entryId: `tweet-${id}`,
-      content: {
-        itemContent: {
-          ...(promoted ? { promotedMetadata: { impressionId: 'ad-1' } } : {}),
-          tweet_results: { result: sampleTweet(id) },
-        },
-      },
-    };
-  };
-
-  const followingPage = (
-    times: number[],
-    bottom: string,
-    opts: { top?: string; promoted?: number[] } = {},
-  ) => ({
-    data: {
-      entries: [
-        ...(opts.top ? [topCursor(opts.top)] : []),
-        ...times.map((t) => timelineEntry(t)),
-        ...(opts.promoted ?? []).map((t) => timelineEntry(t, true)),
-        bottomCursor(bottom),
-      ],
-    },
-  });
-
-  const followingBody = (opts: { cursor?: string; enableRanking?: boolean } = {}) =>
-    JSON.stringify({
-      variables: {
-        count: 20,
-        ...(opts.enableRanking !== undefined ? { enableRanking: opts.enableRanking } : {}),
-        ...(opts.cursor ? { cursor: opts.cursor } : {}),
-      },
-      queryId: 'qid',
-    });
-
-  const armCatchUp = (boundary = MARK) => {
-    send(events.catchUp, { boundary });
-    send(events.catchUp, { reading: true });
-  };
-
-  beforeEach(() => {
-    history.pushState(null, '', '/home');
-    xhrOpen.mockClear();
-    xhrSend.mockClear();
-    xhrAbort.mockClear();
-  });
-
-  afterEach(() => {
-    send(events.catchUp, { boundary: 0 });
-    history.replaceState(null, '', '/');
-  });
-
-  it('holds Following (Recent) once loaded posts reach the mark, sends once on release, and only stops again on the next Home visit', () => {
-    const pace = trackPace();
-    const prefix = `cu-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    // Page 1: all posts newer than the mark. Next page must go straight through.
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK + 30 * MINUTE, MARK + 10 * MINUTE], `${prefix}-1`, {
-        top: `${prefix}-top`,
-      }),
-    );
-    // Page 2 reaches the mark.
-    const page2 = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    expect(counts().send).toBe(2);
-    expect(pace.held).toEqual([]);
-    deliver(page2, followingPage([MARK + 5 * MINUTE, MARK - MINUTE], `${prefix}-2`));
-
-    // Polling for newer posts (Top cursor) is never held even after reaching the mark.
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-top` }));
-    expect(counts().send).toBe(3);
-    expect(pace.held).toEqual([]);
-
-    // Page 3 (Bottom cursor after reaching the mark) is held.
-    const page3Body = followingBody({ enableRanking: false, cursor: `${prefix}-2` });
-    const page3 = xhrRequest('POST', url, page3Body);
-    expect(counts()).toEqual({ open: 4, send: 3, fetch: 0 });
-    expect(pace.held).toEqual(['catch-up']);
-
-    // One release sends it exactly once, unchanged, and clears the pill.
-    send(events.paceRelease);
-    expect(counts()).toEqual({ open: 4, send: 4, fetch: 0 });
-    expect(xhrSend.mock.calls[3]).toEqual([page3Body]);
-    expect(xhrSend.mock.contexts[3]).toBe(page3);
-    expect(pace.cleared()).toBe(1);
-
-    // Repeating release never resends.
-    send(events.paceRelease);
-    expect(counts().send).toBe(4);
-
-    // Further older pages on the same Home visit are not held for Catch-up.
-    deliver(page3, followingPage([MARK - 10 * MINUTE, MARK - 20 * MINUTE], `${prefix}-3`));
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-3` }));
-    expect(counts().send).toBe(5);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Leaving Home and coming back starts a fresh visit: reaching the mark holds again.
-    history.pushState(null, '', '/explore');
-    history.pushState(null, '', '/home');
-    armCatchUp();
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - 5 * MINUTE], `${prefix}-4`),
-    );
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-4` }));
-    expect(counts().send).toBe(6);
-    expect(pace.held).toEqual(['catch-up', 'catch-up']);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(7);
-  });
-
-  it('holds immediately when nothing is new since the last visit, and stays active after user clicks', () => {
+  it('drops a held XHR when X aborts it or aborts right after navigation, and sends it if X never aborts', () => {
     vi.useFakeTimers();
-    // Run in the past so pacer's grace period doesn't spill into later real-time tests.
-    vi.setSystemTime(Date.now() - 10_000);
     try {
+      setConfig({ pace: ['timeline'] });
       const pace = trackPace();
-      const prefix = `cu-${++cursorRun}`;
-      const url = graphqlUrl('HomeLatestTimeline');
-      armCatchUp();
+      const url = graphqlUrl('HomeTimeline');
 
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false })),
-        followingPage([MARK - MINUTE, MARK - 2 * MINUTE], `${prefix}-1`),
-      );
-      // Clicking or pressing Space right beforehand (pacer's grace period) does not bypass Catch-up.
-      document.dispatchEvent(new Event('pointerdown'));
+      // Direct abort drops the held XHR and clears the pill.
+      const first = exhaustPacer();
+      const abortedDirectly = xhrRequest('POST', url, pageBody(first.nextCursor));
+      expect(counts().send).toBe(first.sent);
+      expect(pace.held).toEqual(['timeline']);
 
-      xhrRequest('POST', url, followingBody({ cursor: `${prefix}-1` }));
-      expect(counts().send).toBe(1);
-      expect(pace.held).toEqual(['catch-up']);
-
+      abortedDirectly.abort();
+      expect(xhrAbort).toHaveBeenCalledTimes(1);
+      expect(pace.cleared()).toBe(1);
       send(events.paceRelease);
-      expect(counts().send).toBe(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      expect(counts().send).toBe(first.sent);
 
-  it('does not switch ordinary pacing on for Following, and does nothing without a mark', () => {
-    const pace = trackPace();
-    const prefix = `cu-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-
-    // First visit (no mark): even past the pacer's limit, nothing is held.
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-0`),
-    );
-    for (let i = 0; i <= defaultPacerOptions.limit; i++) {
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-${i}` })),
-        followingPage([MARK - (i + 2) * MINUTE], `${prefix}-${i + 1}`),
-      );
-    }
-    expect(counts().send).toBe(defaultPacerOptions.limit + 2);
-    expect(pace.held).toEqual([]);
-
-    // Fresh Home visit with a mark that hasn't been reached yet: many pages pass without pacing.
-    history.pushState(null, '', '/explore');
-    history.pushState(null, '', '/home');
-    const prefix2 = `cu-${++cursorRun}`;
-    armCatchUp();
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK + 100 * MINUTE], `${prefix2}-0`),
-    );
-    for (let i = 0; i <= defaultPacerOptions.limit; i++) {
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix2}-${i}` })),
-        followingPage([MARK + (90 - i) * MINUTE], `${prefix2}-${i + 1}`),
-      );
-    }
-    expect(pace.held).toEqual([]);
-  });
-
-  it('leaves For you, Popular order, lists, search, replies, ads, and off-Home pages untouched', () => {
-    const pace = trackPace();
-    const prefix = `cu-${++cursorRun}`;
-    armCatchUp();
-
-    // Popular order on Following: old posts and bottom cursor never trigger Catch-up.
-    const followingUrl = graphqlUrl('HomeLatestTimeline');
-    deliver(
-      xhrRequest('POST', followingUrl, followingBody({ enableRanking: true })),
-      followingPage([MARK - 5 * MINUTE], `${prefix}-pop`),
-    );
-    xhrRequest(
-      'POST',
-      followingUrl,
-      followingBody({ enableRanking: true, cursor: `${prefix}-pop` }),
-    );
-
-    // For you, lists, search, replies: never held for Catch-up.
-    for (const op of [
-      'HomeTimeline',
-      'ListLatestTweetsTimeline',
-      'SearchTimeline',
-      'TweetDetail',
-    ]) {
-      const opUrl = graphqlUrl(op);
-      deliver(
-        xhrRequest('POST', opUrl, pageBody()),
-        followingPage([MARK - 5 * MINUTE], `${prefix}-${op}`),
-      );
-      xhrRequest('POST', opUrl, pageBody(`${prefix}-${op}`));
-    }
-
-    // Recent-order Following where only an ad has an old timestamp: does not trigger the mark.
-    deliver(
-      xhrRequest('POST', followingUrl, followingBody({ enableRanking: false })),
-      followingPage([MARK + 20 * MINUTE], `${prefix}-ad`, { promoted: [MARK - 60 * MINUTE] }),
-    );
-    xhrRequest(
-      'POST',
-      followingUrl,
-      followingBody({ enableRanking: false, cursor: `${prefix}-ad` }),
-    );
-
-    // Off Home: never held for Catch-up even if a mark was sent.
-    history.pushState(null, '', '/explore');
-    armCatchUp();
-    deliver(
-      xhrRequest('POST', followingUrl, followingBody({ enableRanking: false })),
-      followingPage([MARK - 5 * MINUTE], `${prefix}-off`),
-    );
-    xhrRequest(
-      'POST',
-      followingUrl,
-      followingBody({ enableRanking: false, cursor: `${prefix}-off` }),
-    );
-
-    expect(pace.held).toEqual([]);
-    expect(counts().send).toBe(14);
-  });
-
-  it('works when followingRecent rewrites enableRanking on GET and POST', () => {
-    setConfig({ followingRecent: true });
-    const pace = trackPace();
-    const prefix = `cu-${++cursorRun}`;
-    armCatchUp();
-
-    const getUrl = graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true });
-    deliver(xhrRequest('GET', getUrl), followingPage([MARK - MINUTE], `${prefix}-get`));
-
-    const nextGet = graphqlUrl('HomeLatestTimeline', {
-      count: 20,
-      enableRanking: true,
-      cursor: `${prefix}-get`,
-    });
-    xhrRequest('GET', nextGet);
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(2);
-  });
-
-  it('drops a held Catch-up XHR when X aborts it, clears the pill, and stays armed for retries', () => {
-    const pace = trackPace();
-    const prefix = `cu-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
-    const heldXhr = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // X cancels the request: dropped, pill clears, later release never sends it.
-    heldXhr.abort();
-    expect(xhrAbort).toHaveBeenCalledTimes(1);
-    expect(pace.cleared()).toBe(1);
-    send(events.paceRelease);
-    expect(counts().send).toBe(1);
-    expect(pace.cleared()).toBe(1);
-
-    // Because the reader didn't release it, a retry on the same visit is still held.
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-1` }));
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up', 'catch-up']);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(2);
-  });
-
-  it('drops a held XHR aborted right after navigation, and sends it if X never aborts', () => {
-    vi.useFakeTimers();
-    try {
-      const pace = trackPace();
-      const prefix = `cu-${++cursorRun}`;
-      const url = graphqlUrl('HomeLatestTimeline');
-      armCatchUp();
-
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false })),
-        followingPage([MARK - MINUTE], `${prefix}-1`),
-      );
-      const aborted = xhrRequest(
-        'POST',
-        url,
-        followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-      );
-      expect(pace.held).toEqual(['catch-up']);
+      // Abort right after navigation drops the held XHR.
+      const second = exhaustPacer();
+      const sentBeforeNavAbort = counts().send;
+      const abortedOnNav = xhrRequest('POST', url, pageBody(second.nextCursor));
+      expect(pace.held).toEqual(['timeline', 'timeline']);
 
       history.pushState(null, '', '/explore');
-      expect(pace.cleared()).toBe(1);
-      expect(counts().send).toBe(1);
+      expect(pace.cleared()).toBe(2);
+      expect(counts().send).toBe(sentBeforeNavAbort);
 
       vi.advanceTimersByTime(20);
-      aborted.abort();
+      abortedOnNav.abort();
       vi.advanceTimersByTime(500);
-      expect(counts().send).toBe(1);
+      expect(counts().send).toBe(sentBeforeNavAbort);
 
-      // Return to Home, hold another XHR, navigate away without aborting: sent after grace.
+      // Navigate away without aborting: sent once after grace.
       history.pushState(null, '', '/home');
-      armCatchUp();
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false })),
-        followingPage([MARK - MINUTE], `${prefix}-2`),
-      );
-      xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-2` }));
-      expect(counts().send).toBe(2);
+      const third = exhaustPacer();
+      const sentBeforeNavSend = counts().send;
+      const sentOnNav = xhrRequest('POST', url, pageBody(third.nextCursor));
+      expect(counts().send).toBe(sentBeforeNavSend);
 
       history.pushState(null, '', '/notifications');
-      expect(counts().send).toBe(2);
+      expect(counts().send).toBe(sentBeforeNavSend);
       vi.advanceTimersByTime(150);
-      expect(counts().send).toBe(3);
+      expect(counts().send).toBe(sentBeforeNavSend + 1);
+      expect(xhrSend.mock.contexts[sentBeforeNavSend]).toBe(sentOnNav);
+      history.replaceState(null, '', '/');
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it('holds once when both filter pacing and Catch-up want the same request, and sends once on click', () => {
-    setConfig({ pace: ['timeline'] });
-    const pace = trackPace();
-    const prefix = `both-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    // Exhaust the pacer on Following while reaching the mark on the last allowed load.
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK + 50 * MINUTE], `${prefix}-0`),
-    );
-    for (let i = 0; i < defaultPacerOptions.limit; i++) {
-      const time = i === defaultPacerOptions.limit - 1 ? MARK - MINUTE : MARK + (40 - i) * MINUTE;
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-${i}` })),
-        followingPage([time], `${prefix}-${i + 1}`),
-      );
-    }
-    const sent = 1 + defaultPacerOptions.limit;
-    expect(counts().send).toBe(sent);
-    expect(pace.held).toEqual([]);
-
-    // Next request is wanted by both burst pacing and Catch-up: held once, Catch-up wording wins.
-    const heldBody = followingBody({
-      enableRanking: false,
-      cursor: `${prefix}-${defaultPacerOptions.limit}`,
-    });
-    const heldXhr = xhrRequest('POST', url, heldBody);
-    expect(counts().send).toBe(sent);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // One pill click sends it exactly once and clears the pill.
-    send(events.paceRelease);
-    expect(counts().send).toBe(sent + 1);
-    expect(xhrSend.mock.calls[sent]).toEqual([heldBody]);
-    expect(xhrSend.mock.contexts[sent]).toBe(heldXhr);
-    expect(pace.cleared()).toBe(1);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(sent + 1);
-  });
-
-  it('keeps a doubly-held request waiting when only one reason releases', () => {
-    setConfig({ pace: ['timeline'] });
-    const pace = trackPace();
-    const url = graphqlUrl('HomeLatestTimeline');
-
-    const holdBoth = (tag: string) => {
-      armCatchUp();
-      deliver(
-        xhrRequest('POST', url, followingBody({ enableRanking: false })),
-        followingPage([MARK + 50 * MINUTE], `${tag}-0`),
-      );
-      for (let i = 0; i < defaultPacerOptions.limit; i++) {
-        const time = i === defaultPacerOptions.limit - 1 ? MARK - MINUTE : MARK + (40 - i) * MINUTE;
-        deliver(
-          xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${tag}-${i}` })),
-          followingPage([time], `${tag}-${i + 1}`),
-        );
-      }
-      const before = counts().send;
-      xhrRequest(
-        'POST',
-        url,
-        followingBody({ enableRanking: false, cursor: `${tag}-${defaultPacerOptions.limit}` }),
-      );
-      expect(counts().send).toBe(before);
-      return before;
-    };
-
-    // Case 1: filter pacing turns off (or releases 'pace') while Catch-up still holds.
-    const sent1 = holdBoth(`p1-${++cursorRun}`);
-    expect(pace.held).toEqual(['catch-up']);
-
-    setConfig({ pace: [] });
-    expect(counts().send).toBe(sent1); // Still held for Catch-up.
-    expect(pace.cleared()).toBe(0);
-
-    send(events.paceRelease, 'catch-up');
-    expect(counts().send).toBe(sent1 + 1);
-    expect(pace.cleared()).toBe(1);
-
-    // Case 2: Catch-up turns off while filter pacing still holds — pill updates to pacing wording.
-    history.pushState(null, '', '/explore');
-    history.pushState(null, '', '/home');
-    setConfig({ pace: ['timeline'] });
-    const sent2 = holdBoth(`p2-${++cursorRun}`);
-    expect(pace.held).toEqual(['catch-up', 'catch-up']);
-
-    send(events.catchUp, { boundary: 0 });
-    expect(counts().send).toBe(sent2); // Still held for burst pacing.
-    expect(pace.held).toEqual(['catch-up', 'catch-up', 'timeline']);
-    expect(pace.cleared()).toBe(1);
-
-    send(events.paceRelease, 'pace');
-    expect(counts().send).toBe(sent2 + 1);
-    expect(pace.cleared()).toBe(2);
-  });
-
-  it('does not disarm Catch-up when an earlier pacing hold releases, nor queue For you behind Catch-up', () => {
-    setConfig({ pace: ['timeline'] });
-    const pace = trackPace();
-    const prefix = `sep-${++cursorRun}`;
-    const followingUrl = graphqlUrl('HomeLatestTimeline');
-    const forYouUrl = graphqlUrl('HomeTimeline');
-    armCatchUp();
-
-    // Exhaust pacer BEFORE reaching the mark.
-    deliver(
-      xhrRequest('POST', followingUrl, followingBody({ enableRanking: false })),
-      followingPage([MARK + 60 * MINUTE], `${prefix}-0`),
-    );
-    for (let i = 0; i < defaultPacerOptions.limit; i++) {
-      deliver(
-        xhrRequest(
-          'POST',
-          followingUrl,
-          followingBody({ enableRanking: false, cursor: `${prefix}-${i}` }),
-        ),
-        followingPage([MARK + (50 - i) * MINUTE], `${prefix}-${i + 1}`),
-      );
-    }
-    const pageAfterPace = xhrRequest(
-      'POST',
-      followingUrl,
-      followingBody({ enableRanking: false, cursor: `${prefix}-${defaultPacerOptions.limit}` }),
-    );
-    expect(pace.held).toEqual(['timeline']);
-
-    // Reader clicks "Show more posts": releases pacing, does NOT consume Catch-up.
-    send(events.paceRelease);
-    expect(pace.cleared()).toBe(1);
-
-    // That page reaches the mark -> next Following page is held for Catch-up ONLY (pacer was reset).
-    deliver(pageAfterPace, followingPage([MARK - MINUTE], `${prefix}-mark`));
-    xhrRequest(
-      'POST',
-      followingUrl,
-      followingBody({ enableRanking: false, cursor: `${prefix}-mark` }),
-    );
-    expect(pace.held).toEqual(['timeline', 'catch-up']);
-
-    // While Following is held only for Catch-up, a For you request is NOT falsely queued behind it.
-    const sentBeforeForYou = counts().send;
-    deliver(xhrRequest('POST', forYouUrl, pageBody()), bottomCursor(`${prefix}-fy`));
-    xhrRequest('POST', forYouUrl, pageBody(`${prefix}-fy`));
-    expect(counts().send).toBe(sentBeforeForYou + 2);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(sentBeforeForYou + 3);
-    expect(pace.cleared()).toBe(2);
-  });
-
-  it('holds on cached return to Home when the content script reports a seen post in the DOM', () => {
-    const pace = trackPace();
-    const prefix = `cached-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-
-    // First visit loads page 1 and remembers its bottom cursor and Recent order.
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK + 10 * MINUTE], `${prefix}-1`),
-    );
-
-    // Navigate away and back; X reuses its cached posts without fetching page 1 again.
-    history.pushState(null, '', '/alice/status/42');
-    history.pushState(null, '', '/home');
-    armCatchUp(MARK + 20 * MINUTE);
-    send(events.catchUp, { reached: true });
-
-    xhrRequest('POST', url, followingBody({ cursor: `${prefix}-1` }));
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(2);
   });
 
   it('resets per-request state when an XHR is reused for an unrelated URL', () => {
+    setConfig({ pace: ['timeline'] });
     const pace = trackPace();
-    const prefix = `reuse-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
+    const { nextCursor, sent } = exhaustPacer();
 
-    const page1 = xhrRequest(
-      'GET',
-      graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: false }),
-    );
-    deliver(page1, followingPage([MARK - MINUTE], `${prefix}-1`));
-
-    // Hold a Following GET on a reusable XHR object.
-    const xhr = xhrRequest(
-      'GET',
-      graphqlUrl('HomeLatestTimeline', {
-        count: 20,
-        enableRanking: false,
-        cursor: `${prefix}-1`,
-      }),
-    );
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
+    // Hold a HomeTimeline request on a reusable XHR object.
+    const xhr = xhrRequest('POST', graphqlUrl('HomeTimeline'), pageBody(nextCursor));
+    expect(counts().send).toBe(sent);
+    expect(pace.held).toEqual(['timeline']);
 
     // Reuse the same XHR for a non-GraphQL URL: must clear the old hold and go straight through.
     const otherUrl = 'https://x.com/i/api/1.1/jot/client_event.json';
     xhr.open('POST', otherUrl);
     xhr.send('{"ok":true}');
-    expect(counts().send).toBe(2);
+    expect(counts().send).toBe(sent + 1);
     expect(pace.cleared()).toBe(1);
 
     // Loading a response on the reused non-GraphQL XHR must not report tweets from earlier listeners.
     const tweets: TweetMeta[] = [];
     receive<TweetMeta[]>(events.tweets, (batch) => tweets.push(...batch), scope.signal);
-    deliver(xhr, followingPage([MARK - 5 * MINUTE], `${prefix}-leaked`));
+    deliver(xhr, { data: { item: sampleTweet('9900') } });
     expect(tweets).toEqual([]);
 
     // Reusing the same XHR for another GraphQL operation must only report the new operation once.
@@ -1444,40 +932,29 @@ describe('catch-up stop at the mark', () => {
     xhr.send(pageBody());
     deliver(xhr, { data: { item: sampleTweet('9901') } });
     expect(tweets.map((t) => t.id)).toEqual(['9901']);
-
-    // And the leaked cursor from the non-GraphQL load must not be treated as a Following cursor.
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-leaked` }));
-    expect(counts().send).toBe(4);
   });
 
   it('drops an XHR or fetch aborted synchronously during paceHeld dispatch', async () => {
-    const prefix = `sync-abort-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
+    setConfig({ pace: ['timeline'] });
+    const xhrRun = exhaustPacer();
 
     // XHR path: abort inside the synchronous paceHeld listener.
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
+    xhr.open('POST', graphqlUrl('HomeTimeline'));
     let cleared = 0;
     const xhrScope = new AbortController();
     receive(events.paceHeld, () => xhr.abort(), xhrScope.signal);
     receive(events.paceCleared, () => cleared++, xhrScope.signal);
 
-    xhr.send(followingBody({ enableRanking: false, cursor: `${prefix}-1` }));
+    xhr.send(pageBody(xhrRun.nextCursor));
     xhrScope.abort();
 
-    expect(counts().send).toBe(1);
+    expect(counts().send).toBe(xhrRun.sent);
     expect(cleared).toBe(1);
     send(events.paceRelease);
-    expect(counts().send).toBe(1);
+    expect(counts().send).toBe(xhrRun.sent);
 
     // Fetch path: abort inside the synchronous paceHeld listener.
-    setConfig({ pace: ['timeline'] });
     const { nextCursor, sent } = await exhaustFetchPacer('HomeTimeline', 'POST', { count: 20 });
     const controller = new AbortController();
     const fetchScope = new AbortController();
@@ -1500,254 +977,7 @@ describe('catch-up stop at the mark', () => {
     expect(counts().fetch).toBe(sent);
   });
 
-  it('tracks sort order per cursor so Popular pagination omitting enableRanking is never held as Recent', () => {
-    const pace = trackPace();
-    const prefix = `ord-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    // 1. Popular response gives cursor P1.
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: true })),
-      followingPage([MARK - 5 * MINUTE], `${prefix}-P1`),
-    );
-    // 2. A Recent request reaches the mark (would have poisoned a global lastFollowingOrder).
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - 5 * MINUTE], `${prefix}-R1`),
-    );
-    // 3. Popular pagination carrying P1 omits enableRanking: must go through AND keep P2 as Popular.
-    const pop2 = xhrRequest('POST', url, followingBody({ cursor: `${prefix}-P1` }));
-    expect(counts().send).toBe(3);
-    expect(pace.held).toEqual([]);
-    deliver(pop2, followingPage([MARK - 10 * MINUTE], `${prefix}-P2`));
-
-    // 4. Next Popular pagination carrying P2 (omitting enableRanking): must NOT be held.
-    xhrRequest('POST', url, followingBody({ cursor: `${prefix}-P2` }));
-    expect(counts().send).toBe(4);
-    expect(pace.held).toEqual([]);
-
-    // 5. Request omitting enableRanking with an unknown cursor: order unknown, never held.
-    deliver(
-      xhrRequest('POST', url, followingBody({ cursor: `${prefix}-unknown` })),
-      followingPage([MARK - 15 * MINUTE], `${prefix}-U2`),
-    );
-    xhrRequest('POST', url, followingBody({ cursor: `${prefix}-U2` }));
-    expect(counts().send).toBe(6);
-    expect(pace.held).toEqual([]);
-
-    // 6. Meanwhile, the Recent cursor R1 (even omitting enableRanking) IS still held.
-    xhrRequest('POST', url, followingBody({ cursor: `${prefix}-R1` }));
-    expect(counts().send).toBe(6);
-    expect(pace.held).toEqual(['catch-up']);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(7);
-  });
-
-  it('does not re-arm a passed Catch-up stop when the feature restarts on the same Home visit', () => {
-    const pace = trackPace();
-    const prefix = `restart-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
-    const page2 = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Reader presses "show older posts".
-    send(events.paceRelease);
-    expect(counts().send).toBe(2);
-    deliver(page2, followingPage([MARK - 10 * MINUTE], `${prefix}-2`));
-
-    // Feature restarts without leaving Home (e.g. toggling dimSeen): cleanup sends 0, start re-arms.
-    send(events.catchUp, { boundary: 0 });
-    armCatchUp();
-    send(events.catchUp, { reached: true });
-
-    // Next Bottom request must NOT stop again during this Home visit.
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-2` }));
-    expect(counts().send).toBe(3);
-    expect(pace.held).toEqual(['catch-up']);
-  });
-
-  it('holds nothing for Catch-up if reading: true has never arrived', () => {
-    const pace = trackPace();
-    const prefix = `noread-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    send(events.catchUp, { boundary: MARK });
-
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
-    xhrRequest('POST', url, followingBody({ enableRanking: false, cursor: `${prefix}-1` }));
-    expect(counts().send).toBe(2);
-    expect(pace.held).toEqual([]);
-  });
-
-  it('does not let an inferred Popular pagination request strand a held Recent request', () => {
-    const pace = trackPace();
-    const prefix = `pop-strand-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    send(events.catchUp, { boundary: MARK });
-    send(events.catchUp, { reading: true });
-
-    // Popular supplies cursor P1; Recent reaches the mark and holds R1.
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: true })),
-      followingPage([MARK - MINUTE], `${prefix}-P1`),
-    );
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-R1`),
-    );
-    const heldRecent = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-R1` }),
-    );
-    expect(counts().send).toBe(2);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // An inferred Popular pagination request carrying P1 (no enableRanking) goes through and must
-    // NOT hide the pill or strand the held Recent request.
-    xhrRequest('POST', url, followingBody({ cursor: `${prefix}-P1` }));
-    expect(counts().send).toBe(3);
-    expect(pace.cleared()).toBe(0);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(4);
-    expect(xhrSend.mock.contexts[3]).toBe(heldRecent);
-    expect(pace.cleared()).toBe(1);
-  });
-
-  it('never announces paceHeld before abort registration when Popular precedes a Recent hold', () => {
-    const pace = trackPace();
-    const prefix = `abort-window-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    armCatchUp();
-
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
-    const first = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // A Popular request runs while first is held: it must NOT hide the pill or cause a spurious
-    // paceHeld before holdXhr when a second Recent request arrives.
-    xhrRequest('POST', url, followingBody({ enableRanking: true }));
-    expect(counts().send).toBe(2);
-    expect(pace.cleared()).toBe(0);
-
-    const second = new XMLHttpRequest();
-    second.open('POST', url);
-    let spuriousHeld = 0;
-    const abortScope = new AbortController();
-    receive(
-      events.paceHeld,
-      () => {
-        spuriousHeld++;
-        second.abort();
-      },
-      abortScope.signal,
-    );
-    second.send(followingBody({ enableRanking: false, cursor: `${prefix}-1` }));
-    abortScope.abort();
-    expect(spuriousHeld).toBe(0);
-
-    // Release both first and second (neither aborted); then start fresh, run Popular, and verify
-    // aborting a newly-held Recent request inside paceHeld still drops it cleanly.
-    send(events.paceRelease);
-    expect(counts().send).toBe(4);
-    expect(xhrSend.mock.contexts.slice(2, 4)).toEqual([first, second]);
-
-    history.pushState(null, '', '/explore');
-    history.pushState(null, '', '/home');
-    armCatchUp();
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-2`),
-    );
-    xhrRequest('POST', url, followingBody({ enableRanking: true }));
-    const sentBefore = counts().send;
-
-    const third = new XMLHttpRequest();
-    third.open('POST', url);
-    const thirdScope = new AbortController();
-    receive(events.paceHeld, () => third.abort(), thirdScope.signal);
-    third.send(followingBody({ enableRanking: false, cursor: `${prefix}-2` }));
-    thirdScope.abort();
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(sentBefore);
-  });
-
-  it('releases the Catch-up hold immediately on reading: false without passing the mark, and stops again on return', () => {
-    const pace = trackPace();
-    const prefix = `leave-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    send(events.catchUp, { boundary: MARK });
-    send(events.catchUp, { reading: true });
-
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
-    const first = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Reader switches to For you / list / Popular: held request is released once, pill clears,
-    // and the mark is NOT marked passed.
-    send(events.catchUp, { reading: false });
-    expect(counts().send).toBe(2);
-    expect(xhrSend.mock.contexts[1]).toBe(first);
-    expect(pace.cleared()).toBe(1);
-
-    // While off Following (Recent), another Following request is not held.
-    const whileAway = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    expect(counts().send).toBe(3);
-    deliver(whileAway, followingPage([MARK - 5 * MINUTE], `${prefix}-2`));
-
-    // Returning to Following (Recent): next eligible request holds again and shows the pill.
-    send(events.catchUp, { reading: true });
-    const afterReturn = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-2` }),
-    );
-    expect(counts().send).toBe(3);
-    expect(pace.held).toEqual(['catch-up', 'catch-up']);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(4);
-    expect(xhrSend.mock.contexts[3]).toBe(afterReturn);
-    expect(pace.cleared()).toBe(2);
-  });
-
-  it('releases ordinary pacing holds on any config update even when the surface stays paced, while keeping Catch-up holds', () => {
+  it('releases ordinary pacing holds on any config update even when the surface stays paced', () => {
     setConfig({ pace: ['timeline'] });
     const pace = trackPace();
 
@@ -1761,69 +991,6 @@ describe('catch-up stop at the mark', () => {
     setConfig({ pace: ['timeline'], markdown: true });
     expect(counts().send).toBe(sent + 1);
     expect(xhrSend.mock.contexts[sent]).toBe(heldForYou);
-    expect(pace.cleared()).toBe(1);
-
-    // A Catch-up hold survives an unrelated config update.
-    const prefix = `cfg-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    send(events.catchUp, { boundary: MARK });
-    send(events.catchUp, { reading: true });
-    deliver(
-      xhrRequest('POST', url, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-1`),
-    );
-    const heldCatchUp = xhrRequest(
-      'POST',
-      url,
-      followingBody({ enableRanking: false, cursor: `${prefix}-1` }),
-    );
-    const beforeCfg = counts().send;
-    expect(pace.held).toEqual(['timeline', 'catch-up']);
-
-    setConfig({ pace: ['timeline'], markdown: false });
-    expect(counts().send).toBe(beforeCfg); // Catch-up hold survives.
-    expect(pace.cleared()).toBe(1);
-
-    send(events.paceRelease);
-    expect(counts().send).toBe(beforeCfg + 1);
-    expect(xhrSend.mock.contexts[beforeCfg]).toBe(heldCatchUp);
-    expect(pace.cleared()).toBe(2);
-  });
-
-  it('releases both a lingering For you pacing hold and a Catch-up hold on one unscoped pill press (intended)', () => {
-    // Existing, accepted behavior of the pacing pill: one press releases everything currently held
-    // (just as a Following load already queues behind a held For you load and one press sends both).
-    setConfig({ pace: ['timeline'] });
-    const pace = trackPace();
-    const prefix = `unscoped-${++cursorRun}`;
-    const followingUrl = graphqlUrl('HomeLatestTimeline');
-    send(events.catchUp, { boundary: MARK });
-    send(events.catchUp, { reading: false });
-
-    // On For you, pacer hits the limit and holds a For you request.
-    const { nextCursor, sent } = exhaustPacer();
-    const heldForYou = xhrRequest('POST', graphqlUrl('HomeTimeline'), pageBody(nextCursor));
-    expect(counts().send).toBe(sent);
-    expect(pace.held).toEqual(['timeline']);
-
-    // Reader switches to Following without pressing; Following reaches the mark and holds too.
-    send(events.catchUp, { reading: true });
-    deliver(
-      xhrRequest('POST', followingUrl, followingBody({ enableRanking: false })),
-      followingPage([MARK - MINUTE], `${prefix}-f1`),
-    );
-    const heldFollowing = xhrRequest(
-      'POST',
-      followingUrl,
-      followingBody({ enableRanking: false, cursor: `${prefix}-f1` }),
-    );
-    expect(counts().send).toBe(sent + 1);
-    expect(pace.held).toEqual(['timeline', 'catch-up']);
-
-    // One unscoped press releases both requests once.
-    send(events.paceRelease);
-    expect(counts().send).toBe(sent + 3);
-    expect(xhrSend.mock.contexts.slice(sent + 1, sent + 3)).toEqual([heldForYou, heldFollowing]);
     expect(pace.cleared()).toBe(1);
   });
 
@@ -2202,53 +1369,6 @@ describe('reply view holds loading at once', () => {
     expect(sent).toBeGreaterThan(0);
     send(events.paceRelease);
     expect(counts().send).toBe(beforeFalse + 1);
-
-    // Case 4: turning replyView off never releases a Catch-up hold.
-    setConfig({ pace: [] });
-    const mark = Date.parse('2026-12-20T12:00:00Z');
-    const idAt = (ms: number) => String((BigInt(ms - 1288834974657) << 22n) + 999n);
-    const followingUrl = graphqlUrl('HomeLatestTimeline');
-    send(events.catchUp, { boundary: mark });
-    send(events.catchUp, { reading: true });
-    deliver(
-      xhrRequest(
-        'POST',
-        followingUrl,
-        JSON.stringify({ variables: { count: 20, enableRanking: false }, queryId: 'qid' }),
-      ),
-      {
-        data: {
-          entries: [
-            {
-              entryId: `tweet-${idAt(mark - 60_000)}`,
-              content: {
-                itemContent: { tweet_results: { result: sampleTweet(idAt(mark - 60_000)) } },
-              },
-            },
-            bottomCursor(`${prefix}-cu`),
-          ],
-        },
-      },
-    );
-    const beforeCatchUp = counts().send;
-    const heldCatchUp = xhrRequest(
-      'POST',
-      followingUrl,
-      JSON.stringify({
-        variables: { count: 20, enableRanking: false, cursor: `${prefix}-cu` },
-        queryId: 'qid',
-      }),
-    );
-    expect(counts().send).toBe(beforeCatchUp);
-
-    send(events.replyView, true);
-    send(events.replyView, false);
-    expect(counts().send).toBe(beforeCatchUp); // Catch-up hold untouched.
-
-    send(events.paceRelease, 'catch-up');
-    expect(counts().send).toBe(beforeCatchUp + 1);
-    expect(xhrSend.mock.contexts[beforeCatchUp]).toBe(heldCatchUp);
-    send(events.catchUp, { boundary: 0 });
   });
 
   it('drops aborted reply-view holds, clears state on navigation, and keeps surviving holds up', () => {
@@ -2869,136 +1989,6 @@ describe('Following sort-menu override (old client)', () => {
     });
   });
 
-  it('stands Catch-up stop down for the rest of the page load on a Popular pick, even after picking Recent and a Recent first page', () => {
-    history.replaceState(null, '', '/home');
-    setConfig({ followingRecent: true });
-    send(events.catchUp, { boundary: 1_700_000_000_000 });
-    send(events.catchUp, { reading: true });
-    const pace = trackPace();
-
-    const prefix = `override-mix-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    const makeResponse = (cursor: string) => ({
-      data: {
-        home: {
-          home_timeline_urt: {
-            instructions: [
-              {
-                type: 'TimelineAddEntries',
-                entries: [
-                  {
-                    entryId: 'tweet-1',
-                    content: {
-                      __typename: 'TimelineTimelineItem',
-                      itemContent: {
-                        tweet_results: {
-                          result: {
-                            ...sampleTweet('1'),
-                            legacy: {
-                              full_text: 'older',
-                              created_at: 'Mon Jan 01 00:00:00 +0000 2023',
-                              conversation_id_str: '1',
-                            },
-                          },
-                        },
-                      },
-                    },
-                  },
-                  { entryId: 'cursor-bottom', content: bottomCursor(cursor) },
-                ],
-              },
-            ],
-          },
-        },
-      },
-    });
-
-    // Page 1 arrives in Recent order and crosses the Catch-up boundary.
-    deliver(
-      xhrRequest(
-        'POST',
-        url,
-        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
-      ),
-      makeResponse(`${prefix}-b1`),
-    );
-
-    // Next page is held for Catch-up's stop.
-    xhrRequest(
-      'POST',
-      url,
-      JSON.stringify({ variables: { count: 20, cursor: `${prefix}-b1` }, queryId: 'qid' }),
-    );
-    expect(counts().send).toBe(1);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Reader picks Popular: the held Catch-up request releases immediately (once), and a further
-    // cursor request omitting enableRanking is NOT held.
-    send(events.followingOverride, true);
-    expect(counts().send).toBe(2);
-    expect(pace.cleared()).toBe(1);
-
-    deliver(
-      xhrRequest(
-        'POST',
-        url,
-        JSON.stringify({ variables: { count: 20, cursor: `${prefix}-b1` }, queryId: 'qid' }),
-      ),
-      makeResponse(`${prefix}-b2`),
-    );
-    expect(counts().send).toBe(3);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Reader picks Recent again and a fresh Recent first page arrives (rewritten to enableRanking:
-    // false): Catch-up stays off for the rest of this page load (no entries noted, no stop hold).
-    send(events.followingOverride, false);
-    deliver(
-      xhrRequest(
-        'POST',
-        url,
-        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
-      ),
-      makeResponse(`${prefix}-b3`),
-    );
-    expect(JSON.parse(String(xhrSend.mock.calls[3]?.[0])).variables.enableRanking).toBe(false);
-
-    xhrRequest(
-      'POST',
-      url,
-      JSON.stringify({
-        variables: { count: 20, cursor: `${prefix}-b3`, enableRanking: true },
-        queryId: 'qid',
-      }),
-    );
-    expect(counts().send).toBe(5);
-    expect(pace.held).toEqual(['catch-up']);
-
-    // Navigating away and back to Home in the same page load still does not re-arm Catch-up.
-    history.pushState(null, '', '/explore');
-    history.pushState(null, '', '/home');
-    send(events.catchUp, { boundary: 1_700_000_000_000 });
-    send(events.catchUp, { reading: true });
-    deliver(
-      xhrRequest(
-        'POST',
-        url,
-        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
-      ),
-      makeResponse(`${prefix}-b4`),
-    );
-    xhrRequest(
-      'POST',
-      url,
-      JSON.stringify({
-        variables: { count: 20, cursor: `${prefix}-b4`, enableRanking: true },
-        queryId: 'qid',
-      }),
-    );
-    expect(counts().send).toBe(7);
-    expect(pace.held).toEqual(['catch-up']);
-    history.replaceState(null, '', '/');
-  });
-
   it('keeps the Popular override across a cached startup config with followingRecent: false and clears only on loaded settings', () => {
     setConfig({ followingRecent: true });
     send(events.followingOverride, true);
@@ -3028,72 +2018,6 @@ describe('Following sort-menu override (old client)', () => {
       JSON.parse(new URL(String(xhrOpen.mock.calls[1]?.[1])).searchParams.get('variables') ?? '{}')
         .enableRanking,
     ).toBe(false);
-  });
-
-  it('lets Catch-up stop stand down when Popular override leaves enableRanking true', () => {
-    history.replaceState(null, '', '/home');
-    setConfig({ followingRecent: true });
-    send(events.catchUp, { boundary: 1_700_000_000_000 });
-    send(events.catchUp, { reading: true });
-    send(events.followingOverride, true);
-    const pace = trackPace();
-
-    const prefix = `override-cu-${++cursorRun}`;
-    const url = graphqlUrl('HomeLatestTimeline');
-    deliver(
-      xhrRequest(
-        'POST',
-        url,
-        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
-      ),
-      {
-        data: {
-          home: {
-            home_timeline_urt: {
-              instructions: [
-                {
-                  type: 'TimelineAddEntries',
-                  entries: [
-                    {
-                      entryId: 'tweet-1',
-                      content: {
-                        __typename: 'TimelineTimelineItem',
-                        itemContent: {
-                          tweet_results: {
-                            result: {
-                              ...sampleTweet('1'),
-                              legacy: {
-                                full_text: 'older',
-                                created_at: 'Mon Jan 01 00:00:00 +0000 2023',
-                                conversation_id_str: '1',
-                              },
-                            },
-                          },
-                        },
-                      },
-                    },
-                    { entryId: 'cursor-bottom', content: bottomCursor(`${prefix}-b1`) },
-                  ],
-                },
-              ],
-            },
-          },
-        },
-      },
-    );
-
-    // Next page goes straight through unheld because the feed is Popular, not Recent.
-    xhrRequest(
-      'POST',
-      url,
-      JSON.stringify({
-        variables: { count: 20, cursor: `${prefix}-b1`, enableRanking: true },
-        queryId: 'qid',
-      }),
-    );
-    expect(counts().send).toBe(2);
-    expect(pace.held).toEqual([]);
-    history.replaceState(null, '', '/');
   });
 
   it('survives a reload of the page script via sessionStorage on the old client', async () => {

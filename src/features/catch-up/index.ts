@@ -1,10 +1,4 @@
-import {
-  type CatchUpMessage,
-  events,
-  readFollowingPopularOverride,
-  receive,
-  send,
-} from '../../core/bridge.ts';
+import { events, readFollowingPopularOverride, receive } from '../../core/bridge.ts';
 import { meet, setEarlyMarker } from '../../core/early.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { entryTime, followingOrder, getTweet } from '../../core/tweets.ts';
@@ -61,26 +55,9 @@ export default defineFeature({
   name: 'Catch-up',
   description: 'Marks where you left off in Following, so you know when you’re caught up.',
   default: false,
-  // The stop option holds X's next-page request, which is old-client only for now.
-  newClient: ['dimSeen'],
-  keywords: [
-    'last read',
-    'left off',
-    'new posts',
-    'seen',
-    'unread',
-    'stop',
-    'pause',
-    'older posts',
-  ],
+  newClient: true,
+  keywords: ['last read', 'left off', 'new posts', 'seen', 'unread'],
   options: {
-    stop: {
-      type: 'toggle',
-      default: true,
-      label: 'Stop at where you left off',
-      description:
-        'Waits to load older posts once you’ve reached your last visit, until you ask for them.',
-    },
     dimSeen: { type: 'toggle', default: false, label: 'Dim posts you’ve already seen' },
   },
   run(ctx) {
@@ -90,7 +67,7 @@ export default defineFeature({
     let seenUntil = 0;
     /** When you were last reading Following, persisted. */
     let lastRead = 0;
-    /** seenUntil and lastRead as they were when you arrived; the divider and stop mark use these. */
+    /** seenUntil and lastRead as they were when you arrived; the divider uses these. */
     let boundary = 0;
     let boundaryRead = 0;
     /**
@@ -102,8 +79,6 @@ export default defineFeature({
     let markerHref: string | undefined;
     let onHome = false;
     let visit = 0;
-    let notifiedReached = false;
-    let lastReading: boolean | undefined;
     // Old client only: once a Popular pick has been made on this page load, Catch-up stands down
     // for the rest of the load (no in-page resume even if the reader picks Recent again without
     // reloading: they get Recent posts with no divider until their next page load).
@@ -112,18 +87,6 @@ export default defineFeature({
     let checkQueued = false;
 
     const reading = () => isFollowingRecent() && !stoodDown;
-
-    const notifyPage = (message: CatchUpMessage) => {
-      if (ctx.options.stop) send(events.catchUp, message);
-    };
-
-    const syncReading = () => {
-      if (!onHome || !boundary) return;
-      const active = reading();
-      if (active === lastReading) return;
-      lastReading = active;
-      notifyPage({ reading: active });
-    };
 
     const save = () => {
       saveTimer ??= setTimeout(() => {
@@ -233,7 +196,7 @@ export default defineFeature({
     const checkOld = (cell: HTMLElement) => {
       const id = page.idOf(cell);
       const time = id ? entryTime(id) : undefined;
-      // Leave promoted posts untouched: never dim them, mark them, or let an old ad trip the stop.
+      // Leave promoted posts untouched: never dim them, mark them, or count them.
       if (!onHome || !id || !time || isAd(cell, id) || !reading()) return clear(cell);
 
       cell.dataset.elevenTime = String(time);
@@ -242,12 +205,6 @@ export default defineFeature({
         delete cell.dataset.elevenSeen;
         delete cell.dataset.elevenMarker;
         return;
-      }
-      // Also tell the page script from the DOM: returning to Home can show cached posts without a
-      // fresh page-1 response. Sent at most once per visit; ignored if the reader already moved on.
-      if (!notifiedReached) {
-        notifiedReached = true;
-        notifyPage({ reached: true });
       }
       cell.dataset.elevenSeen = '';
       // The divider sits above the first seen post, and only when something new is above it.
@@ -392,7 +349,6 @@ export default defineFeature({
     };
 
     const checkAll = () => {
-      syncReading();
       if (isNew) return checkNew();
       for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) checkOld(cell);
     };
@@ -426,7 +382,7 @@ export default defineFeature({
     };
 
     // Home tabs switch without changing URL or necessarily making a request (cached tabs), so
-    // watch aria-selected to keep Catch-up's pill and markers tied to Following (Recent order).
+    // watch aria-selected to keep Catch-up's markers tied to Following (Recent order).
     const tabObserver = new MutationObserver(checkAll);
 
     const loaded = chrome.storage.local.get(STORAGE_KEY).then((data) => {
@@ -438,21 +394,17 @@ export default defineFeature({
     ctx.onRoute(async (route) => {
       const current = ++visit;
       onHome = route.name === 'home';
-      notifiedReached = false;
-      lastReading = undefined;
       markerId = undefined;
       markerHref = undefined;
       if (!onHome) {
-        notifyPage({ boundary: 0 });
         checkAll();
         return;
       }
       await loaded;
       if (ctx.signal.aborted || current !== visit) return;
-      // Each arrival on Home is a new visit: the divider and stop mark move to what you'd seen by now.
+      // Each arrival on Home is a new visit: the divider moves to what you'd seen by now.
       boundary = seenUntil;
       boundaryRead = lastRead;
-      notifyPage({ boundary });
       checkAll();
     });
     ctx.onData(checkAll);
@@ -489,7 +441,6 @@ export default defineFeature({
     }
 
     return () => {
-      notifyPage({ boundary: 0 });
       tabObserver.disconnect();
       stateObserver.disconnect();
       rootObserver.disconnect();

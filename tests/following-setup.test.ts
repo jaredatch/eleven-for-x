@@ -133,7 +133,6 @@ describe('Catch up with people you follow setup block', () => {
         'catch-up': { on: true },
       },
     });
-    expect(engine.getSettings().features['catch-up']?.options.stop).toBe(true);
     expect(engine.getSettings().features.following?.options.hideForYou).toBe(false);
 
     // The rows below update immediately as the reader watches.
@@ -141,8 +140,7 @@ describe('Catch up with people you follow setup block', () => {
     expect(control('following.sort|recent')?.getAttribute('aria-checked')).toBe('true');
     expect(control<HTMLInputElement>('following.hideForYou')?.checked).toBe(false);
     expect(control<HTMLInputElement>('catch-up')?.checked).toBe(true);
-    expect(control<HTMLInputElement>('catch-up.stop')?.checked).toBe(true);
-    expect(control('catch-up.stop')?.closest('.row')?.classList.contains('dim')).toBe(false);
+    expect(control('catch-up.dimSeen')?.closest('.row')?.classList.contains('dim')).toBe(false);
 
     // The block itself says so and shows no button.
     const block = firstBlock();
@@ -249,7 +247,7 @@ describe('Catch up with people you follow setup block', () => {
     const { engine } = await openHome({
       features: {
         following: { opts: { sort: 'recent' } },
-        'catch-up': { opts: { stop: false } },
+        'catch-up': { opts: { dimSeen: true } },
         bots: { on: false },
       },
     });
@@ -259,7 +257,7 @@ describe('Catch up with people you follow setup block', () => {
     expect(engine.getStored()).toEqual({
       features: {
         following: { opts: { open: true, sort: 'recent' } },
-        'catch-up': { on: true, opts: { stop: false } },
+        'catch-up': { on: true, opts: { dimSeen: true } },
         bots: { on: false },
       },
     });
@@ -348,7 +346,7 @@ describe('Catch up with people you follow setup block', () => {
     expect(control<HTMLButtonElement>('following-setup')?.disabled).toBe(true);
   });
 
-  it('works on the new client now that Following and Catch-up run there, while Catch-up stop stays disabled', async () => {
+  it('works on the new client now that Following and Catch-up run there', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
     await openHome();
@@ -357,16 +355,11 @@ describe('Catch up with people you follow setup block', () => {
     expect(button?.disabled).toBe(false);
     expect(control<HTMLInputElement>('catch-up')?.disabled).toBe(false);
     expect(control<HTMLInputElement>('catch-up.dimSeen')?.disabled).toBe(false);
-    expect(control<HTMLInputElement>('catch-up.stop')?.disabled).toBe(true);
-    expect(control<HTMLInputElement>('catch-up.stop')?.checked).toBe(false);
-    expect(control('catch-up.stop')?.closest('.row')?.textContent).toContain(NOT_HERE);
 
     button?.click();
     expect(firstBlock().querySelector('button')).toBeNull();
     expect(firstBlock().querySelector('.muted')?.textContent).toBe('All set');
     expect(control<HTMLInputElement>('catch-up')?.checked).toBe(true);
-    expect(control<HTMLInputElement>('catch-up.stop')?.disabled).toBe(true);
-    expect(control<HTMLInputElement>('catch-up.stop')?.checked).toBe(false);
     expect(control('page|home')?.textContent).toContain(
       'Following first · Recent order · Catch-up on',
     );

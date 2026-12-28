@@ -1,9 +1,9 @@
-import { events, type HoldKind, receive, send } from '../core/bridge.ts';
+import { events, type PacedSurface, receive, send } from '../core/bridge.ts';
 import { h } from '../core/dom.ts';
 
-// The other half of page/pace.ts: when X's next page is held (for burst pacing or Catch-up's
-// mark), a pill at the bottom of the window lets the reader ask for it. Lives in its own shadow
-// root on <body>, outside X's React tree.
+// The other half of page/pace.ts: when X's next page is held, a pill at the bottom of the
+// window lets the reader ask for it. Lives in its own shadow root on <body>, outside X's React
+// tree.
 
 const css = `
   button {
@@ -26,18 +26,10 @@ const css = `
   button:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 `;
 
-const labels: Record<HoldKind, string> = {
+const labels: Record<PacedSurface, string> = {
   replies: 'Show more replies',
   timeline: 'Show more posts',
   search: 'Show more results',
-  'catch-up': 'You’re caught up · show older posts',
-};
-
-const titles: Record<HoldKind, string> = {
-  replies: 'Eleven paused loading so X doesn’t see a burst of requests',
-  timeline: 'Eleven paused loading so X doesn’t see a burst of requests',
-  search: 'Eleven paused loading so X doesn’t see a burst of requests',
-  'catch-up': 'Eleven paused loading at where you left off',
 };
 
 let host: HTMLElement | undefined;
@@ -47,7 +39,7 @@ function hide() {
   host = undefined;
 }
 
-function show(kind: HoldKind) {
+function show(surface: PacedSurface) {
   hide();
   const style = h('style');
   style.textContent = css;
@@ -55,13 +47,13 @@ function show(kind: HoldKind) {
     'button',
     {
       type: 'button',
-      title: titles[kind] ?? titles.timeline,
+      title: 'Eleven paused loading so X doesn’t see a burst of requests',
       onClick: () => {
         hide();
         send(events.paceRelease);
       },
     },
-    labels[kind] ?? labels.timeline,
+    labels[surface] ?? labels.timeline,
   );
   host = h('div', { id: 'eleven-pace-host' });
   host.attachShadow({ mode: 'open' }).append(style, button);
@@ -69,7 +61,7 @@ function show(kind: HoldKind) {
 }
 
 export function startPacePill(signal?: AbortSignal) {
-  receive<HoldKind>(events.paceHeld, show, signal);
+  receive<PacedSurface>(events.paceHeld, show, signal);
   receive(events.paceCleared, hide, signal);
   signal?.addEventListener('abort', hide, { once: true });
 }

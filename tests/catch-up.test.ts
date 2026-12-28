@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type CatchUpMessage, events, receive, send } from '../src/core/bridge.ts';
+import { events, send } from '../src/core/bridge.ts';
 import { clearAside, release, releaseAll, setAside, treat } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
 import { type FeatureContext, stateOn, supports } from '../src/core/feature.ts';
@@ -32,20 +32,17 @@ function mountFollowingPage(tweetIds: string[]) {
     </div>`;
 }
 
-describe('catch-up stop option', () => {
-  let scope = new AbortController();
-  let messages: CatchUpMessage[] = [];
+describe('catch-up on X’s old client', () => {
   let routeCb: ((route: Route) => void) | undefined;
   let dataCb: (() => void) | undefined;
   let cleanup: (() => void) | undefined;
 
-  const start = (stop: boolean) => {
+  const start = (dimSeen = false) => {
     const controller = new AbortController();
     const ctx: FeatureContext<{
-      stop: { type: 'toggle'; default: true; label: string };
       dimSeen: { type: 'toggle'; default: false; label: string };
     }> = {
-      options: { stop, dimSeen: false },
+      options: { dimSeen },
       signal: controller.signal,
       watch(selector, cb) {
         for (const el of document.querySelectorAll<HTMLElement>(selector)) cb(el);
@@ -66,8 +63,6 @@ describe('catch-up stop option', () => {
   };
 
   beforeEach(() => {
-    scope = new AbortController();
-    messages = [];
     routeCb = undefined;
     dataCb = undefined;
     cleanup = undefined;
@@ -79,99 +74,36 @@ describe('catch-up stop option', () => {
         disconnect() {}
       },
     );
-    receive<CatchUpMessage>(events.catchUp, (msg) => messages.push(msg), scope.signal);
     setFollowingOrder('recent');
   });
 
   afterEach(() => {
     cleanup?.();
-    scope.abort();
     vi.unstubAllGlobals();
     document.body.replaceChildren();
     (chrome.storage.local as unknown as { clear(): void }).clear();
   });
 
-  it('defaults stop to on and never enables ordinary pacing on Following', () => {
-    expect(catchUp.options?.stop.default).toBe(true);
+  it('never enables ordinary pacing on Following', () => {
     expect(catchUp.page).toBeUndefined();
   });
 
-  it('sends the mark on Home arrival, reports cached seen posts once, and clears on leave or stop', async () => {
+  it('clears and restores markers when switching Home tabs or Following sort order', async () => {
     await chrome.storage.local.set({
       catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
     });
     addEntries([
-      { time: 1_700_000_060_000, ids: ['501'] },
-      { time: 1_699_999_900_000, ids: ['502'] },
-      { time: 1_699_999_800_000, ids: ['503'] },
+      { time: 1_700_000_060_000, ids: ['701'] },
+      { time: 1_699_999_900_000, ids: ['702'] },
     ]);
-    mountFollowingPage(['501', '502', '503']);
+    mountFollowingPage(['701', '702']);
 
     start(true);
     await settled();
-
-    // Mark sent once on Home arrival, reading state reported, and DOM reach reported at most once.
-    expect(messages).toEqual([
-      { boundary: 1_700_000_000_000 },
-      { reading: true },
-      { reached: true },
-    ]);
-
-    // Additional data checks during the same visit do not re-send reached or reading.
-    dataCb?.();
-    expect(messages).toEqual([
-      { boundary: 1_700_000_000_000 },
-      { reading: true },
-      { reached: true },
-    ]);
-
-    // Leaving Home clears the mark.
-    routeCb?.({ name: 'explore', path: '/explore' });
-    expect(messages.at(-1)).toEqual({ boundary: 0 });
-
-    // Stopping also clears.
-    routeCb?.({ name: 'home', path: '/home' });
-    await settled();
-    expect(messages.slice(-3)).toEqual([
-      { boundary: 1_700_000_000_000 },
-      { reading: true },
-      { reached: true },
-    ]);
-
-    cleanup?.();
-    cleanup = undefined;
-    expect(messages.at(-1)).toEqual({ boundary: 0 });
-  });
-
-  it('sends boundary 0 on a first visit (no saved mark) and sends nothing when stop is off', async () => {
-    mountFollowingPage(['601']);
-    addEntries([{ time: 1_700_000_000_000, ids: ['601'] }]);
-
-    start(true);
-    await settled();
-    expect(messages).toEqual([{ boundary: 0 }]);
-
-    cleanup?.();
-    cleanup = undefined;
-    messages = [];
-
-    await chrome.storage.local.set({
-      catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
-    });
-    start(false);
-    await settled();
-    expect(messages).toEqual([]);
-  });
-
-  it('reports reading changes when switching Home tabs or Following sort order', async () => {
-    await chrome.storage.local.set({
-      catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
-    });
-    mountFollowingPage(['701']);
-
-    start(true);
-    await settled();
-    expect(messages).toEqual([{ boundary: 1_700_000_000_000 }, { reading: true }]);
+    const seenCell = () =>
+      document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]')[1];
+    expect(seenCell()?.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(seenCell()?.dataset.elevenSeen).toBe('');
 
     const tabs = document.querySelectorAll<HTMLElement>('[role="tab"]');
     const [forYou, following] = [tabs[0], tabs[1]];
@@ -179,25 +111,30 @@ describe('catch-up stop option', () => {
     forYou?.setAttribute('aria-selected', 'true');
     following?.setAttribute('aria-selected', 'false');
     await settled();
-    expect(messages.at(-1)).toEqual({ reading: false });
+    expect(seenCell()?.dataset.elevenMarker).toBeUndefined();
+    expect(seenCell()?.dataset.elevenSeen).toBeUndefined();
 
     // Switch back to Following tab.
     forYou?.setAttribute('aria-selected', 'false');
     following?.setAttribute('aria-selected', 'true');
     await settled();
-    expect(messages.at(-1)).toEqual({ reading: true });
+    expect(seenCell()?.dataset.elevenMarker).toMatch(/^You’re caught up/);
 
     // Switch Following to Popular order and back to Recent.
     setFollowingOrder('popular');
     dataCb?.();
-    expect(messages.at(-1)).toEqual({ reading: false });
+    expect(seenCell()?.dataset.elevenMarker).toBeUndefined();
 
     setFollowingOrder('recent');
     dataCb?.();
-    expect(messages.at(-1)).toEqual({ reading: true });
+    expect(seenCell()?.dataset.elevenMarker).toMatch(/^You’re caught up/);
+
+    // Leaving Home clears the markers.
+    routeCb?.({ name: 'explore', path: '/explore' });
+    expect(seenCell()?.dataset.elevenMarker).toBeUndefined();
   });
 
-  it('ignores promoted posts for reached, seen dimming, and the Catch-up divider', async () => {
+  it('ignores promoted posts for seen dimming and the Catch-up divider', async () => {
     await chrome.storage.local.set({
       catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
     });
@@ -213,13 +150,12 @@ describe('catch-up stop option', () => {
       { time: 1_699_999_800_000, ids: ['803'] },
     ]);
 
-    // First mount only the new post and the old promoted post: must NOT trigger reached or divider.
+    // First mount only the new post and the old promoted post: must NOT mark or dim the ad.
     mountFollowingPage(['801', '802']);
-    start(true);
+    start();
     await settled();
 
     const cells1 = document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]');
-    expect(messages.some((m) => 'reached' in m)).toBe(false);
     expect(cells1[1]?.dataset.elevenTime).toBeUndefined();
     expect(cells1[1]?.dataset.elevenSeen).toBeUndefined();
     expect(cells1[1]?.dataset.elevenMarker).toBeUndefined();
@@ -227,15 +163,13 @@ describe('catch-up stop option', () => {
     // Now mount a real seen post after the ad: divider walks past the ad and sits on 803, not 802.
     cleanup?.();
     cleanup = undefined;
-    messages = [];
     mountFollowingPage(['801', '802', '803']);
-    start(true);
+    start();
     await settled();
 
     const cells2 = document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]');
     expect(cells2[1]?.dataset.elevenMarker).toBeUndefined();
     expect(cells2[2]?.dataset.elevenMarker).toMatch(/^You’re caught up/);
-    expect(messages.filter((m) => 'reached' in m)).toHaveLength(1);
   });
 
   it('keeps old-client marking per cell within its own siblings and leaves marked cells alone when later cells mount', async () => {
@@ -266,7 +200,7 @@ describe('catch-up stop option', () => {
 
     const controller = new AbortController();
     const stopFeature = catchUp.run?.({
-      options: { stop: true, dimSeen: false },
+      options: { dimSeen: false },
       signal: controller.signal,
       watch: (selector, cb) => watch(selector, cb, controller.signal),
       onRoute(cb) {
@@ -315,8 +249,6 @@ describe('catch-up stop option', () => {
 
 describe('catch-up on X’s new client', () => {
   const BOUNDARY = 1_700_000_000_000;
-  let scope = new AbortController();
-  let messages: CatchUpMessage[] = [];
   let routeCb: ((route: Route) => void) | undefined;
   let dataCb: (() => void) | undefined;
   let cleanup: (() => void) | undefined;
@@ -353,15 +285,15 @@ describe('catch-up on X’s new client', () => {
     const controller = new AbortController();
     const resolved = stateOn(
       catchUp,
-      resolve({ features: { 'catch-up': { on: true, opts: { stop: true, dimSeen } } } }, [catchUp])
-        .features['catch-up']!,
+      resolve({ features: { 'catch-up': { on: true, opts: { dimSeen } } } }, [catchUp]).features[
+        'catch-up'
+      ]!,
       'new',
     );
     const ctx: FeatureContext<{
-      stop: { type: 'toggle'; default: true; label: string };
       dimSeen: { type: 'toggle'; default: false; label: string };
     }> = {
-      options: resolved.options as { stop: boolean; dimSeen: boolean },
+      options: resolved.options as { dimSeen: boolean },
       signal: controller.signal,
       watch: (selector, cb) => watch(selector, cb, controller.signal),
       onRoute(cb) {
@@ -384,8 +316,6 @@ describe('catch-up on X’s new client', () => {
     document.documentElement.classList.add('eleven', 'eleven-catch-up');
     document.documentElement.dataset.elevenClient = 'new';
     document.documentElement.dataset.elevenRoute = 'home';
-    scope = new AbortController();
-    messages = [];
     routeCb = undefined;
     dataCb = undefined;
     cleanup = undefined;
@@ -408,14 +338,12 @@ describe('catch-up on X’s new client', () => {
         }
       },
     );
-    receive<CatchUpMessage>(events.catchUp, (msg) => messages.push(msg), scope.signal);
     setFollowingOrder('recent');
   });
 
   afterEach(() => {
     cleanup?.();
     releaseAll('test');
-    scope.abort();
     vi.unstubAllGlobals();
     setXPage('old');
     document.body.replaceChildren();
@@ -425,21 +353,20 @@ describe('catch-up on X’s new client', () => {
     (chrome.storage.local as unknown as { clear(): void }).clear();
   });
 
-  it('supports dimSeen on the new client and leaves stop off there', () => {
-    expect(catchUp.newClient).toEqual(['dimSeen']);
+  it('supports Catch-up and dimSeen on the new client', () => {
+    expect(catchUp.newClient).toBe(true);
     expect(supports(catchUp, 'new')).toBe(true);
     expect(supports(catchUp, 'new', 'dimSeen')).toBe(true);
-    expect(supports(catchUp, 'new', 'stop')).toBe(false);
     const state = resolve({ features: { 'catch-up': { on: true, opts: { dimSeen: true } } } }, [
       catchUp,
     ]).features['catch-up']!;
     expect(stateOn(catchUp, state, 'new')).toEqual({
       on: true,
-      options: { stop: false, dimSeen: true },
+      options: { dimSeen: true },
     });
   });
 
-  it('marks the first seen post, dims seen posts, and never sends stop messages on the new client', async () => {
+  it('marks the first seen post and dims seen posts on the new client', async () => {
     await chrome.storage.local.set({ catchUp: { seenUntil: BOUNDARY, lastRead: BOUNDARY } });
     addEntries([
       { time: BOUNDARY + 60_000, ids: ['1101'] },
@@ -460,8 +387,6 @@ describe('catch-up on X’s new client', () => {
     expect(p2.dataset.elevenMarker).toMatch(/^You’re caught up · last visit /);
     expect(p3.dataset.elevenSeen).toBe('');
     expect(p3.dataset.elevenMarker).toBeUndefined();
-    // stop is unsupported on the new client so no page-script stop messages are ever sent.
-    expect(messages).toEqual([]);
     // early.ts reserves the marker height for remounts.
     const early = document.querySelector<HTMLStyleElement>('#eleven-early');
     expect(early?.sheet?.cssRules).toHaveLength(1);
@@ -988,7 +913,7 @@ describe.each(['old', 'new'] as const)(
     const startClient = () => {
       const controller = new AbortController();
       const stopFeature = catchUp.run?.({
-        options: { stop: client === 'old', dimSeen: false },
+        options: { dimSeen: false },
         signal: controller.signal,
         watch: (selector, cb) => watch(selector, cb, controller.signal),
         onRoute: (cb) => cb({ name: 'home', path: '/home' }),
@@ -1190,57 +1115,47 @@ describe.each(['old', 'new'] as const)(
 
     if (client === 'old') {
       it('stands down for the rest of the page load on a Popular pick, even after picking Recent and receiving a Recent first page', async () => {
-        const catchUpMessages: CatchUpMessage[] = [];
-        const sub = new AbortController();
-        receive<CatchUpMessage>(events.catchUp, (msg) => catchUpMessages.push(msg), sub.signal);
-        try {
-          const idNew = tid(2301);
-          const idOld = tid(2302);
-          const idLater = tid(2303);
-          const tNew = BOUNDARY + 120_000;
-          const tOld = BOUNDARY - 60_000;
-          const tLater = BOUNDARY + 240_000;
-          const savedBefore = { seenUntil: BOUNDARY, lastRead: BOUNDARY };
-          await chrome.storage.local.set({ catchUp: savedBefore });
-          addEntries([
-            { time: tNew, ids: [idNew] },
-            { time: tOld, ids: [idOld] },
-            { time: tLater, ids: [idLater] },
-          ]);
-          const [pNew, pOld, pLater] = mountPage([idNew, idOld, idLater]);
-          if (!pNew || !pOld || !pLater) throw new Error('missing posts');
+        const idNew = tid(2301);
+        const idOld = tid(2302);
+        const idLater = tid(2303);
+        const tNew = BOUNDARY + 120_000;
+        const tOld = BOUNDARY - 60_000;
+        const tLater = BOUNDARY + 240_000;
+        const savedBefore = { seenUntil: BOUNDARY, lastRead: BOUNDARY };
+        await chrome.storage.local.set({ catchUp: savedBefore });
+        addEntries([
+          { time: tNew, ids: [idNew] },
+          { time: tOld, ids: [idOld] },
+          { time: tLater, ids: [idLater] },
+        ]);
+        const [pNew, pOld, pLater] = mountPage([idNew, idOld, idLater]);
+        if (!pNew || !pOld || !pLater) throw new Error('missing posts');
 
-          startClient();
-          await vi.advanceTimersByTimeAsync(0);
-          expect(pOld.dataset.elevenMarker).toContain('You’re caught up');
-          expect(catchUpMessages).toContainEqual({ reading: true });
+        startClient();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(pOld.dataset.elevenMarker).toContain('You’re caught up');
 
-          // Reader picks Popular in X's menu: Catch-up stands down immediately.
-          send(events.followingOverride, true);
-          expect(catchUpMessages.at(-1)).toEqual({ reading: false });
-          expect(pNew.dataset.elevenTime).toBeUndefined();
-          expect(pOld.dataset.elevenMarker).toBeUndefined();
-          expect(pOld.dataset.elevenSeen).toBeUndefined();
+        // Reader picks Popular in X's menu: Catch-up stands down immediately.
+        send(events.followingOverride, true);
+        expect(pNew.dataset.elevenTime).toBeUndefined();
+        expect(pOld.dataset.elevenMarker).toBeUndefined();
+        expect(pOld.dataset.elevenSeen).toBeUndefined();
 
-          // Scrolling a newer post into view must NOT advance the saved mark while stood down.
-          intersect(pNew, 1, 300);
-          await vi.advanceTimersByTimeAsync(2500);
-          expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
+        // Scrolling a newer post into view must NOT advance the saved mark while stood down.
+        intersect(pNew, 1, 300);
+        await vi.advanceTimersByTimeAsync(2500);
+        expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
 
-          // Reader picks Recent again and new data arrives while ranked cells are still mounted:
-          // Catch-up stays off for the rest of this page load (no divider, no new marks).
-          send(events.followingOverride, false);
-          onDataCb?.();
-          expect(catchUpMessages.at(-1)).toEqual({ reading: false });
-          expect(pNew.dataset.elevenTime).toBeUndefined();
-          expect(pOld.dataset.elevenMarker).toBeUndefined();
-          expect(pOld.dataset.elevenSeen).toBeUndefined();
-          intersect(pLater, 1, 300);
-          await vi.advanceTimersByTimeAsync(2500);
-          expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
-        } finally {
-          sub.abort();
-        }
+        // Reader picks Recent again and new data arrives while ranked cells are still mounted:
+        // Catch-up stays off for the rest of this page load (no divider, no new marks).
+        send(events.followingOverride, false);
+        onDataCb?.();
+        expect(pNew.dataset.elevenTime).toBeUndefined();
+        expect(pOld.dataset.elevenMarker).toBeUndefined();
+        expect(pOld.dataset.elevenSeen).toBeUndefined();
+        intersect(pLater, 1, 300);
+        await vi.advanceTimersByTimeAsync(2500);
+        expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
       });
     }
   },
