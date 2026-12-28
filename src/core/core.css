@@ -59,6 +59,8 @@ html.eleven {
   --eleven-line-height: 41px;
   /* A label strip above a post: 4px, a 19px line of text, 4px, a 1px border. */
   --eleven-tag-height: 28px;
+  /* Catch-up's divider above a post: a 2px border, 10px, a 20px line of text, 10px. */
+  --eleven-marker-height: 42px;
   --eleven-border: rgba(128, 128, 128, 0.25);
   --eleven-post-hover: rgba(128, 128, 128, 0.06);
   --eleven-label-bg: rgba(128, 128, 128, 0.06);
