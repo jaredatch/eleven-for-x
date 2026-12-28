@@ -1,3 +1,4 @@
+import { type CatchUpMessage, events, send } from '../../core/bridge.ts';
 import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { entryTime, followingOrder } from '../../core/tweets.ts';
@@ -28,8 +29,24 @@ export default defineFeature({
   name: 'Catch-up',
   description: 'Marks where you left off in Following, so you know when you’re caught up.',
   default: false,
-  keywords: ['last read', 'left off', 'new posts', 'seen', 'unread'],
+  keywords: [
+    'last read',
+    'left off',
+    'new posts',
+    'seen',
+    'unread',
+    'stop',
+    'pause',
+    'older posts',
+  ],
   options: {
+    stop: {
+      type: 'toggle',
+      default: true,
+      label: 'Stop at where you left off',
+      description:
+        'Waits to load older posts once you’ve reached your last visit, until you ask for them.',
+    },
     dimSeen: { type: 'toggle', default: false, label: 'Dim posts you’ve already seen' },
   },
   run(ctx) {
@@ -37,11 +54,17 @@ export default defineFeature({
     let seenUntil = 0;
     /** When you were last reading Following, persisted. */
     let lastRead = 0;
-    /** seenUntil and lastRead as they were when you arrived; the divider uses these. */
+    /** seenUntil and lastRead as they were when you arrived; the divider and stop mark use these. */
     let boundary = 0;
     let boundaryRead = 0;
     let onHome = false;
+    let visit = 0;
+    let notifiedReached = false;
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const notifyPage = (message: CatchUpMessage) => {
+      if (ctx.options.stop) send(events.catchUp, message);
+    };
 
     const save = () => {
       saveTimer ??= setTimeout(() => {
@@ -85,6 +108,12 @@ export default defineFeature({
         delete cell.dataset.elevenMarker;
         return;
       }
+      // Also tell the page script from the DOM: returning to Home can show cached posts without a
+      // fresh page-1 response. Sent at most once per visit; ignored if the reader already moved on.
+      if (!notifiedReached) {
+        notifiedReached = true;
+        notifyPage({ reached: true });
+      }
       cell.dataset.elevenSeen = '';
       // The divider sits above the first seen post, and only when something new is above it.
       let previous = cell.previousElementSibling as HTMLElement | null;
@@ -108,19 +137,27 @@ export default defineFeature({
     });
 
     ctx.onRoute(async (route) => {
+      const current = ++visit;
       onHome = route.name === 'home';
-      await loaded;
-      // Each arrival on Home is a new visit: the divider moves to what you'd seen by now.
-      if (onHome) {
-        boundary = seenUntil;
-        boundaryRead = lastRead;
+      notifiedReached = false;
+      if (!onHome) {
+        notifyPage({ boundary: 0 });
+        checkAll();
+        return;
       }
+      await loaded;
+      if (ctx.signal.aborted || current !== visit) return;
+      // Each arrival on Home is a new visit: the divider and stop mark move to what you'd seen by now.
+      boundary = seenUntil;
+      boundaryRead = lastRead;
+      notifyPage({ boundary });
       checkAll();
     });
     ctx.onData(checkAll);
     ctx.watch(sel.cell, check);
 
     return () => {
+      notifyPage({ boundary: 0 });
       seen.disconnect();
       if (saveTimer) chrome.storage.local.set({ [STORAGE_KEY]: { seenUntil, lastRead } });
       for (const cell of document.querySelectorAll<HTMLElement>('[data-eleven-time]')) clear(cell);

@@ -273,7 +273,10 @@ export const pages: readonly Page[] = [
           row('following', 'open'),
           { feature: 'following', option: 'sort', next: true },
           row('following', 'hideForYou'),
-          { feature: 'catch-up', children: [row('catch-up', 'dimSeen')] },
+          {
+            feature: 'catch-up',
+            children: [row('catch-up', 'stop'), row('catch-up', 'dimSeen')],
+          },
         ],
       },
       { title: 'For you', items: [row('why')] },
