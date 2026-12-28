@@ -6,12 +6,18 @@ html.eleven-reply-triage--highlight [role="article"][data-eleven-highlight] {
   background: rgba(29, 155, 240, 0.06);
 }
 
-/* One line under the focused post: "People you follow · N", "N replies hidden · show", or both. */
+/* One line under the focused post: "People you follow · N", "N replies hidden · show", or both.
+   Eleven's mark, then the words, drawn by one pseudo-element as a label's line is (core.css). */
 html.eleven-reply-triage [data-eleven-summary]::after {
   content: attr(data-eleven-summary);
   display: block;
-  padding: 10px 16px;
+  padding: 10px 16px 10px 40px;
   border-bottom: 1px solid var(--eleven-border);
+  background: linear-gradient(currentColor 0 0) 16px 12px / 16px 16px no-repeat;
+  mask:
+    var(--eleven-mark) 16px 12px / 16px 16px no-repeat,
+    linear-gradient(#000 0 0) 40px 0 / 100% 100% no-repeat,
+    linear-gradient(#000 0 0) 0 100% / 100% 1px no-repeat;
   color: var(--eleven-secondary);
   font:
     14px / 20px TwitterChirp,
@@ -42,10 +48,8 @@ html.eleven-reply-triage [data-navigation-stop][data-eleven-summary]::after {
   );
 }
 
-/* While the "People you follow" view is on, mark the line with the same blue bar as the highlight
-   so the reader can see at a glance that only followed replies are showing. */
+/* While the "People you follow" view is on, the line is in X's blue, as a link is: pressing it
+   shows every reply again. */
 html.eleven-reply-triage [data-eleven-summary][data-eleven-follow-view]::after {
-  box-shadow: inset 3px 0 0 rgb(29, 155, 240);
-  background: rgba(29, 155, 240, 0.06);
-  color: var(--eleven-menu-text);
+  color: rgb(29, 155, 240);
 }

@@ -295,11 +295,10 @@ it('gives a line the height its own padding, text and border add up to', () => {
   );
   const tag = css.slice(css.indexOf('html.eleven [data-eleven-labelled]'));
   const drawnTag = (pattern: RegExp) => Number(tag.match(pattern)?.[1]);
-  expect(px(/--eleven-tag-height: (\d+)px/)).toBe(
-    2 * drawnTag(/padding-block: (\d+)px/) +
-      drawnTag(/13px \/ (\d+)px/) +
-      drawnTag(/border-bottom: (\d+)px/),
-  );
+  // A label adds its line of text and nothing else: the 8px above the text is tucked under the
+  // post's own top padding, which leaves X's 4px between the line and the name.
+  expect(px(/--eleven-tag-height: (\d+)px/)).toBe(drawnTag(/13px \/ (\d+)px/));
+  expect(tag).toMatch(/height: calc\(var\(--eleven-tag-height\) \+ 8px\);\s+margin-bottom: -8px;/);
   const catchUpCss = readFileSync('src/features/catch-up/style.css', 'utf8');
   const drawnMarker = (pattern: RegExp) => Number(catchUpCss.match(pattern)?.[1]);
   expect(px(/--eleven-marker-height: (\d+)px/)).toBe(

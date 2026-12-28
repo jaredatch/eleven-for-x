@@ -746,7 +746,7 @@ describe('catch-up on X’s new client', () => {
     expect(catchUpCss).toContain('max-height: var(--eleven-marker-height);');
 
     // Labelled repost + marker: clicking the 42px divider does not open the repost menu,
-    // while clicking the 28px label strip right below it (y = 42..70) does.
+    // while clicking the 24px label line right below it (y = 42..66) does.
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     addTweets([
       { id: '1702', authorId: '2', handle: 'bob', text: 'hi' },

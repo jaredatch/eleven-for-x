@@ -19,7 +19,7 @@ const reasons: Record<string, string> = {
   ai: 'flagged as AI slop',
 };
 
-/** Standalone wording for the label strip above a post, where no handle comes first. */
+/** Standalone wording for the label line above a post, where no handle comes first. */
 const labelReasons: Record<string, string> = {
   spam: 'account flagged as spam',
   ai: 'account flagged as AI slop',

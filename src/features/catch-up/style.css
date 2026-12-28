@@ -59,7 +59,7 @@ html.eleven-catch-up [role="article"][data-eleven-marker]::before {
   transition: none;
 }
 
-/* Labelled + marked: the divider sits above the 28px label strip (::after). */
+/* Labelled + marked: the divider sits above the label line (::after). */
 html.eleven-catch-up [role="article"][data-eleven-labelled][data-eleven-marker] {
   padding-top: calc(
     var(--spacing-vertical, 12px) +
