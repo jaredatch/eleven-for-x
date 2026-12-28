@@ -581,22 +581,23 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     document.body.append(menuFor('viewer'), homeTabs('for-you'));
     show(rowOf(post));
 
+    const { data, go } = start(words, '/home');
     const qsa = vi.spyOn(document, 'querySelectorAll');
     const ownQueries = () =>
       qsa.mock.calls
         .map(([selector]) => String(selector))
-        .filter((s) => s === xPage().post || s === 'nav a[href]' || s.includes('words'));
+        .filter((s) => s === xPage().post || s.includes('words'));
 
-    const { data, go } = start(words, '/home');
     data();
     go('/i/lists/5');
     go('/home');
     show(rowOf(post));
     await settled();
-    // With an empty list, words neither scans posts/menu nor calls releaseAll().
+    // While idle, data/route/mount callbacks return immediately without scanning or calling releaseAll().
     expect(ownQueries()).toEqual([]);
+    expect(state(post)).toBe('');
 
-    // Adding a word activates watching and folds the post.
+    // Adding a word activates matching and folds the post.
     await updateWords(() => ['MRR']);
     await settled();
     expect(state(post)).toContain('MRR');
@@ -615,6 +616,38 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     await settled();
     expect(ownQueries()).toEqual([]);
     qsa.mockRestore();
+  });
+
+  it('keeps priority over reply-triage when starting empty and after clearing and refilling', async () => {
+    await updateWords(() => []);
+    const root = tweet({ handle: 'op', text: 'topic' });
+    document.body.prepend(menuFor('viewer'));
+    show(focusedRow(root));
+
+    // Start in registry order with an empty word list (Hide) ahead of reply-triage (Collapse).
+    start(words, pathOf(root), { filtered: 'hide' });
+    start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    await settled();
+
+    // Reader adds a word, then a matching unverified reply mounts (both appended and with focusedPost):
+    // words must win and hide it rather than reply-triage collapsing it.
+    await updateWords(() => ['MRR']);
+    const first = tweet({ replyToId: root.id, text: 'stranger talking MRR' });
+    list.append(rowOf(first));
+    await settled();
+    expect(elOf(first).dataset.elevenHidden).toBe('words');
+    expect(elOf(first).dataset.elevenCollapsed).toBeUndefined();
+
+    // Clearing and refilling the list must still keep words ahead of reply-triage, including when
+    // the focused post and reply mount in the same batch.
+    await updateWords(() => []);
+    await settled();
+    await updateWords(() => ['MRR']);
+    const second = tweet({ replyToId: root.id, text: 'another MRR reply' });
+    show(focusedRow(root), rowOf(second));
+    await settled();
+    expect(elOf(second).dataset.elevenHidden).toBe('words');
+    expect(elOf(second).dataset.elevenCollapsed).toBeUndefined();
   });
 });
 
