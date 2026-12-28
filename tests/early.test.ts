@@ -24,7 +24,14 @@ const early = (...posts: number[]) =>
     home.remove();
     if (!rule) return 'full';
     if (rule.style.display === 'none') return 'gone';
-    return rule.style.height ? 'line' : 'label';
+    if (rule.style.height === 'var(--eleven-line-height)') return 'line';
+    if (
+      rule.style.paddingTop.replace(/\s+/g, '') ===
+      'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))'
+    ) {
+      return 'label';
+    }
+    return 'unexpected';
   });
 
 let list: HTMLElement;
