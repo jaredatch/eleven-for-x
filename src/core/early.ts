@@ -8,7 +8,7 @@
  * wrong or out of date here can't keep a post from showing.
  */
 
-/** What is there to see of a treated post: its line, nothing, or a label strip above it. */
+/** What is there to see of a treated post: its line, nothing, or a label line above it. */
 export type Early = 'line' | 'gone' | 'label';
 
 /** Combined early shape when Catch-up's divider also sits on a visible or collapsed post. */

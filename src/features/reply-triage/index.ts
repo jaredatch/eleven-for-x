@@ -78,7 +78,7 @@ const count = (n: number) => n.toLocaleString('en-US');
 interface Reason {
   /** Fragment after `@handle · ` on a collapsed line. */
   line: string;
-  /** Standalone wording for the label strip above a post, where no handle comes first. */
+  /** Standalone wording for the label line above a post, where no handle comes first. */
   label: string;
 }
 
@@ -263,7 +263,7 @@ export default defineFeature({
       }
     };
 
-    // The most telling reason first: it is the one the collapsed line or label strip shows.
+    // The most telling reason first: it is the one the collapsed line or label line shows.
     const reasonToCollapse = (reply: TweetMeta): Reason | undefined => {
       const seconds = ctx.options.fast ? fastReply(reply) : undefined;
       if (seconds !== undefined) {

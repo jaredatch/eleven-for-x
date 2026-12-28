@@ -74,8 +74,8 @@ div[data-eleven-reposts]:is(:not([data-eleven-collapsed]), [data-eleven-open]):n
   cursor: pointer;
 }
 
-/* When the post also carries Eleven's label strip at its top, keep the reason visible and append
-   the repost link in that strip on hover rather than taking ::after away from it. */
+/* When the post also carries Eleven's label line at its top, keep the reason visible and append
+   the repost link to that line on hover rather than taking ::after away from it. */
 html.eleven-reposts div[role="article"][data-eleven-reposts][data-eleven-labelled]:hover::after {
   content: attr(data-eleven-label) " · " attr(data-eleven-reposts);
   cursor: pointer;

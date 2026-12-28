@@ -247,8 +247,8 @@ describe('no row changes height above the reader', () => {
   });
 
   // Known limit (shared with folds): early.ts only knows posts Eleven has met, so a labelled post
-  // encountered for the first time above the viewport adds its 28px strip once after X's initial
-  // measurement. Every remount after that reserves the strip ahead of time with zero height change.
+  // encountered for the first time above the viewport adds its line (28px in this harness) once after X's initial
+  // measurement. Every remount after that reserves the room ahead of time with zero height change.
   it('shifts once on a labelled post’s first encounter above the viewport, then stays stable', async () => {
     const { changed, firstMount } = await scrolled({
       overscan: 1,
