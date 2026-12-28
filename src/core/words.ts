@@ -120,7 +120,20 @@ function compilePattern(raw: string): CompiledEntry | undefined {
       detail: error instanceof Error ? error.message : 'Invalid pattern.',
     };
   }
-  if (regex.test('')) {
+  let matchesEmpty: boolean;
+  try {
+    matchesEmpty = regex.test('');
+  } catch (error) {
+    return {
+      entry,
+      raw,
+      pattern: true,
+      kind: 'pattern',
+      error: 'Invalid pattern',
+      detail: error instanceof Error ? error.message : 'Pattern could not be run.',
+    };
+  }
+  if (matchesEmpty) {
     return {
       entry,
       raw,
@@ -131,6 +144,19 @@ function compilePattern(raw: string): CompiledEntry | undefined {
     };
   }
   return { entry, raw, pattern: true, kind: 'pattern', regex };
+}
+
+function testPattern(entry: CompiledEntry, text: string, onInvalid: () => void): boolean {
+  if (!entry.regex) return false;
+  try {
+    return entry.regex.test(text);
+  } catch (error) {
+    entry.regex = undefined;
+    entry.error = 'Invalid pattern';
+    entry.detail = error instanceof Error ? error.message : 'Pattern could not be run.';
+    onInvalid();
+    return false;
+  }
 }
 // ---- End /pattern/flags ----
 
@@ -271,23 +297,21 @@ export function cleanPostText(text: string): string {
 }
 
 /** Returns the first matching entry as the reader wrote it, or undefined. */
-export function matchWords(compiled: CompiledWords, text: string): string | undefined {
-  if (!compiled.active || !text) return undefined;
+export function matchWords(compiledList: CompiledWords, text: string): string | undefined {
+  if (!compiledList.active || !text) return undefined;
   let plain: string | undefined;
   let noHandles: string | undefined;
-  for (const entry of compiled.entries) {
+  for (const entry of compiledList.entries) {
     if (!entry.regex) continue;
-    let target: string;
     if (entry.kind === 'pattern') {
-      target = text;
-    } else {
-      if (plain === undefined) plain = normalizePlain(text);
-      if (entry.kind === 'handle') {
-        target = plain;
-      } else {
-        if (noHandles === undefined) noHandles = stripHandles(plain);
-        target = noHandles;
-      }
+      if (testPattern(entry, text, () => invalidatePattern(compiledList))) return entry.raw;
+      continue;
+    }
+    if (plain === undefined) plain = normalizePlain(text);
+    let target = plain;
+    if (entry.kind !== 'handle') {
+      if (noHandles === undefined) noHandles = stripHandles(plain);
+      target = noHandles;
     }
     if (entry.regex.test(target)) return entry.raw;
   }
@@ -323,6 +347,17 @@ function changed(next: readonly WordEntry[]) {
   words = next;
   compiled = compileWords(words, compiled.version + 1);
   for (const listener of listeners) listener();
+}
+
+function invalidatePattern(target: CompiledWords) {
+  const mutable = target as { active: boolean; version: number };
+  mutable.active = target.entries.some((entry) => entry.regex !== undefined);
+  mutable.version += 1;
+  if (target === compiled) {
+    queueMicrotask(() => {
+      if (target === compiled) for (const listener of listeners) listener();
+    });
+  }
 }
 
 export async function loadWords(): Promise<readonly WordEntry[]> {
