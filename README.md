@@ -88,7 +88,7 @@ Each folded reply leaves one line that says why ("replied in 2s", "unverified", 
 
 If folding is more than you want, pick Label instead. The reply stays as it is, with the reason on a line above it ("account is 3 weeks old").
 
-On a busy post I mostly want to know whether anyone I follow weighed in. When someone has, a line under the post says so: "People you follow · 4". Click it and only their replies stay, with the author's, your own and whatever they were answering. Click again and everything is back. This one is on X's old version only for now.
+On a busy post I mostly want to know whether anyone I follow weighed in. When someone has, a line under the post says so: "People you follow · 4". Click it and only their replies stay, with the author's, your own and whatever they were answering. Click again and everything is back. While only their replies are showing, X's next batch of replies waits until you ask for it with "Show more replies", so X isn't loading page after page of replies you won't see. This one is on X's old version only for now.
 
 <p align="center"><img src="assets/screenshots/reply-triage.png" width="600" alt="Made-up replies under a post: two folded to a line marked &quot;flagged as AI slop&quot;, one marked &quot;replied in 2s&quot;, each with a &quot;show&quot; link, and two people's replies left open, one with the blue stripe of someone you follow"></p>
 
@@ -100,7 +100,7 @@ Eleven collapses posts from accounts that have been flagged for spam or AI-writt
 
 X's muted words make a post vanish, with no way to see what went. Eleven folds a match to a line that says what it matched ("matches “giveaway”") and has "show" on it.
 
-Add words or phrases on the Filters page. A plain entry matches whole words and ignores capitals, so `ai` won't catch "said". Wrap an entry in slashes for a regular expression, like `/airdrop|giveaway/i`. They apply in Home, lists and the replies under a post, including posts from people you follow. Your own posts, the post you opened and search results are left alone. The list stays on this device.
+Add words or phrases on the Filters page, one at a time, and each gets its own row. A word matches whole words and ignores capitals, so `ai` won't catch "said". Two checkboxes on its row change that: "Match capitals" (`US`, not "us") and "Inside longer words" (`coin` also catches "bitcoin"). If you know regular expressions, an entry wrapped in slashes is read as one, like `/airdrop|giveaway/i`. Filters apply in Home, lists and the replies under a post, including posts from people you follow. Your own posts, the post you opened and search results are left alone. The list stays on this device.
 
 ### Reposts, per person
 

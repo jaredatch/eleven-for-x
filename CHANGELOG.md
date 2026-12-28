@@ -6,10 +6,10 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ### Filters
 
-- **Word filters**: your own words, phrases or `/patterns/`. A post in Home or a list, or a reply under a post, whose text matches one folds to a line that names the match, with "show" on it. Plain entries match whole words and ignore capitals. Your own posts, the post you opened and search results are never filtered. The list stays on this device and travels with Export and Import.
+- **Word filters**: your own words and phrases. A post in Home or a list, or a reply under a post, whose text matches one folds to a line that names the match, with "show" on it. A word matches whole words and ignores capitals, and each has two checkboxes to change that: "Match capitals" and "Inside longer words". An entry wrapped in slashes is read as a regular expression. Your own posts, the post you opened and search results are never filtered. The list stays on this device and travels with Export and Import.
 - **Rules for one person**: quiet someone without muting them on X. "Rules for @name" in a post's ⋯ menu sets what happens to that person's posts, their reposts and their quote posts, each on its own, and the People page lists every rule. The row can be hidden or moved in Post menus. It is on X's old version only for now; rules you've set apply on both.
 - **Label**, a third choice beside Collapse and Hide for the bot filter, reply triage and word filters. The post stays as it is, with the reason on a line above it ("account is 12 days old", "account flagged as AI slop").
-- **Reply triage** has a "People you follow" view. When someone you follow has replied to a post, a line under it says how many. Click it and only their replies stay, along with the author's, your own and whatever they were answering. Click again and everything is back. Not on X's new version yet.
+- **Reply triage** has a "People you follow" view. When someone you follow has replied to a post, a line under it says how many. Click it and only their replies stay, along with the author's, your own and whatever they were answering. Click again and everything is back. While the view is on, X's next batch of replies waits for "Show more replies". Not on X's new version yet.
 
 ### Feed
 
