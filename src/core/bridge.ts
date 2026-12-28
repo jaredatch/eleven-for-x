@@ -16,7 +16,7 @@ export type HoldKind = PacedSurface | 'catch-up';
 export type HoldReason = 'pace' | 'catch-up';
 
 /** Catch-up's updates to the page script (see features/catch-up and page/pace.ts). */
-export type CatchUpMessage = { boundary: number } | { reached: true };
+export type CatchUpMessage = { boundary: number } | { reached: true } | { reading: boolean };
 
 /** Settings the page script needs, mirrored to localStorage so it can read them synchronously. */
 export interface PageConfig {

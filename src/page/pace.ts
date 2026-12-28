@@ -127,17 +127,15 @@ export class CatchUpGate {
   /** The reader already asked for older posts during this visit: don't hold again. */
   private passed = false;
 
-  /** Sets this visit's mark. `0` turns the stop off without forgetting loaded posts. */
+  /** Sets this visit's mark. `0` turns the stop off without forgetting loaded posts or `passed`. */
   setMark(boundary: number) {
     if (boundary <= 0) {
       this.boundary = 0;
       this.reached = false;
-      this.passed = false;
       return;
     }
     this.boundary = boundary;
-    this.passed = false;
-    this.reached = this.oldest <= boundary;
+    this.reached = !this.passed && this.oldest <= boundary;
   }
 
   /** Notes the entry times from a Recent-order Following response on Home. */
