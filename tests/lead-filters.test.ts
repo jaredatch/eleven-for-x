@@ -408,7 +408,7 @@ describe.each<XClient>(['old', 'new'])('Reply triage on the %s client', (which) 
     await settled();
 
     expect([unverified, answer, friend, bot].map(state)).toEqual([
-      'label:unverified',
+      'label:unverified account',
       '',
       '',
       'flagged as spam',
@@ -533,7 +533,7 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
     const triage = start(replyTriage, pathOf(root), { filtered: 'collapse' });
     await settled();
     expect([flaggedVerified, answer, flaggedUnverified].map(state)).toEqual([
-      'label:flagged as spam',
+      'label:account flagged as spam',
       '',
       'unverified',
     ]);
@@ -543,7 +543,7 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
     // Switching reply-triage off brings bots' label back without waiting for new data or remount.
     triage.stop();
     await settled();
-    expect(state(flaggedUnverified)).toBe('label:flagged as spam');
+    expect(state(flaggedUnverified)).toBe('label:account flagged as spam');
   });
 
   it('re-labels a reply when reply-triage releases it on new data, and when its folded parent opens', async () => {
@@ -567,12 +567,12 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
     tweet({ replyToId: both.id, handle: root.handle });
     triage.data();
     await settled();
-    expect(state(both)).toBe('label:flagged as spam');
+    expect(state(both)).toBe('label:account flagged as spam');
 
     // Reader opens `parent`, revealing its hidden answer: bots' label comes back on the answer.
     elOf(parent).click();
     await settled();
-    expect([parent, labelledAnswer].map(state)).toEqual(['open', 'label:flagged as spam']);
+    expect([parent, labelledAnswer].map(state)).toEqual(['open', 'label:account flagged as spam']);
   });
 
   it('re-labels a repost when a per-person repost rule changes from Collapse to Show', async () => {
@@ -592,7 +592,7 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
 
       updatePeople(() => ({ 550: { handle: 'Ann', reposts: 'show' } }));
       await settled();
-      expect(state(original)).toBe('label:flagged as spam');
+      expect(state(original)).toBe('label:account flagged as spam');
     } finally {
       updatePeople(() => ({}));
     }

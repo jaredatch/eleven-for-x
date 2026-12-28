@@ -68,6 +68,13 @@ function repliesTo(reply: TweetMeta, rootId: string | undefined): boolean {
 
 const count = (n: number) => n.toLocaleString('en-US');
 
+interface Reason {
+  /** Fragment after `@handle · ` on a collapsed line. */
+  line: string;
+  /** Standalone wording for the label strip above a post, where no handle comes first. */
+  label: string;
+}
+
 export default defineFeature({
   id: 'reply-triage',
   name: 'Reply triage',
@@ -191,25 +198,31 @@ export default defineFeature({
       }
     };
 
-    // The most telling reason first: it is the one the collapsed line shows.
-    const reasonToCollapse = (reply: TweetMeta): string | undefined => {
+    // The most telling reason first: it is the one the collapsed line or label strip shows.
+    const reasonToCollapse = (reply: TweetMeta): Reason | undefined => {
       const seconds = ctx.options.fast ? fastReply(reply) : undefined;
-      if (seconds !== undefined) return `replied in ${seconds}s`;
+      if (seconds !== undefined) {
+        return { line: `replied in ${seconds}s`, label: `fast reply · ${seconds}s` };
+      }
       if (ctx.options.ratio && lopsidedFollows(reply.authorFollowing, reply.authorFollowers)) {
         const followers = reply.authorFollowers ?? 0;
-        return `follows ${count(reply.authorFollowing ?? 0)}, ${count(followers)} ${followers === 1 ? 'follower' : 'followers'}`;
+        const tail = `follows ${count(reply.authorFollowing ?? 0)}, ${count(followers)} ${followers === 1 ? 'follower' : 'followers'}`;
+        return { line: tail, label: `account ${tail}` };
       }
       const maxAge = Number(ctx.options.newAccounts) * DAY;
       if (maxAge && reply.authorCreatedAt && Date.now() - reply.authorCreatedAt < maxAge) {
-        return accountAge(reply.authorCreatedAt);
+        const age = accountAge(reply.authorCreatedAt);
+        return { line: age, label: `account is ${age}` };
       }
       const unverified = reply.blueVerified === false && reply.orgVerified === false;
-      if (ctx.options.unverified && unverified) return 'unverified';
+      if (ctx.options.unverified && unverified) {
+        return { line: 'unverified', label: 'unverified account' };
+      }
       return undefined;
     };
 
     /** Whether a reply is highlighted, or why it is filtered. Neither leaves it alone. */
-    const judge = (reply: TweetMeta): { highlight?: true; reason?: string } => {
+    const judge = (reply: TweetMeta): { highlight?: true; reason?: Reason } => {
       // An ad among the replies stays as X shows it.
       if (reply.promoted) return {};
       const handle = reply.handle.toLowerCase();
@@ -229,8 +242,8 @@ export default defineFeature({
       }
       const reason = exchange
         ? exchange === 'request'
-          ? 'asked @bot'
-          : 'answered a request'
+          ? { line: 'asked @bot', label: '@bot request' }
+          : { line: 'answered a request', label: 'answer to a @bot request' }
         : reasonToCollapse(reply);
       if (!reason) return {};
       // Someone the author (or you) answered is part of the conversation, as is everything
@@ -247,7 +260,7 @@ export default defineFeature({
     const evaluate = (
       id: string | undefined,
       el?: HTMLElement,
-    ): { reply: TweetMeta; highlight?: true; reason?: string } | 'keep' | undefined => {
+    ): { reply: TweetMeta; highlight?: true; reason?: Reason } | 'keep' | undefined => {
       if (route?.name !== 'status' || !allowed(route)) return undefined;
       const reply = id ? getTweet(id) : undefined;
       if (!id || !reply || id === route.id || reply.promoted) return undefined;
@@ -289,7 +302,9 @@ export default defineFeature({
       const treatment =
         ctx.options.filtered === 'label' ? 'label' : hiding() && !isShown(id) ? 'hide' : 'collapse';
       const label =
-        treatment === 'label' ? result.reason : `@${result.reply.handle} · ${result.reason} · show`;
+        treatment === 'label'
+          ? result.reason.label
+          : `@${result.reply.handle} · ${result.reason.line} · show`;
       if (treat(el, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
     };
     const checkAll = () => {
