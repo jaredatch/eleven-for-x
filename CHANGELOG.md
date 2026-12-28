@@ -22,14 +22,14 @@ What changed in each release of Eleven, written for people who use it. The forma
 - **Catch-up** too: the "You're caught up" divider and dimming the posts you've seen. With both in place, the "Catch up with people you follow" button works there as well.
 - Word filters and rules for one person apply on both versions.
 
+### Read and share
+
+- **Copy as Markdown**: on a post's own page, the Share menu now also offers "Copy with replies as Markdown" and "Save with replies as Markdown". They include every reply X has loaded so far in X's order, with answers under each reply, leaving out ads and anything Eleven's filters folded (unless you clicked "show" or Restore). Both rows can be hidden or reordered in Post menus.
+
 ### Fixed
 
 - With Open Home on Following on, changing another Following setting switched you back to Following even after you'd picked For you.
 - Catch-up counted posts as read that you couldn't have read: ones under Eleven's open settings, and ones a filter had collapsed to a line. A post now counts once its content is showing.
-
-### Read and share
-
-- **Copy as Markdown**: on a post's own page, the Share menu now also offers "Copy with replies as Markdown" and "Save with replies as Markdown". They include every reply X has loaded so far in X's order, with answers under each reply, leaving out ads and anything Eleven's filters folded (unless you clicked "show" or Restore). Both rows can be hidden or reordered in Post menus.
 
 ## [1.2.0] - 2026-12-23
 
