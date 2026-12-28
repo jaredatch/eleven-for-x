@@ -19,11 +19,13 @@ What changed in each release of Eleven, written for people who use it. The forma
 ### X's new client
 
 - **Following** works there now: Recent order, Open Home on Following, and hiding the For you tab.
+- **Catch-up** too: the "You're caught up" divider and dimming the posts you've seen. With both in place, the "Catch up with people you follow" button works there as well. Stopping at where you left off is on X's old version only for now.
 - Word filters and rules for one person apply on both versions.
 
 ### Fixed
 
 - With Open Home on Following on, changing another Following setting switched you back to Following even after you'd picked For you.
+- Catch-up counted posts as read that you couldn't have read: ones under Eleven's open settings, and ones a filter had collapsed to a line. A post now counts once its content is showing.
 
 ### Read and share
 
