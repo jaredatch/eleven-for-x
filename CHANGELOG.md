@@ -4,6 +4,27 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+### Filters
+
+- **Word filters**: your own words, phrases or `/patterns/`. A post in Home or a list, or a reply under a post, whose text matches one folds to a line that names the match, with "show" on it. Plain entries match whole words and ignore capitals. Your own posts, the post you opened and search results are never filtered. The list stays on this device and travels with Export and Import.
+- **Rules for one person**: quiet someone without muting them on X. "Rules for @name" in a post's ⋯ menu sets what happens to that person's posts, their reposts and their quote posts, each on its own, and the People page lists every rule. The row can be hidden or moved in Post menus. It is on X's old version only for now; rules you've set apply on both.
+- **Label**, a third choice beside Collapse and Hide for the bot filter, reply triage and word filters. The post stays as it is, with the reason on a line above it ("account is 12 days old", "account flagged as AI slop").
+- **Reply triage** has a "People you follow" view. When someone you follow has replied to a post, a line under it says how many. Click it and only their replies stay, along with the author's, your own and whatever they were answering. Click again and everything is back. Not on X's new version yet.
+
+### Feed
+
+- **Catch up with people you follow**: one button at the top of the Home feed page that turns on Open Home on Following, Recent order and Catch-up together. For you stays a click away.
+- **Catch-up** can stop X from loading on past where you left off. Once the posts X has loaded reach your mark, older ones wait behind a "You're caught up · show older posts" button. X loads about a hundred posts at a time, so the button comes at the end of that batch. On with Catch-up unless you switch it off.
+
+### X's new client
+
+- **Following** works there now: Recent order, Open Home on Following, and hiding the For you tab.
+- Word filters and rules for one person apply on both versions.
+
+### Fixed
+
+- With Open Home on Following on, changing another Following setting switched you back to Following even after you'd picked For you.
+
 ### Read and share
 
 - **Copy as Markdown**: on a post's own page, the Share menu now also offers "Copy with replies as Markdown" and "Save with replies as Markdown". They include every reply X has loaded so far in X's order, with answers under each reply, leaving out ads and anything Eleven's filters folded (unless you clicked "show" or Restore). Both rows can be hidden or reordered in Post menus.
