@@ -17,7 +17,7 @@ import { filtered, restore } from '../../core/collapse.ts';
 import { h, svg, watch } from '../../core/dom.ts';
 import type { Feature, OptionValue } from '../../core/feature.ts';
 import { getMenus, onMenusChanged, updateMenus } from '../../core/menus.ts';
-import { getPeople, onPeopleChanged, updatePeople } from '../../core/people.ts';
+import { countRules, getPeople, onPeopleChanged, updatePeople } from '../../core/people.ts';
 import { detectBrowser, reportUrl } from '../../core/report.ts';
 import {
   exportSettings,
@@ -38,7 +38,7 @@ import { archiveServices } from './archives.ts';
 import { applyFollowingSetup, followingSetup, isFollowingSetUp } from './following.ts';
 import { menuEditor } from './menus.ts';
 import { type Block, flatten, type Item, type Page, pages, type Row, type Table } from './pages.ts';
-import { repostRules } from './people.ts';
+import { peopleRules } from './people.ts';
 import { previews } from './previews.ts';
 import { itemWorks, NOT_HERE, noneWork, shownSettings, shownState, works } from './support.ts';
 import css from './view.shadow.css';
@@ -627,7 +627,10 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
     case 'review':
       return reviewCard(v);
     case 'people':
-      return repostRules();
+      return peopleRules({
+        postsOn: stateOf('people').on,
+        repostsOn: stateOf('reposts').on,
+      });
     case 'services': {
       const el = archiveServices();
       el.classList.toggle('sub', nested);
@@ -947,7 +950,7 @@ function renderDetail(v: View): HTMLElement[] {
 function renderList(v: View): HTMLElement[] {
   const settings = shownSettings(getSettings());
   const context = {
-    rules: Object.values(getPeople()).filter((person) => person.reposts).length,
+    rules: countRules(getPeople()),
     menus: getMenus(),
     version: chrome.runtime.getManifest().version,
   };

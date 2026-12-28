@@ -1,45 +1,126 @@
 import { treatmentChoices } from '../../core/collapse.ts';
 import { h } from '../../core/dom.ts';
-import { getPeople, updatePeople, withRepostRule } from '../../core/people.ts';
+import {
+  getPeople,
+  hasAnyRule,
+  type OverrideTreatment,
+  type PostTreatment,
+  updatePeople,
+  withoutPerson,
+  withPersonRule,
+} from '../../core/people.ts';
 import { segmented } from '../controls.ts';
 
+const postChoices = [
+  { value: 'default', label: 'Default' },
+  { value: 'collapse', label: 'Collapse' },
+  { value: 'hide', label: 'Hide' },
+] as const;
+
+const overrideChoices = [{ value: 'default', label: 'Default' }, ...treatmentChoices] as const;
+
+export interface PeopleRulesState {
+  postsOn: boolean;
+  repostsOn: boolean;
+}
+
 /**
- * The reader's rules for single accounts' reposts, on the People page: the one place a rule
- * that hides someone's reposts can be changed or removed, since nothing of theirs is left in
- * the timeline to click.
+ * The reader's rules for single accounts (posts, reposts, quote posts), on the People page: the
+ * one place a rule that hides someone's posts, reposts or quote posts can be changed or removed,
+ * since nothing of theirs is left in the timeline to click.
  */
-export function repostRules(): HTMLElement {
-  const rules = Object.entries(getPeople()).filter(([, person]) => person.reposts);
+export function peopleRules(
+  state: PeopleRulesState = { postsOn: true, repostsOn: true },
+): HTMLElement {
+  const entries = Object.entries(getPeople()).filter(([, person]) => hasAnyRule(person));
   const rows = h(
     'div',
     { class: 'people' },
-    ...rules.map(([id, { handle, reposts }]) => {
-      const control = segmented(
-        treatmentChoices,
-        `Reposts from @${handle}`,
-        (value) => updatePeople((people) => withRepostRule(people, id, handle, value)),
-        'show',
+    ...entries.map(([id, person]) => {
+      const { handle } = person;
+      const posts = segmented(
+        postChoices,
+        `Posts from @${handle}`,
+        (value) => {
+          const rule: PostTreatment | undefined = value === 'default' ? undefined : value;
+          updatePeople((people) => withPersonRule(people, id, handle, 'posts', rule));
+        },
+        'default',
       );
-      control.set(reposts);
+      posts.set(person.posts ?? 'default');
+      for (const [i, button] of posts.buttons.entries()) {
+        button.dataset.key = `person|${id}|posts|${postChoices[i]?.value}`;
+      }
+
+      const reposts = segmented(
+        overrideChoices,
+        `Reposts from @${handle}`,
+        (value) => {
+          const rule: OverrideTreatment | undefined = value === 'default' ? undefined : value;
+          updatePeople((people) => withPersonRule(people, id, handle, 'reposts', rule));
+        },
+        'default',
+      );
+      reposts.set(person.reposts ?? 'default');
+      for (const [i, button] of reposts.buttons.entries()) {
+        button.dataset.key = `person|${id}|reposts|${overrideChoices[i]?.value}`;
+      }
+
+      const quotes = segmented(
+        overrideChoices,
+        `Quote posts from @${handle}`,
+        (value) => {
+          const rule: OverrideTreatment | undefined = value === 'default' ? undefined : value;
+          updatePeople((people) => withPersonRule(people, id, handle, 'quotes', rule));
+        },
+        'default',
+      );
+      quotes.set(person.quotes ?? 'default');
+      for (const [i, button] of quotes.buttons.entries()) {
+        button.dataset.key = `person|${id}|quotes|${overrideChoices[i]?.value}`;
+      }
+
       return h(
         'div',
-        { class: 'person' },
-        h('span', { class: 'handle' }, `@${handle}`),
-        control.el,
+        { class: 'person', 'data-person': id },
         h(
-          'button',
-          {
-            type: 'button',
-            class: 'remove',
-            'aria-label': `Remove the rule for @${handle}`,
-            title: 'Remove this rule',
-            onclick: () => updatePeople((people) => withRepostRule(people, id, handle, undefined)),
-          },
-          '✕',
+          'div',
+          { class: 'person-head' },
+          h('span', { class: 'handle' }, `@${handle}`),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'remove',
+              'aria-label': `Remove all rules for @${handle}`,
+              title: 'Remove all rules for this account',
+              'data-key': `person|${id}|remove`,
+              onclick: () => updatePeople((people) => withoutPerson(people, id)),
+            },
+            '✕',
+          ),
+        ),
+        h(
+          'div',
+          { class: state.postsOn ? 'person-rule' : 'person-rule dim' },
+          h('span', { class: 'rule-name' }, 'Posts'),
+          posts.el,
+        ),
+        h(
+          'div',
+          { class: state.repostsOn ? 'person-rule' : 'person-rule dim' },
+          h('span', { class: 'rule-name' }, 'Reposts'),
+          reposts.el,
+        ),
+        h(
+          'div',
+          { class: state.repostsOn ? 'person-rule' : 'person-rule dim' },
+          h('span', { class: 'rule-name' }, 'Quote posts'),
+          quotes.el,
         ),
       );
     }),
   );
-  if (!rules.length) rows.append(h('p', { class: 'none' }, 'No rules yet.'));
+  if (!entries.length) rows.append(h('p', { class: 'none' }, 'No rules yet.'));
   return h('div', { class: 'row stacked' }, rows);
 }

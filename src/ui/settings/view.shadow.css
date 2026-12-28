@@ -1152,14 +1152,27 @@ kbd {
   line-height: 16px;
 }
 
-/* Rules for one person's reposts: handle, treatment, remove. */
+/* Rules for one person: handle + remove, then Posts, Reposts and Quote posts. */
 .people {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .person {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.person:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.person-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1169,9 +1182,27 @@ kbd {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-weight: 600;
+  font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.person-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.person-rule .rule-name {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.person-rule.dim {
+  opacity: 0.5;
 }
 
 .remove {

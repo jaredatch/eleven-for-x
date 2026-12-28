@@ -220,8 +220,16 @@ export const pages: readonly Page[] = [
         description:
           'The ⋯ on a post. Click a row to hide or show it; drag its handle to move it. A row only appears where X offers it.',
         items: [
-          { custom: 'postMenu', label: 'More menu', keywords: '⋯ mute block report lists embed' },
+          {
+            custom: 'postMenu',
+            label: 'More menu',
+            keywords: '⋯ mute block report lists embed rules person',
+          },
         ],
+        link: {
+          text: 'Rules for one person are in People',
+          to: 'people',
+        },
       },
       {
         title: 'Share menu',
@@ -424,14 +432,24 @@ export const pages: readonly Page[] = [
     group: 'Manage',
     title: 'People',
     intro: 'Rules for single accounts, whatever your filters say.',
-    status: (_, { rules }) =>
-      rules ? `${rules} ${rules === 1 ? 'rule' : 'rules'}` : 'No rules yet',
+    status: (s, { rules }) => {
+      if (!on(s, 'people') && !on(s, 'reposts')) return 'Off';
+      return rules ? `${rules} ${rules === 1 ? 'rule' : 'rules'}` : 'No rules yet';
+    },
     blocks: [
+      { items: [row('people')] },
       {
-        title: 'Reposts from',
+        title: 'Accounts',
         description:
-          'To add someone, turn on Reposts and quotes in Filters, then point at one of their reposts in Home and click “Reposts from @…” at its top right. Kept on this device.',
-        items: [{ custom: 'people', label: 'Rules for one person', keywords: 'reposts mute' }],
+          'To add someone, open ⋯ on one of their posts and choose “Rules for @handle”, or click “Reposts from @…” on a repost. Kept on this device.',
+        items: [
+          {
+            custom: 'people',
+            label: 'Rules by account',
+            keywords: 'posts reposts quotes quiet mute',
+          },
+        ],
+        link: { text: 'Reposts and quotes are in Filters', to: 'filters' },
       },
     ],
   },

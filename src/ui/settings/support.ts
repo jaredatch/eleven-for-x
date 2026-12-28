@@ -22,7 +22,7 @@ export const works = (feature: Feature, option?: string): boolean =>
 /** What must work on this client for an editor the view draws itself. The others work anywhere. */
 const editorNeeds: Partial<Record<CustomId, readonly (readonly [string, string?])[]>> = {
   followingSetup: FOLLOWING_SETUP_NEEDS,
-  people: [['reposts']],
+  people: [['people']],
   services: [['archive']],
   postMenu: [['post-menus']],
   shareMenu: [['post-menus']],

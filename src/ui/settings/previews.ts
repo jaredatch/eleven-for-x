@@ -668,6 +668,10 @@ export const previews: Readonly<Record<string, Preview>> = {
     caption: 'In Home and lists, reposts and quote posts fold to one line.',
     draw: collapsedLine('Reposted by @handle · show'),
   },
+  people: {
+    caption: 'A quieted account’s posts fold to one line. Open ⋯ on a post to set rules.',
+    draw: collapsedLine('@handle · quieted · show'),
+  },
   'catch-up': {
     caption: 'In Following (Recent order), between new posts and ones you’ve seen.',
     draw: () =>
