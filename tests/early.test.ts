@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { release, releaseAll, restore, type Treatment, treat } from '../src/core/collapse.ts';
 import { h } from '../src/core/dom.ts';
+import { setEarlyMarker } from '../src/core/early.ts';
 import { addTweets } from '../src/core/tweets.ts';
 import { setXPage, xPage } from '../src/x/page.ts';
 import { post, rowAt, timeline } from './helpers/x-new.ts';
@@ -14,7 +15,7 @@ const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 const element = () => document.querySelector<HTMLStyleElement>('#eleven-early');
 const rules = () => [...(element()?.sheet?.cssRules ?? [])] as CSSStyleRule[];
-/** What a post would be the moment X adds it: 'line', 'gone', 'label', or 'full'. */
+/** What a post would be the moment X adds it: its early shape, or 'full'. */
 const early = (...posts: number[]) =>
   posts.map((i) => {
     const el = post(id(i), { handle: `user${i}` });
@@ -23,13 +24,23 @@ const early = (...posts: number[]) =>
     const rule = rules().find((r) => el.matches(r.selectorText));
     home.remove();
     if (!rule) return 'full';
+    const padTop = rule.style.paddingTop.replace(/\s+/g, '');
+    const height = rule.style.height.replace(/\s+/g, '');
     if (rule.style.display === 'none') return 'gone';
-    if (rule.style.height === 'var(--eleven-line-height)') return 'line';
+    if (height === 'var(--eleven-line-height)') return 'line';
+    if (height === 'var(--eleven-marker-height)') return 'gone+marker';
+    if (height === 'calc(var(--eleven-line-height)+var(--eleven-marker-height))') {
+      return 'line+marker';
+    }
+    if (padTop === 'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))') return 'label';
+    if (padTop === 'calc(var(--spacing-vertical,12px)+var(--eleven-marker-height))') {
+      return 'marker';
+    }
     if (
-      rule.style.paddingTop.replace(/\s+/g, '') ===
-      'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))'
+      padTop ===
+      'calc(var(--spacing-vertical,12px)+var(--eleven-marker-height)+var(--eleven-tag-height))'
     ) {
-      return 'label';
+      return 'label+marker';
     }
     return 'unexpected';
   });
@@ -54,6 +65,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setEarlyMarker(undefined);
   releaseAll('test');
   await settled();
   document.body.replaceChildren();
@@ -231,6 +243,44 @@ describe('the rules for folded posts X has yet to add', () => {
     expect(a).toBeDefined();
     expect(b).toBeDefined();
   });
+
+  it('composes Catch-up’s divider with plain, labelled, collapsed and hidden posts', async () => {
+    const plain = mount(0);
+    const labelled = mount(1, 'label');
+    const collapsed = mount(2, 'collapse');
+    const hidden = mount(3, 'hide');
+    await settled();
+
+    // Plain + marker.
+    setEarlyMarker(plain.dataset.href);
+    expect(early(0, 1, 2, 3)).toEqual(['marker', 'label', 'line', 'gone']);
+
+    // Labelled + marker.
+    setEarlyMarker(labelled.dataset.href);
+    expect(early(0, 1, 2, 3)).toEqual(['full', 'label+marker', 'line', 'gone']);
+
+    // Collapsed + marker; opening the collapsed post drops the fold and keeps the marker.
+    setEarlyMarker(collapsed.dataset.href);
+    expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'line+marker', 'gone']);
+    collapsed.click();
+    await settled();
+    expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'marker', 'gone']);
+
+    // Hidden + marker; restoring it drops the hide and keeps the marker.
+    setEarlyMarker(hidden.dataset.href);
+    expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'full', 'gone+marker']);
+    restore(id(3));
+    await settled();
+    expect(early(0, 1, 2, 3)).toEqual(['full', 'label', 'full', 'marker']);
+
+    // Clearing both removes the stylesheet cleanly.
+    releaseAll('test');
+    await settled();
+    expect(early(3)).toEqual(['marker']);
+    setEarlyMarker(undefined);
+    expect(early(3)).toEqual(['full']);
+    expect(element()).toBeNull();
+  });
 });
 
 it('gives a line the height its own padding, text and border add up to', () => {
@@ -249,6 +299,13 @@ it('gives a line the height its own padding, text and border add up to', () => {
     2 * drawnTag(/padding-block: (\d+)px/) +
       drawnTag(/13px \/ (\d+)px/) +
       drawnTag(/border-bottom: (\d+)px/),
+  );
+  const catchUpCss = readFileSync('src/features/catch-up/style.css', 'utf8');
+  const drawnMarker = (pattern: RegExp) => Number(catchUpCss.match(pattern)?.[1]);
+  expect(px(/--eleven-marker-height: (\d+)px/)).toBe(
+    2 * drawnMarker(/padding: (\d+)px/) +
+      drawnMarker(/14px \/ (\d+)px/) +
+      drawnMarker(/border-top: (\d+)px/),
   );
 });
 
