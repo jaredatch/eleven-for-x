@@ -22,7 +22,7 @@ export interface MenuRow {
   icon?: string;
   /** Which row with that icon it is, when two share one (0 = first). */
   nth?: number;
-  /** A row Eleven added: the value of its `data-eleven-markdown`. */
+  /** A row Eleven added: its `data-eleven-markdown` or `data-eleven-people` value. */
   eleven?: string;
 }
 
@@ -51,6 +51,12 @@ export const menuRows: Record<MenuId, readonly MenuRow[]> = {
     { id: 'report', label: 'Report post', testid: 'report' },
     { id: 'hiddenReplies', label: 'View hidden replies', href: /\/status\/\d+\/hidden$/ },
     { id: 'communityNote', label: 'Request Community Note', href: /^\/i\/communitynotes\// },
+    {
+      id: 'personRules',
+      label: 'Rules for @handle',
+      note: 'Only on other people’s posts',
+      eleven: 'rules',
+    },
   ],
   share: [
     { id: 'chat', label: 'Send via Chat', icon: 'M12 4c-4.418 0-8 3.582-8 8' },
@@ -90,7 +96,7 @@ export interface RowFacts {
   href?: string | null;
   /** The `d` of each path in the row's icon. */
   paths: readonly string[];
-  /** `data-eleven-markdown`, on a row Eleven added. */
+  /** `data-eleven-markdown` or `data-eleven-people`, on a row Eleven added. */
   eleven?: string | null;
 }
 

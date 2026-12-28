@@ -24,7 +24,7 @@ const facts = (row: Element): RowFacts => ({
   testid: row.getAttribute('data-testid'),
   href: row.getAttribute('href'),
   paths: [...row.querySelectorAll('path')].map((path) => path.getAttribute('d') ?? ''),
-  eleven: row.getAttribute('data-eleven-markdown'),
+  eleven: row.getAttribute('data-eleven-markdown') ?? row.getAttribute('data-eleven-people'),
 });
 
 /**

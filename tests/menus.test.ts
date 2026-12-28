@@ -41,6 +41,11 @@ describe('identify', () => {
     expect(identify('post', theirs)).toEqual(['mute', 'block']);
   });
 
+  it('knows the row Eleven adds to the post ⋯ menu', () => {
+    const withRules = [...post, { paths: ['M9.5 4'], eleven: 'rules' }];
+    expect(identify('post', withRules).at(-1)).toBe('personRules');
+  });
+
   it('knows the rows Eleven adds to the Share menu', () => {
     const share = [
       icon('M12 4c-4.418 0-8 3.582-8 8 0 1.268'),
@@ -87,6 +92,20 @@ describe('arrange', () => {
     ]);
   });
 
+  it('hides and reorders the Rules for @handle row in the post ⋯ menu', () => {
+    const withRules = identify('post', [...post, { paths: ['M9.5 4'], eleven: 'rules' }]);
+    const arranged = arrange('post', withRules, {
+      order: ['personRules', 'mute'],
+      hidden: ['personRules'],
+    });
+    expect(arranged.order.map((i) => withRules[i]).slice(0, 3)).toEqual([
+      'personRules',
+      'mute',
+      'follow',
+    ]);
+    expect(arranged.hidden).toEqual([10]);
+  });
+
   it('hides and reorders the Markdown with-replies rows in the Share menu', () => {
     const shareIds = identify('share', [
       icon('M12 4c-4.418 0-8 3.582-8 8'),
@@ -128,12 +147,12 @@ describe('stored menus', () => {
   it('keeps only known rows and menus, and drops a menu left as X has it', () => {
     expect(
       validMenus({
-        post: { hidden: ['lists', 'lists', 'nope', 7], order: 'x' },
+        post: { hidden: ['lists', 'lists', 'personRules', 'nope', 7], order: 'x' },
         share: { hidden: ['markdownSaveReplies'], order: ['markdownCopyReplies', 'copyLink'] },
         other: { hidden: ['chat'] },
       }),
     ).toEqual({
-      post: { hidden: ['lists'] },
+      post: { hidden: ['lists', 'personRules'] },
       share: { hidden: ['markdownSaveReplies'], order: ['markdownCopyReplies', 'copyLink'] },
     });
     expect(validMenus({ share: { hidden: [] } })).toEqual({});

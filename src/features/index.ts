@@ -13,6 +13,7 @@ import layout from './layout/index.ts';
 import markdown from './markdown/index.ts';
 import menu from './menu/index.ts';
 import metrics from './metrics/index.ts';
+import people from './people/index.ts';
 import postMenus from './post-menus/index.ts';
 import postPage from './post-page/index.ts';
 import replyTriage from './reply-triage/index.ts';
@@ -36,6 +37,8 @@ export const features: readonly Feature[] = [
   expand,
   // Before the other filters: a flagged account is the stronger reason to collapse a post.
   bots,
+  // After bots: the reader's own per-person rules win over automatic filters.
+  people,
   replyTriage,
   strayReplies,
   reposts,

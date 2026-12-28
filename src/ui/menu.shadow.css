@@ -28,6 +28,20 @@ h4 {
   font-weight: 700;
 }
 
+.rule {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.rule-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
 p {
   color: var(--muted);
   font-size: 13px;
