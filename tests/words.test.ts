@@ -327,6 +327,56 @@ describe('pattern matching (/pattern/flags)', () => {
     expect(matchWords(compiled, 'second and first')).toBe('first');
     expect(matchWords(compiled, 'only second')).toBe('second');
   });
+
+  it('catches patterns that throw at compile-time check or match time, marks them invalid, and skips them thereafter', async () => {
+    // Throws "Maximum call stack size exceeded" during the empty-string check at compile time.
+    const compileThrow = '/((?:a?){10000}){10000}/';
+    const compiledBad = compileWord(compileThrow);
+    expect(compiledBad.pattern).toBe(true);
+    expect(compiledBad.regex).toBeUndefined();
+    expect(compiledBad.error).toBe('Invalid pattern');
+    expect(compiledBad.detail).toBeTruthy();
+    expect(compileWords([compileThrow]).active).toBe(false);
+    expect(() => matchWords(compileWords([compileThrow]), 'aaa')).not.toThrow();
+
+    // Compiles cleanly, then throws when run against "b".
+    const matchThrow = '/b((?:a?){10000}){10000}/';
+    const solo = compileWords([matchThrow]);
+    expect(solo.active).toBe(true);
+    const badRegex = solo.entries[0]?.regex as RegExp;
+    const spy = vi.spyOn(badRegex, 'test');
+
+    expect(() => matchWords(solo, 'b')).not.toThrow();
+    expect(matchWords(solo, 'b')).toBeUndefined();
+    expect(solo.entries[0]?.regex).toBeUndefined();
+    expect(solo.entries[0]?.error).toBe('Invalid pattern');
+    expect(solo.entries[0]?.detail).toBeTruthy();
+    expect(solo.active).toBe(false);
+    // Skipped on subsequent calls without invoking the broken regex again.
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(matchWords(solo, 'b')).toBeUndefined();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+
+    // A later valid entry still matches even when an earlier pattern throws.
+    const mixed = compileWords([matchThrow, 'b']);
+    expect(matchWords(mixed, 'b')).toBe('b');
+    expect(mixed.entries[0]?.error).toBe('Invalid pattern');
+    expect(mixed.entries[0]?.regex).toBeUndefined();
+    expect(mixed.active).toBe(true);
+
+    // Through the live store, a match-time throw notifies listeners so the editor and features update.
+    await updateWords(() => [w(matchThrow)]);
+    const heard = vi.fn();
+    const off = onWordsChanged(heard);
+    expect(hasActiveWords()).toBe(true);
+    expect(matchWords(getCompiledWords(), 'b')).toBeUndefined();
+    expect(hasActiveWords()).toBe(false);
+    expect(getCompiledWords().entries[0]?.error).toBe('Invalid pattern');
+    await Promise.resolve();
+    expect(heard).toHaveBeenCalledTimes(1);
+    off();
+  });
 });
 
 describe('cleanPostText', () => {
