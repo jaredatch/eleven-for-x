@@ -50,23 +50,34 @@ export interface ToastAction {
 let host: HTMLElement | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-/** Shows `message` for a few seconds, replacing any toast still up. */
-export function toast(message: string, action?: ToastAction) {
+/**
+ * Shows `message` for a few seconds, replacing any toast still up. Returns a dismiss function
+ * that only closes this toast (a no-op once it has already gone or been replaced).
+ */
+export function toast(message: string, action?: ToastAction): () => void {
   host?.remove();
   clearTimeout(timer);
+  timer = undefined;
   const style = h('style');
   style.textContent = css;
   const current = h('div', { id: 'eleven-toast-host' });
+
+  const dismiss = () => {
+    if (host !== current) return;
+    clearTimeout(timer);
+    timer = undefined;
+    current.remove();
+    host = undefined;
+  };
+
   const button = action
     ? h(
         'button',
         {
           type: 'button',
           onClick: () => {
-            clearTimeout(timer);
-            timer = undefined;
-            current.remove();
-            if (host === current) host = undefined;
+            if (host !== current) return;
+            dismiss();
             action.onClick();
           },
         },
@@ -82,12 +93,16 @@ export function toast(message: string, action?: ToastAction) {
   const minMs = action ? 8000 : 3000;
   timer = setTimeout(
     () => {
+      if (host !== current) return;
       line.classList.add('leaving');
       timer = setTimeout(() => {
+        if (host !== current) return;
         current.remove();
-        if (host === current) host = undefined;
+        host = undefined;
+        timer = undefined;
       }, 200);
     },
     Math.max(minMs, message.length * 70),
   );
+  return dismiss;
 }

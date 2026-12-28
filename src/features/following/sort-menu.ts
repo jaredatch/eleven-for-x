@@ -153,15 +153,19 @@ export function watchSortMenu(
   let firstPagePopular = popularOverride && followingOrder() === 'popular';
   let onHome = false;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let dismissToast: (() => void) | undefined;
   /** The single matched Following sort menu element, shared by tagging and activation. */
   let activeMenu: FollowingSortMenu | undefined;
   /** References to the currently tagged menu and rows, cleared directly even if detached. */
   let tagged: FollowingSortMenu | undefined;
 
   const cancelToast = () => {
-    if (toastTimer === undefined) return;
-    clearTimeout(toastTimer);
-    toastTimer = undefined;
+    if (toastTimer !== undefined) {
+      clearTimeout(toastTimer);
+      toastTimer = undefined;
+    }
+    dismissToast?.();
+    dismissToast = undefined;
   };
 
   const clearTagged = () => {
@@ -277,7 +281,7 @@ export function watchSortMenu(
         toastTimer = setTimeout(() => {
           toastTimer = undefined;
           if (ctx.signal.aborted || !onHome || !popularOverride || firstPagePopular) return;
-          toast('Following switches to Popular when X next loads it.', {
+          dismissToast = toast('Following switches to Popular when X next loads it.', {
             label: 'Reload',
             onClick: reload,
           });
@@ -294,8 +298,9 @@ export function watchSortMenu(
 
   // Capture phase so the page script hears about the pick before X's own handler runs: when X's
   // own check is on Recent (row 2) and the reader picks Popular (row 1), X synchronously starts a
-  // fresh first-page HomeLatestTimeline with ranking on, which must go out unrewritten. X's rows
-  // are React Native Web pressables: Enter activates on keydown and Space activates on keyup.
+  // fresh first-page HomeLatestTimeline with ranking on, which must go out unrewritten.
+  // Keyboard path (Enter on keydown, Space on keyup, matching React Native Web pressables) is
+  // unverified live.
   document.addEventListener(
     'click',
     (event) => {
