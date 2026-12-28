@@ -1,4 +1,5 @@
 import { registerJudge, release, releaseAll, treat } from '../../core/collapse.ts';
+import { watch } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import type { Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
@@ -15,9 +16,11 @@ import {
 import { xPage } from '../../x/page.ts';
 import { filterable, followViewer } from '../../x/surface.ts';
 
-/** Links in the focused post to pages about itself. A post quoted in it has none. */
-const ownPages = 'a[href$="/analytics"], a[href$="/quotes"]';
 const MAX_CACHE = 5000;
+/** A post's own page (with or without a photo/video lightbox), not its quotes/reposts sub-pages. */
+const postPage = /^\/\w+\/status\/\d+\/?(?:(?:photo|video)\/\d+\/?)?$/;
+/** A list's own timeline, not its members/followers/info sub-pages. */
+const listPage = /^\/i\/lists\/\d+\/?$/;
 
 /** Whether a post is a reply to `rootId`, directly or down its chain of loaded replies. */
 function repliesTo(reply: TweetMeta, rootId: string | undefined): boolean {
@@ -39,6 +42,14 @@ function matchPost(
     matchWords(compiled, cleanPostText(tweet.text)) ??
     (quoted ? matchWords(compiled, cleanPostText(quoted.text)) : undefined)
   );
+}
+
+/** Releases `el` only when this feature actually treated it, avoiding redundant regroups. */
+function releaseOwn(el: HTMLElement) {
+  const { elevenCollapsed, elevenHidden, elevenLabelled } = el.dataset;
+  if (elevenCollapsed === 'words' || elevenHidden === 'words' || elevenLabelled === 'words') {
+    release(el, 'words');
+  }
 }
 
 export default defineFeature({
@@ -79,8 +90,11 @@ export default defineFeature({
   run(ctx) {
     const page = xPage();
     let route: Route | undefined;
-    /** Replies seen below the current post: X may mount them again without it to compare with. */
-    const below = new Set<string>();
+    /** Active controller while at least one entry can match; undefined when the list is idle. */
+    let active: AbortController | undefined;
+    let allowed: (route: Route | undefined) => boolean = () => false;
+    let viewer: () => string | undefined = () => undefined;
+    let stopJudging = () => {};
 
     interface Cached {
       text: string;
@@ -108,49 +122,33 @@ export default defineFeature({
       return hit;
     };
 
-    const focused = (): HTMLElement | undefined => {
-      const post = page.focused();
-      if (!post || route?.name !== 'status') return undefined;
-      const own = post
-        .querySelector(ownPages)
-        ?.getAttribute('href')
-        ?.match(/\/status\/(\d+)/)?.[1];
-      const id = own ?? page.idOf(post);
-      return id && id !== route.id ? undefined : post;
-    };
-
     /**
-     * Evaluates post `id` on the current route: returns its match, `'keep'` when DOM position on
-     * a status page couldn't be told yet, or `undefined` to leave it alone. Shared by `check(el)`
-     * and the data-only judge.
+     * Data-only verdict for post `id` on the current route. Shared by `check(el)` and
+     * `registerJudge` so DOM treatment and Markdown reply filtering always agree.
      */
-    const evaluate = (
-      id: string | undefined,
-      el?: HTMLElement,
-    ): { tweet: TweetMeta; entry: string } | 'keep' | undefined => {
-      if (!hasActiveWords() || !route) return undefined;
-      const onSurface = route.name === 'home' || route.name === 'list' || route.name === 'status';
+    const evaluate = (id: string | undefined): { tweet: TweetMeta; entry: string } | undefined => {
+      if (!active || !hasActiveWords() || !route) return undefined;
+      const onSurface =
+        route.name === 'home' ||
+        (route.name === 'list' && listPage.test(route.path)) ||
+        (route.name === 'status' && postPage.test(route.path));
       if (!onSurface || !allowed(route)) return undefined;
       const tweet = id ? getTweet(id) : undefined;
       if (!id || !tweet || tweet.promoted) return undefined;
-      if (tweet.handle.toLowerCase() === viewer()) return undefined;
+
+      // Unknown viewer is never a reason to fold (would catch the reader's own posts before the
+      // menu renders). Signed out, nothing is filtered.
+      const me = viewer();
+      const handle = tweet.handle.toLowerCase();
+      if (!me || handle === me) return undefined;
 
       if (route.name === 'status') {
         if (id === route.id) return undefined;
-        // Only replies below the focused post; the thread above it is context.
-        if (!below.has(id)) {
-          if (el) {
-            const post = focused();
-            const follows =
-              !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-            if (!follows && !repliesTo(tweet, route.id)) {
-              return post ? undefined : 'keep';
-            }
-            below.add(id);
-          } else if (!repliesTo(tweet, route.id)) {
-            return undefined;
-          }
-        }
+        // The focused post's author's own thread is part of what the reader opened.
+        const author = (getTweet(route.id ?? '')?.handle ?? route.user ?? '').toLowerCase();
+        if (!author || handle === author) return undefined;
+        // Require positive evidence from X's reply links that this is a reply under the post.
+        if (!repliesTo(tweet, route.id)) return undefined;
       }
 
       const entry = hitFor(tweet);
@@ -159,38 +157,70 @@ export default defineFeature({
 
     const check = (el: HTMLElement) => {
       const id = page.idOf(el);
-      const hit = evaluate(id, el);
-      if (hit === 'keep') return;
-      if (!id || !hit) return release(el, 'words');
+      const hit = evaluate(id);
+      if (!id || !hit) return releaseOwn(el);
       const reason = `matches “${formatWordEntry(hit.entry)}”`;
       const label =
         ctx.options.filtered === 'label' ? reason : `@${hit.tweet.handle} · ${reason} · show`;
       treat(el, 'words', ctx.options.filtered, label, id);
     };
     const checkAll = () => {
+      if (!active) return;
       for (const el of document.querySelectorAll<HTMLElement>(page.post)) check(el);
     };
-    const allowed = filterable(ctx, checkAll);
-    const viewer = followViewer(ctx, checkAll);
-    const stopJudging =
-      ctx.options.filtered === 'label'
-        ? () => {}
-        : registerJudge('words', (id) => typeof evaluate(id) === 'object');
-    ctx.signal.addEventListener('abort', stopJudging, { once: true });
 
-    const stopWords = onWordsChanged(checkAll);
-    ctx.onRoute((next) => {
-      if (!route || next.id !== route.id || next.name !== route.name) below.clear();
-      route = next;
-      checkAll();
-    });
-    ctx.onData(checkAll);
-    ctx.watch(page.post, check);
-    ctx.watch(page.focusedPost, checkAll);
-    return () => {
+    const startActive = () => {
+      if (active || ctx.signal.aborted) return;
+      const controller = new AbortController();
+      active = controller;
+      const sub = {
+        signal: controller.signal,
+        watch: (selector: string, callback: (el: HTMLElement) => void) =>
+          watch(selector, callback, controller.signal),
+      };
+      allowed = filterable(sub, checkAll);
+      viewer = followViewer(sub, checkAll);
+      stopJudging =
+        ctx.options.filtered === 'label'
+          ? () => {}
+          : registerJudge('words', (id) => Boolean(evaluate(id)));
+      sub.watch(page.post, check);
+    };
+
+    const stopActive = (clear: boolean) => {
+      if (!active) return;
+      active.abort();
+      active = undefined;
+      allowed = () => false;
+      viewer = () => undefined;
       stopJudging();
+      stopJudging = () => {};
+      cache.clear();
+      if (clear) releaseAll('words');
+    };
+
+    const sync = () => {
+      if (hasActiveWords()) {
+        if (!active) startActive();
+        else checkAll();
+      } else {
+        stopActive(true);
+      }
+    };
+
+    ctx.onRoute((next) => {
+      route = next;
+      if (active) checkAll();
+    });
+    ctx.onData(() => {
+      if (active) checkAll();
+    });
+    const stopWords = onWordsChanged(sync);
+    sync();
+
+    return () => {
       stopWords();
-      releaseAll('words');
+      stopActive(true);
     };
   },
 });

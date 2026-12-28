@@ -6,7 +6,7 @@ import { events } from '../src/core/bridge.ts';
 import { h } from '../src/core/dom.ts';
 import { LISTS_KEY } from '../src/core/lists.ts';
 import type { StoredSettings } from '../src/core/settings.ts';
-import { focusedPost, post, row, timeline } from './helpers/x-new.ts';
+import { focusedPost, leftMenu, post, row, timeline } from './helpers/x-new.ts';
 import {
   entry,
   FakeStore,
@@ -383,6 +383,7 @@ describe('on a post’s page of the new client', () => {
 
   it('labels a streamed reply when only Word filters is active and set to Label', async () => {
     await chrome.storage.local.set({ words: ['hello'] });
+    document.body.prepend(leftMenu('viewer'));
     mountReact(fake.router);
     await open('new', `/op/status/${OP}`, {
       features: {
