@@ -192,6 +192,46 @@ describe('Reply triage', () => {
     expect(wouldFold(unverified.id)).toBe(false);
     expect(wouldFold(unmounted.id)).toBe(false);
   });
+
+  it('labels replies with only the reason when set to Label, keeps highlights, and skips pacing and judges', async () => {
+    const root = post();
+    const unverified = post({ replyToId: root.id });
+    const friend = post({ replyToId: root.id, following: true });
+    const fresh = post({ replyToId: root.id, blueVerified: true, authorCreatedAt: young });
+    const unmounted = post({ replyToId: root.id });
+    addTweets([unmounted]);
+    const route: Route = {
+      name: 'status',
+      path: `/${root.handle}/status/${root.id}`,
+      user: root.handle,
+      id: root.id,
+    };
+
+    const datasets = await run(replyTriage, route, [root, unverified, friend, fresh], {
+      filtered: 'label',
+    });
+    expect(datasets.map(folded)).toEqual([false, false, false, false]);
+    expect(datasets[1]?.elevenLabelled).toBe('reply-triage');
+    expect(datasets[1]?.elevenLabel).toBe('unverified');
+    expect(datasets[2]?.elevenHighlight).toBe('');
+    expect(datasets[2]?.elevenLabelled).toBeUndefined();
+    expect(datasets[3]?.elevenLabelled).toBe('reply-triage');
+    expect(datasets[3]?.elevenLabel).toBe('5 days old');
+    expect(wouldFold(unverified.id)).toBe(false);
+    expect(wouldFold(fresh.id)).toBe(false);
+    expect(wouldFold(unmounted.id)).toBe(false);
+
+    const defaults = Object.fromEntries(
+      Object.entries(replyTriage.options ?? {}).map(([key, o]) => [key, o.default]),
+    );
+    expect(replyTriage.page?.({ ...defaults, filtered: 'label' } as never)?.pace).toEqual([]);
+    expect(replyTriage.page?.({ ...defaults, filtered: 'collapse' } as never)?.pace).toEqual([
+      'replies',
+    ]);
+    expect(replyTriage.page?.({ ...defaults, filtered: 'hide' } as never)?.pace).toEqual([
+      'replies',
+    ]);
+  });
 });
 
 describe('Bots and AI slop', () => {
@@ -252,6 +292,44 @@ describe('Bots and AI slop', () => {
     stop();
     expect(wouldFold(spammer.id)).toBe(false);
     expect(wouldFold(unmountedSpam.id)).toBe(false);
+  });
+
+  it('labels flagged posts with only the reason when set to Label, and skips pacing and judges', async () => {
+    const spammer = post();
+    const aiBot = post();
+    const ad = post({ promoted: true });
+    const lists = [
+      {
+        source: 'https://example.com',
+        reason: 'spam',
+        strict: `${spammer.authorId}\n${ad.authorId}`,
+        rest: '',
+      },
+      { source: 'https://example.com', reason: 'ai', strict: aiBot.authorId, rest: '' },
+    ];
+    await chrome.storage.local.set({ [LISTS_KEY]: { version: 1, updated: 'now', lists } });
+
+    const datasets = await run(bots, home, [spammer, aiBot, ad], { filtered: 'label' });
+    expect(datasets.map(folded)).toEqual([false, false, false]);
+    expect(datasets[0]?.elevenLabelled).toBe('bots');
+    expect(datasets[0]?.elevenLabel).toBe('flagged as spam');
+    expect(datasets[1]?.elevenLabelled).toBe('bots');
+    expect(datasets[1]?.elevenLabel).toBe('flagged as AI slop');
+    expect(datasets[2]?.elevenLabelled).toBeUndefined();
+    expect(wouldFold(spammer.id)).toBe(false);
+    expect(wouldFold(aiBot.id)).toBe(false);
+
+    expect(bots.page?.({ strictness: 'standard', filtered: 'label' })?.pace).toEqual([]);
+    expect(bots.page?.({ strictness: 'standard', filtered: 'collapse' })?.pace).toEqual([
+      'replies',
+      'timeline',
+      'search',
+    ]);
+    expect(bots.page?.({ strictness: 'standard', filtered: 'hide' })?.pace).toEqual([
+      'replies',
+      'timeline',
+      'search',
+    ]);
   });
 });
 
