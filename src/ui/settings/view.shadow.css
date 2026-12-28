@@ -1029,6 +1029,12 @@ button.row.eye.sub {
   background: var(--row-hover);
 }
 
+/* "All set" takes focus when it replaces the Set up button, so keys stay in the settings. It is a
+   status, not a control: no ring. */
+.row > .muted[tabindex="-1"]:focus {
+  outline: none;
+}
+
 .pill:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
