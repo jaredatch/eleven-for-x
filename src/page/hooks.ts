@@ -138,35 +138,9 @@ export function installHooks(client: XClient) {
 
   type Variables = Record<string, unknown>;
 
-  /**
-   * Adjusts Following's `enableRanking` variable on either client's operation, and reports the
-   * resulting order to the content script so `followingOrder()` tracks it.
-   */
-  function adjustFollowing(operation: string | undefined, variables: Variables): boolean {
-    if (
-      (operation !== 'HomeLatestTimeline' && operation !== 'HomeLatestTimelineQuery') ||
-      typeof variables.enableRanking !== 'boolean'
-    ) {
-      return false;
-    }
-    let changed = false;
-    if (config.followingRecent && variables.enableRanking) {
-      variables.enableRanking = false;
-      debug('Following: requested most recent first');
-      changed = true;
-    }
-    // Whoever chose it (Eleven or X's own sort menu), this is the order Following arrives in.
-    send(events.followingOrder, variables.enableRanking ? 'popular' : 'recent');
-    return changed;
-  }
-
   /** Adjusts GraphQL variables on requests X is already sending. */
-  function adjust(
-    operation: string | undefined,
-    variables: Variables,
-    includeReplies = true,
-  ): boolean {
-    if (includeReplies && operation === 'TweetDetail' && config.repliesRanking) {
+  function adjust(operation: string | undefined, variables: Variables): boolean {
+    if (operation === 'TweetDetail' && config.repliesRanking) {
       if (
         typeof variables.rankingMode === 'string' &&
         variables.rankingMode !== config.repliesRanking
@@ -176,17 +150,27 @@ export function installHooks(client: XClient) {
         return true;
       }
     }
-    return adjustFollowing(operation, variables);
+    if (operation === 'HomeLatestTimeline' && typeof variables.enableRanking === 'boolean') {
+      let changed = false;
+      if (config.followingRecent && variables.enableRanking) {
+        variables.enableRanking = false;
+        debug('Following: requested most recent first');
+        changed = true;
+      }
+      // Whoever chose it (Eleven or X's own sort menu), this is the order Following arrives in.
+      send(events.followingOrder, variables.enableRanking ? 'popular' : 'recent');
+      return changed;
+    }
+    return false;
   }
 
-  function adjustUrl(url: string, includeReplies = true): string {
+  function adjustUrl(url: string): string {
     try {
       const parsed = new URL(url, location.href);
       const raw = parsed.searchParams.get('variables');
       if (!raw) return url;
       const variables = JSON.parse(raw) as Variables;
-      if (!variables || typeof variables !== 'object' || Array.isArray(variables)) return url;
-      if (!adjust(operationOf(url), variables, includeReplies)) return url;
+      if (!adjust(operationOf(url), variables)) return url;
       parsed.searchParams.set('variables', JSON.stringify(variables));
       return parsed.toString();
     } catch {
@@ -194,24 +178,128 @@ export function installHooks(client: XClient) {
     }
   }
 
-  function adjustBody(url: string, body: unknown, includeReplies = true): unknown {
+  function adjustBody(url: string, body: unknown): unknown {
     if (typeof body !== 'string') return body;
     try {
-      const data = JSON.parse(body) as { variables?: Variables } | null;
-      if (
-        !data ||
-        typeof data !== 'object' ||
-        !data.variables ||
-        typeof data.variables !== 'object' ||
-        Array.isArray(data.variables)
-      ) {
-        return body;
-      }
-      if (!adjust(operationOf(url), data.variables, includeReplies)) return body;
+      const data = JSON.parse(body) as { variables?: Variables };
+      if (!data.variables || !adjust(operationOf(url), data.variables)) return body;
       return JSON.stringify(data);
     } catch {
       return body;
     }
+  }
+
+  const API_FOLLOWING_PATH = /^\/graphql\/[^/]+\/HomeLatestTimelineQuery$/;
+  const WEB_FOLLOWING_PATH = /^\/i\/api\/graphql\/[^/]+\/HomeLatestTimelineQuery$/;
+  const ENABLE_RANKING_KEY_RE = /"enableRanking"[ \t\r\n]*:/g;
+  const ENABLE_RANKING_TRUE_RE = /("enableRanking"[ \t\r\n]*:[ \t\r\n]*)true\b/g;
+
+  function isNewFollowingUrl(input: string): boolean {
+    try {
+      const parsed = new URL(input, location.href);
+      return (
+        (parsed.origin === 'https://api.x.com' && API_FOLLOWING_PATH.test(parsed.pathname)) ||
+        (parsed.origin === 'https://x.com' && WEB_FOLLOWING_PATH.test(parsed.pathname))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isPlainObject(value: unknown): value is Record<string, unknown> {
+    if (!value || typeof value !== 'object') return false;
+    const proto = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+  }
+
+  /** Reads an own string data property once without invoking getters. */
+  function ownString(obj: unknown, key: string): string | undefined {
+    if (!obj || typeof obj !== 'object') return undefined;
+    const desc = Object.getOwnPropertyDescriptor(obj, key);
+    return desc && 'value' in desc && typeof desc.value === 'string' ? desc.value : undefined;
+  }
+
+  function sameJson(a: unknown, b: unknown): boolean {
+    if (Object.is(a, b)) return true;
+    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a) || Array.isArray(b)) {
+      return (
+        Array.isArray(a) &&
+        Array.isArray(b) &&
+        a.length === b.length &&
+        a.every((value, index) => sameJson(value, b[index]))
+      );
+    }
+    const aKeys = Object.keys(a);
+    const bKeys = Object.keys(b);
+    if (aKeys.length !== bKeys.length) return false;
+    const aRec = a as Record<string, unknown>;
+    const bRec = b as Record<string, unknown>;
+    for (const key of aKeys) {
+      if (!Object.hasOwn(bRec, key) || !sameJson(aRec[key], bRec[key])) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Flips the single `"enableRanking": true` token in `rawBody` to `false` without re-serializing
+   * the JSON (preserving big integers, spacing and escapes), and verifies by re-parsing that only
+   * `variables.enableRanking` changed. Returns undefined if anything is uncertain.
+   */
+  function rewriteEnableRanking(
+    rawBody: string,
+    parsed: Record<string, unknown>,
+  ): string | undefined {
+    if ((rawBody.match(ENABLE_RANKING_KEY_RE)?.length ?? 0) !== 1) return undefined;
+    const matches = [...rawBody.matchAll(ENABLE_RANKING_TRUE_RE)];
+    if (matches.length !== 1) return undefined;
+    const match = matches[0];
+    if (!match || match.index === undefined) return undefined;
+    const start = match.index + (match[1]?.length ?? 0);
+    const rewritten = `${rawBody.slice(0, start)}false${rawBody.slice(start + 4)}`;
+    let reparsed: unknown;
+    try {
+      reparsed = JSON.parse(rewritten);
+    } catch {
+      return undefined;
+    }
+    if (!isPlainObject(reparsed) || !isPlainObject(reparsed.variables)) return undefined;
+    if (reparsed.variables.enableRanking !== false) return undefined;
+    reparsed.variables.enableRanking = true;
+    if (!sameJson(parsed, reparsed)) return undefined;
+    return rewritten;
+  }
+
+  /**
+   * Prepares a new-client `fetch` POST to `HomeLatestTimelineQuery`. Only touches a plain `init`
+   * with an own string `body`; anything else or anything uncertain passes through unchanged.
+   */
+  function prepareNewFollowingFetch(
+    input: string,
+    init: RequestInit | undefined,
+    rawBody: string,
+  ): { init: RequestInit; body: string; order: 'recent' | 'popular' } | undefined {
+    if (!isNewFollowingUrl(input) || !isPlainObject(init)) return undefined;
+    if (ownString(init, 'method')?.toUpperCase() !== 'POST') return undefined;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      return undefined;
+    }
+    if (!isPlainObject(parsed) || !isPlainObject(parsed.variables)) return undefined;
+    const ranking = parsed.variables.enableRanking;
+    if (typeof ranking !== 'boolean') return undefined;
+    if (!ranking) return { init, body: rawBody, order: 'recent' };
+    if (!config.followingRecent) return { init, body: rawBody, order: 'popular' };
+    const rewritten = rewriteEnableRanking(rawBody, parsed);
+    if (!rewritten) return { init, body: rawBody, order: 'popular' };
+    const nextInit = Object.create(Object.getPrototypeOf(init)) as RequestInit;
+    const descriptors = Object.getOwnPropertyDescriptors(init);
+    descriptors.body = { ...descriptors.body, value: rewritten };
+    Object.defineProperties(nextInit, descriptors);
+    debug('Following: requested most recent first');
+    return { init: nextInit, body: rewritten, order: 'recent' };
   }
 
   // Holding X's next-page requests (see pace.ts). Two independent reasons can hold a request:
@@ -725,15 +813,16 @@ export function installHooks(client: XClient) {
   };
 
   // fetch: used by X's new client (https://api.x.com/graphql/<id>/<op>, or same-origin
-  // /i/api/graphql/). Only Following's `enableRanking` is adjusted here; reply order stays
-  // old-client XHR only, and untouched requests pass input and init straight through.
+  // /i/api/graphql/). On the new client, only POST HomeLatestTimelineQuery with a plain init and
+  // own string body has `enableRanking` adjusted in place; everything else passes through as-is.
   const originalFetch = window.fetch;
-  window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
+  window.fetch = async function (...args: Parameters<typeof fetch>) {
+    const [input, init] = args;
     let url = '';
     let signal: AbortSignal | undefined;
     let decision: HoldDecision | undefined;
-    let nextInput = input;
     let nextInit = init;
+    let followingOrder: 'recent' | 'popular' | undefined;
     try {
       url = String(input instanceof Request ? input.url : input);
       if (url.includes('/graphql/')) {
@@ -744,27 +833,33 @@ export function installHooks(client: XClient) {
               ? input.signal
               : undefined;
         if (!signal?.aborted) {
-          if (typeof init?.body === 'string') {
-            const adjusted = adjustBody(url, init.body, false);
-            if (adjusted !== init.body) nextInit = { ...init, body: adjusted as BodyInit };
-          } else if (!(input instanceof Request)) {
-            const adjusted = adjustUrl(url, false);
-            if (adjusted !== url) {
-              url = adjusted;
-              nextInput = input instanceof URL ? new URL(adjusted) : adjusted;
+          const rawBody = ownString(init, 'body');
+          let outBody: unknown = rawBody;
+          if (client === 'new' && typeof input === 'string' && rawBody !== undefined) {
+            const prepared = prepareNewFollowingFetch(input, init, rawBody);
+            if (prepared) {
+              nextInit = prepared.init;
+              outBody = prepared.body;
+              followingOrder = prepared.order;
             }
           }
-          decision = holdDecision(url, nextInit?.body);
+          decision = holdDecision(url, outBody);
         }
       }
     } catch (error) {
       console.warn('[eleven] could not inspect fetch', error);
+      nextInit = init;
+      followingOrder = undefined;
     }
     if (decision) {
       await waitHeld(decision, signal);
       if (signal?.aborted) throw abortReason(signal);
     }
-    const response = await originalFetch.call(this, nextInput, nextInit);
+    if (followingOrder) notify(events.followingOrder, followingOrder);
+    const response =
+      nextInit === init
+        ? await originalFetch.apply(this, args)
+        : await originalFetch.call(this, input, nextInit);
     if (url.includes('/graphql/')) {
       try {
         if (response.ok) {
