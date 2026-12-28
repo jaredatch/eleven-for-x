@@ -3,6 +3,7 @@ import {
   cachedPageConfig,
   defaultPageConfig,
   events,
+  type PacedSurface,
   type PageConfig,
   pageConfigKey,
   receive,
@@ -177,14 +178,36 @@ function stop(id: string) {
 
 /** Reading of posts that came without a response (streamed.ts), while it is on. */
 let streamed: AbortController | undefined;
+let streamedKey = '';
 
-function readStreamed(on: boolean) {
-  if (on === !!streamed) return;
+/** Surfaces whose streamed posts on X's new client a running feature will inspect. */
+function streamedSurfaces(settings: Settings, config: PageConfig): PacedSurface[] {
+  if (!settings.enabled) return [];
+  const surfaces = new Set<PacedSurface>(config.pace);
+  if (settings.features.bots?.on) {
+    surfaces.add('replies');
+    surfaces.add('timeline');
+    surfaces.add('search');
+  }
+  const triage = settings.features['reply-triage'];
+  if (triage?.on) {
+    const { highlight, unverified, newAccounts, fast, ratio, bot } = triage.options;
+    if (highlight || unverified || newAccounts !== 'off' || fast || ratio || bot) {
+      surfaces.add('replies');
+    }
+  }
+  return [...surfaces].sort();
+}
+
+function readStreamed(surfaces: readonly PacedSurface[]) {
+  const key = surfaces.join(',');
+  if (key === streamedKey) return;
   streamed?.abort();
-  streamed = on ? new AbortController() : undefined;
+  streamedKey = key;
+  streamed = surfaces.length ? new AbortController() : undefined;
   if (!streamed) return;
   try {
-    readStreamedPosts(contextFor(streamed.signal));
+    readStreamedPosts(contextFor(streamed.signal), new Set(surfaces));
   } catch (error) {
     console.error('[eleven] could not look for streamed posts', error);
   }
@@ -205,12 +228,8 @@ function applySettings(client: XClient) {
     localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
   } catch {}
   send(events.config, config);
-  // Before the features start, and only while one of them inspects posts on the new client.
-  const needsPosts =
-    config.pace.length > 0 ||
-    (here.enabled &&
-      (here.features.bots?.on === true || here.features['reply-triage']?.on === true));
-  readStreamed(client === 'new' && needsPosts);
+  // Before the features start, and only on surfaces a running feature inspects on the new client.
+  readStreamed(client === 'new' ? streamedSurfaces(here, config) : []);
 
   for (const feature of features) {
     if (!feature.run) continue;
@@ -290,7 +309,7 @@ function keepOnRoot() {
 function setClient(next: XClient) {
   // Started again for the other client, and all of them, so that they start in their order.
   for (const id of [...running.keys()]) stop(id);
-  readStreamed(false);
+  readStreamed([]);
   client = next;
   setXPage(next);
   mark();
