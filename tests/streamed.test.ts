@@ -193,6 +193,32 @@ describe('on a post’s page of the new client', () => {
     expect(questions).toEqual([]);
   });
 
+  it('labels a streamed reply before paint when filters are set to Label (no pacing)', async () => {
+    mountReact(fake.router);
+    await open('new', `/op/status/${OP}`, {
+      features: {
+        bots: { on: false },
+        'reply-triage': { on: true, opts: { filtered: 'label' } },
+      },
+    });
+    fake.add('detail', page);
+    questions = [];
+    show(PLAIN, VERIFIED, AD);
+    await beforePaint();
+
+    const plainEl = document.querySelector<HTMLElement>(`[data-href$="/status/${PLAIN}"]`);
+    expect(plainEl?.dataset.elevenLabelled).toBe('reply-triage');
+    expect(plainEl?.dataset.elevenLabel).toBe('unverified');
+    expect(plainEl?.dataset.elevenCollapsed).toBeUndefined();
+    expect(
+      document.querySelector<HTMLElement>(`[data-href$="/status/${VERIFIED}"]`)?.dataset
+        .elevenLabelled,
+    ).toBeUndefined();
+    expect(
+      document.querySelector<HTMLElement>(`[data-href$="/status/${AD}"]`)?.dataset.elevenLabelled,
+    ).toBeUndefined();
+  });
+
   it('asks nothing about a post a response had', async () => {
     mountReact(fake.router);
     await open('new', `/op/status/${OP}`);

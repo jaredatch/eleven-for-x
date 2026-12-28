@@ -135,16 +135,22 @@ export default defineFeature({
       type: 'choice',
       default: 'collapse',
       label: 'Filtered replies',
-      description: 'When they are hidden, a line under the post says how many.',
+      description:
+        'Label keeps the reply with a note. When they are hidden, a line under the post says how many.',
       choices: [
+        { value: 'label', label: 'Label' },
         { value: 'collapse', label: 'Collapse' },
         { value: 'hide', label: 'Hide' },
       ],
     },
   },
-  // Any filter shortens the reply list, so X's infinite scroll there gets paced.
-  page: ({ unverified, newAccounts, fast, ratio, bot }) => ({
-    pace: unverified || newAccounts !== 'off' || fast || ratio || bot ? ['replies'] : [],
+  // Any filter that collapses or hides shortens the reply list, so X's infinite scroll there gets
+  // paced. Labelling leaves the list its full height and needs no pacing.
+  page: ({ unverified, newAccounts, fast, ratio, bot, filtered }) => ({
+    pace:
+      filtered !== 'label' && (unverified || newAccounts !== 'off' || fast || ratio || bot)
+        ? ['replies']
+        : [],
   }),
   note: filteredNote('reply-triage', ['reply', 'replies']),
   run(ctx) {
@@ -280,8 +286,10 @@ export default defineFeature({
       if (result.highlight && ctx.options.highlight) el.dataset.elevenHighlight = '';
       if (!result.reason) return;
       // A reply the reader already opened stays open, so it isn't one of the hidden ones.
-      const treatment = hiding() && !isShown(id) ? 'hide' : 'collapse';
-      const label = `@${result.reply.handle} · ${result.reason} · show`;
+      const treatment =
+        ctx.options.filtered === 'label' ? 'label' : hiding() && !isShown(id) ? 'hide' : 'collapse';
+      const label =
+        treatment === 'label' ? result.reason : `@${result.reply.handle} · ${result.reason} · show`;
       if (treat(el, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
     };
     const checkAll = () => {
@@ -295,10 +303,13 @@ export default defineFeature({
     };
     const allowed = filterable(ctx, checkAll);
     const viewer = followViewer(ctx, checkAll);
-    const stopJudging = registerJudge('reply-triage', (id) => {
-      const result = evaluate(id);
-      return typeof result === 'object' && Boolean(result.reason);
-    });
+    const stopJudging =
+      ctx.options.filtered === 'label'
+        ? () => {}
+        : registerJudge('reply-triage', (id) => {
+            const result = evaluate(id);
+            return typeof result === 'object' && Boolean(result.reason);
+          });
     ctx.signal.addEventListener('abort', stopJudging, { once: true });
 
     // Clicking the summary line reveals this post's hidden replies as collapsed lines. The line

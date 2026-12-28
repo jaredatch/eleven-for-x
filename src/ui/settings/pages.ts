@@ -283,7 +283,7 @@ export const pages: readonly Page[] = [
     id: 'filters',
     group: 'Feed',
     title: 'Filters',
-    intro: 'Posts Eleven folds to one line or removes, and a list of what it caught.',
+    intro: 'Posts Eleven marks, folds to one line or removes, and a list of what it caught.',
     status: (s) => {
       const triage =
         count(s, 'reply-triage', TRIAGE) +
@@ -339,7 +339,7 @@ export const pages: readonly Page[] = [
             ],
           },
         ],
-        note: 'Collapse leaves one line with a “show” link. Hide removes the post. Either way Eleven paces X’s loading: after a few automatic loads, more posts wait for a “Show more” button.',
+        note: 'Label leaves the post with a note. Collapse leaves one line with a “show” link. Hide removes the post. Collapse and Hide pace X’s loading: after a few automatic loads, more posts wait for a “Show more” button.',
       },
     ],
   },

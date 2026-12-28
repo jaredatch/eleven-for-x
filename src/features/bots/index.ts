@@ -72,16 +72,21 @@ export default defineFeature({
       type: 'choice',
       default: 'collapse',
       label: 'Flagged posts',
-      description: 'Collapse leaves a one-line “show” for each. Hide removes them.',
+      description:
+        'Label leaves the post with a note. Collapse leaves a one-line “show” for each. Hide removes them.',
       choices: [
+        { value: 'label', label: 'Label' },
         { value: 'collapse', label: 'Collapse' },
         { value: 'hide', label: 'Hide' },
       ],
     },
   },
   // Flagged accounts turn up everywhere, and a search can be nothing but them: collapsed or
-  // hidden posts shorten the page, so X's infinite scroll is paced on all three.
-  page: () => ({ pace: ['replies', 'timeline', 'search'] }),
+  // hidden posts shorten the page, so X's infinite scroll is paced on all three. Labelling leaves
+  // the page its full height and needs no pacing.
+  page: ({ filtered }) => ({
+    pace: filtered === 'label' ? [] : ['replies', 'timeline', 'search'],
+  }),
   async note() {
     const data = await chrome.storage.local.get(LISTS_KEY);
     if (!data[LISTS_KEY]) return 'The list hasn’t downloaded yet.';
@@ -107,7 +112,9 @@ export default defineFeature({
       const id = page.idOf(el);
       const hit = verdict(id);
       if (!id || !hit) return release(el, 'bots');
-      const label = `@${hit.tweet.handle} · ${reasons[hit.reason] ?? 'flagged'} · show`;
+      const reason = reasons[hit.reason] ?? 'flagged';
+      const label =
+        ctx.options.filtered === 'label' ? reason : `@${hit.tweet.handle} · ${reason} · show`;
       treat(el, 'bots', ctx.options.filtered, label, id);
     };
     const checkAll = () => {
@@ -115,7 +122,10 @@ export default defineFeature({
     };
     const allowed = filterable(ctx, checkAll);
     const viewer = followViewer(ctx, checkAll);
-    const stopJudging = registerJudge('bots', (id) => Boolean(verdict(id)));
+    const stopJudging =
+      ctx.options.filtered === 'label'
+        ? () => {}
+        : registerJudge('bots', (id) => Boolean(verdict(id)));
     ctx.signal.addEventListener('abort', stopJudging, { once: true });
 
     const use = (next: Feed | undefined) => {

@@ -205,8 +205,12 @@ function applySettings(client: XClient) {
     localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
   } catch {}
   send(events.config, config);
-  // Before the features start, and only while one of them filters posts.
-  readStreamed(client === 'new' && config.pace.length > 0);
+  // Before the features start, and only while one of them inspects posts on the new client.
+  const needsPosts =
+    config.pace.length > 0 ||
+    (here.enabled &&
+      (here.features.bots?.on === true || here.features['reply-triage']?.on === true));
+  readStreamed(client === 'new' && needsPosts);
 
   for (const feature of features) {
     if (!feature.run) continue;

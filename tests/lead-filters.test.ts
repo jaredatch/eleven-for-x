@@ -125,10 +125,11 @@ const elOf = (meta: TweetMeta) =>
     (el) => xPage().idOf(el) === meta.id,
   ) as HTMLElement;
 
-/** What a feature did to a post: its line, 'open', 'hidden', or nothing. */
+/** What a feature did to a post: its line, 'label:…', 'open', 'hidden', or nothing. */
 const state = (meta: TweetMeta) => {
   const d = elOf(meta).dataset;
   if (d.elevenHidden !== undefined) return d.elevenHidden === 'answers' ? 'answer' : 'hidden';
+  if (d.elevenLabelled !== undefined) return `label:${d.elevenLabel ?? ''}`;
   if (d.elevenCollapsed === undefined) return '';
   return d.elevenOpen === undefined ? (d.elevenLabel?.split(' · ')[1] ?? '') : 'open';
 };
@@ -392,6 +393,30 @@ describe.each<XClient>(['old', 'new'])('Reply triage on the %s client', (which) 
       expect(state(reply)).toBe('');
     }
   });
+
+  it('labels filtered replies with no summary line, keeps highlights, and leaves bots’ fold alone', async () => {
+    const root = tweet();
+    const unverified = tweet({ replyToId: root.id });
+    const answer = tweet({ replyToId: unverified.id, blueVerified: true });
+    const friend = tweet({ replyToId: root.id, following: true });
+    const bot = tweet({ replyToId: root.id });
+    await flag(bot);
+    show(focusedRow(root), rowOf(unverified), rowOf(answer), rowOf(friend), rowOf(bot));
+
+    start(bots, pathOf(root), { filtered: 'collapse' });
+    start(replyTriage, pathOf(root), { filtered: 'label' });
+    await settled();
+
+    expect([unverified, answer, friend, bot].map(state)).toEqual([
+      'label:unverified',
+      '',
+      '',
+      'flagged as spam',
+    ]);
+    expect(elOf(friend).dataset.elevenHighlight).toBe('');
+    expect(elOf(bot).dataset.elevenLabelled).toBeUndefined();
+    expect(line()).toBeUndefined();
+  });
 });
 
 const flag = (...accounts: TweetMeta[]) =>
@@ -493,6 +518,27 @@ describe.each<XClient>(['old', 'new'])('Bots and AI slop on the %s client', (whi
       await settled();
       expect([owner, bot].map(state), path).toEqual(['', 'flagged as spam']);
     }
+  });
+
+  it('labels flagged posts and yields to reply-triage when reply-triage collapses or hides', async () => {
+    const root = tweet();
+    const flaggedVerified = tweet({ replyToId: root.id, blueVerified: true });
+    const flaggedUnverified = tweet({ replyToId: root.id });
+    const answer = tweet({ replyToId: flaggedVerified.id, blueVerified: true });
+    await flag(flaggedVerified, flaggedUnverified);
+    show(focusedRow(root), rowOf(flaggedVerified), rowOf(answer), rowOf(flaggedUnverified));
+
+    // Bots labels, reply-triage collapses: bots' label stays on verified, yields on unverified.
+    start(bots, pathOf(root), { filtered: 'label' });
+    start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    await settled();
+    expect([flaggedVerified, answer, flaggedUnverified].map(state)).toEqual([
+      'label:flagged as spam',
+      '',
+      'unverified',
+    ]);
+    expect(elOf(flaggedUnverified).dataset.elevenLabelled).toBeUndefined();
+    expect(elOf(flaggedUnverified).dataset.elevenCollapsed).toBe('reply-triage');
   });
 });
 
@@ -747,13 +793,34 @@ describe('several posts in one row of the new client', () => {
     }
   });
 
-  it('declares timeline pacing on the new client when Bots or Reposts is on', () => {
+  it('declares timeline pacing on the new client when Bots or Reposts is on, and not on Label', () => {
     const botsOnly = settingsOn(
       resolve({ features: { bots: { on: true }, reposts: { on: false } } }, [bots, reposts]),
       [bots, reposts],
       'new',
     );
     expect(bots.page?.(botsOnly.features.bots?.options as never)?.pace).toContain('timeline');
+
+    const botsLabel = settingsOn(
+      resolve(
+        { features: { bots: { on: true, opts: { filtered: 'label' } }, reposts: { on: false } } },
+        [bots, reposts],
+      ),
+      [bots, reposts],
+      'new',
+    );
+    expect(bots.page?.(botsLabel.features.bots?.options as never)?.pace).toEqual([]);
+
+    const triageLabel = settingsOn(
+      resolve({ features: { 'reply-triage': { on: true, opts: { filtered: 'label' } } } }, [
+        replyTriage,
+      ]),
+      [replyTriage],
+      'new',
+    );
+    expect(
+      replyTriage.page?.(triageLabel.features['reply-triage']?.options as never)?.pace,
+    ).toEqual([]);
 
     const repostsOnly = settingsOn(
       resolve(
@@ -805,6 +872,38 @@ describe('the styles of the lead filters', () => {
     elOf(post).click();
     await settled();
     expect(texts(elOf(post))).toEqual(['data-eleven-reposts']);
+  });
+
+  it('hands ::after to the repost hover link on a labelled repost, and keeps its click band aligned', async () => {
+    setXPage('new');
+    document.body.append(homeTabs('for-you'));
+    const post = tweet();
+    await flag(post);
+    tweet({ repostOf: post.id, handle: 'Ann', authorId: '550' });
+    show(rowOf(post, { repostedBy: 'Ann' }));
+    start(bots, '/home', { filtered: 'label' });
+    start(reposts, '/home', { reposts: 'show' });
+    await settled();
+    const box = elOf(post);
+    expect(box.dataset.elevenLabelled).toBe('bots');
+    expect(box.dataset.elevenReposts).toBe('Reposts from @Ann');
+    expect(texts(box)).toEqual(['data-eleven-reposts']);
+
+    // With 12px base padding + 28px label strip = 40px top padding, the hover link sits at 40..56px.
+    box.style.padding = '40px 16px 12px';
+    box.getBoundingClientRect = () => ({ left: 100, right: 698, top: 300 }) as DOMRect;
+    document.getElementById('eleven-menu-host')?.remove();
+    const hit = (clientY: number) => {
+      document.getElementById('eleven-menu-host')?.remove();
+      box.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 600, clientY }),
+      );
+      return document.getElementById('eleven-menu-host') !== null;
+    };
+    expect(hit(320)).toBe(false); // Inside the label strip above X's reposted line.
+    expect(hit(348)).toBe(true); // On X's reposted line, shifted down by the strip.
+    expect(hit(360)).toBe(false); // Below the reposted line.
+    document.getElementById('eleven-menu-host')?.remove();
   });
 
   it('put the highlight on the post itself on the new client, on the article on the old', () => {
