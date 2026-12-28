@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   defaultPageConfig,
   events,
+  FOLLOWING_POPULAR_KEY,
   type HoldKind,
   PAGE_CONFIG_KEY,
   type PageConfig,
@@ -134,6 +135,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   scope = new AbortController();
+  sessionStorage.clear();
   setConfig({});
   send(events.catchUp, { boundary: 0 });
   send(events.replyView, false);
@@ -148,6 +150,7 @@ afterEach(() => scope.abort());
 
 afterAll(() => {
   setConfig({});
+  sessionStorage.clear();
   send(events.catchUp, { boundary: 0 });
   send(events.replyView, false);
   XMLHttpRequest.prototype.open = originals.open;
@@ -2632,6 +2635,297 @@ describe('reply view holds loading at once', () => {
       expect(counts().send).toBe(3);
     } finally {
       vi.useRealTimers();
+    }
+  });
+});
+
+describe('Following sort-menu override (old client)', () => {
+  it('skips rewriting enableRanking when the Popular override is set and rewrites again once cleared', () => {
+    const orders: string[] = [];
+    receive<string>(events.followingOrder, (order) => orders.push(order), scope.signal);
+    setConfig({ followingRecent: true });
+
+    // Without override: rewritten to false and reported as recent.
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[0]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(false);
+
+    // Reader picks Popular in X's menu: GET and POST leave enableRanking: true untouched.
+    send(events.followingOverride, true);
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[1]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(true);
+
+    const postBody = JSON.stringify({
+      variables: { count: 20, enableRanking: true },
+      queryId: 'qid',
+    });
+    xhrRequest('POST', graphqlUrl('HomeLatestTimeline'), postBody);
+    expect(xhrSend.mock.calls[2]?.[0]).toBe(postBody);
+
+    // Reader picks Recent again: override cleared and rewrite resumes immediately.
+    send(events.followingOverride, false);
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+
+    xhrRequest('POST', graphqlUrl('HomeLatestTimeline'), postBody);
+    expect(JSON.parse(String(xhrSend.mock.calls[3]?.[0])).variables.enableRanking).toBe(false);
+    expect(orders).toEqual(['recent', 'popular', 'popular', 'recent']);
+    expect(counts()).toEqual({ open: 4, send: 4, fetch: 0 });
+  });
+
+  it('drops the remembered override when followingRecent turns off, so switching back to Recent starts clean', () => {
+    setConfig({ followingRecent: true });
+    send(events.followingOverride, true);
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+
+    // Changing another option while followingRecent stays true keeps the override.
+    setConfig({ followingRecent: true, pace: ['timeline'] });
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[0]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(true);
+
+    // Turning followingRecent off clears memory and sessionStorage.
+    setConfig({ followingRecent: false });
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+
+    // Switching followingRecent back on starts clean and rewrites again.
+    setConfig({ followingRecent: true });
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[1]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(false);
+  });
+
+  it('ignores events.followingOverride(true) while followingRecent is off', () => {
+    setConfig({ followingRecent: false });
+    send(events.followingOverride, true);
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+
+    setConfig({ followingRecent: true });
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[0]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(false);
+  });
+
+  it('reports first-page HomeLatestTimeline requests only, never paginated, polling, or other operations', () => {
+    const firstPages: (string | undefined)[] = [];
+    receive<string | undefined>(
+      events.followingFirstPage,
+      (order) => firstPages.push(order),
+      scope.signal,
+    );
+    setConfig({ followingRecent: true });
+    send(events.followingOverride, true);
+
+    // First-page GET and POST report their order.
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    xhrRequest(
+      'POST',
+      graphqlUrl('HomeLatestTimeline'),
+      JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+    );
+    // Paginated (Bottom cursor) and polling (Top cursor) do not.
+    xhrRequest(
+      'POST',
+      graphqlUrl('HomeLatestTimeline'),
+      JSON.stringify({
+        variables: { count: 20, cursor: 'bottom-1', enableRanking: true },
+        queryId: 'qid',
+      }),
+    );
+    xhrRequest(
+      'GET',
+      graphqlUrl('HomeLatestTimeline', { count: 20, cursor: 'top-1', enableRanking: true }),
+    );
+    // Other operations do not.
+    xhrRequest('GET', graphqlUrl('HomeTimeline', { count: 20 }));
+
+    expect(firstPages).toEqual(['popular', 'popular']);
+  });
+
+  it('lets Catch-up stop stand down when Popular override leaves enableRanking true', () => {
+    history.replaceState(null, '', '/home');
+    setConfig({ followingRecent: true });
+    send(events.catchUp, { boundary: 1_700_000_000_000 });
+    send(events.catchUp, { reading: true });
+    send(events.followingOverride, true);
+    const pace = trackPace();
+
+    const prefix = `override-cu-${++cursorRun}`;
+    const url = graphqlUrl('HomeLatestTimeline');
+    deliver(
+      xhrRequest(
+        'POST',
+        url,
+        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+      ),
+      {
+        data: {
+          home: {
+            home_timeline_urt: {
+              instructions: [
+                {
+                  type: 'TimelineAddEntries',
+                  entries: [
+                    {
+                      entryId: 'tweet-1',
+                      content: {
+                        __typename: 'TimelineTimelineItem',
+                        itemContent: {
+                          tweet_results: {
+                            result: {
+                              ...sampleTweet('1'),
+                              legacy: {
+                                full_text: 'older',
+                                created_at: 'Mon Jan 01 00:00:00 +0000 2023',
+                                conversation_id_str: '1',
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                    { entryId: 'cursor-bottom', content: bottomCursor(`${prefix}-b1`) },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    );
+
+    // Next page goes straight through unheld because the feed is Popular, not Recent.
+    xhrRequest(
+      'POST',
+      url,
+      JSON.stringify({
+        variables: { count: 20, cursor: `${prefix}-b1`, enableRanking: true },
+        queryId: 'qid',
+      }),
+    );
+    expect(counts().send).toBe(2);
+    expect(pace.held).toEqual([]);
+    history.replaceState(null, '', '/');
+  });
+
+  it('survives a reload of the page script via sessionStorage on the old client', async () => {
+    const saved = {
+      open: XMLHttpRequest.prototype.open,
+      send: XMLHttpRequest.prototype.send,
+      abort: XMLHttpRequest.prototype.abort,
+      responseText: Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText'),
+      response: Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response'),
+      fetch: window.fetch,
+      pushState: history.pushState,
+      replaceState: history.replaceState,
+      docAdd: document.addEventListener,
+      winAdd: window.addEventListener,
+    };
+    const cleanupListeners: (() => void)[] = [];
+    document.addEventListener = function (
+      this: Document,
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      cleanupListeners.push(() => document.removeEventListener(type, listener, options));
+      return saved.docAdd.call(this, type, listener, options);
+    } as typeof document.addEventListener;
+    window.addEventListener = function (
+      this: Window,
+      type: string,
+      listener: EventListenerOrEventListenerObject,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      cleanupListeners.push(() => window.removeEventListener(type, listener, options));
+      return saved.winAdd.call(this, type, listener, options);
+    } as typeof window.addEventListener;
+
+    const freshOpen = vi.fn();
+    const freshSend = vi.fn();
+    const freshAbort = vi.fn();
+    const prevCached = localStorage.getItem(PAGE_CONFIG_KEY);
+    try {
+      XMLHttpRequest.prototype.open = freshOpen as unknown as typeof XMLHttpRequest.prototype.open;
+      XMLHttpRequest.prototype.send = freshSend as unknown as typeof XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.abort =
+        freshAbort as unknown as typeof XMLHttpRequest.prototype.abort;
+
+      localStorage.setItem(
+        PAGE_CONFIG_KEY,
+        JSON.stringify({ ...defaultPageConfig, followingRecent: true }),
+      );
+      sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+
+      vi.resetModules();
+      const { installHooks: installFresh } = await import('../src/page/hooks.ts');
+      installFresh('old');
+
+      // First request after reload, before events.config even arrives: not rewritten.
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+      xhr.send(null);
+      expect(
+        JSON.parse(
+          new URL(String(freshOpen.mock.calls[0]?.[1])).searchParams.get('variables') ?? '{}',
+        ).enableRanking,
+      ).toBe(true);
+
+      // Routine events.config with followingRecent: true keeps the override intact.
+      send(events.config, { ...defaultPageConfig, followingRecent: true });
+      const xhr2 = new XMLHttpRequest();
+      xhr2.open('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+      xhr2.send(null);
+      expect(
+        JSON.parse(
+          new URL(String(freshOpen.mock.calls[1]?.[1])).searchParams.get('variables') ?? '{}',
+        ).enableRanking,
+      ).toBe(true);
+
+      // Setting changed to Popular drops the override; switching back to Recent rewrites again.
+      send(events.config, { ...defaultPageConfig, followingRecent: false });
+      expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+      send(events.config, { ...defaultPageConfig, followingRecent: true });
+      const xhr3 = new XMLHttpRequest();
+      xhr3.open('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+      xhr3.send(null);
+      expect(
+        JSON.parse(
+          new URL(String(freshOpen.mock.calls[2]?.[1])).searchParams.get('variables') ?? '{}',
+        ).enableRanking,
+      ).toBe(false);
+    } finally {
+      document.addEventListener = saved.docAdd;
+      window.addEventListener = saved.winAdd;
+      for (const remove of cleanupListeners) remove();
+      XMLHttpRequest.prototype.open = saved.open;
+      XMLHttpRequest.prototype.send = saved.send;
+      XMLHttpRequest.prototype.abort = saved.abort;
+      if (saved.responseText) {
+        Object.defineProperty(XMLHttpRequest.prototype, 'responseText', saved.responseText);
+      }
+      if (saved.response) {
+        Object.defineProperty(XMLHttpRequest.prototype, 'response', saved.response);
+      }
+      window.fetch = saved.fetch;
+      history.pushState = saved.pushState;
+      history.replaceState = saved.replaceState;
+      if (prevCached === null) localStorage.removeItem(PAGE_CONFIG_KEY);
+      else localStorage.setItem(PAGE_CONFIG_KEY, prevCached);
+      sessionStorage.clear();
     }
   });
 });
