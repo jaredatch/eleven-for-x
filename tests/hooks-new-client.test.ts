@@ -3,7 +3,14 @@
 // adds from X's own store when a page's first posts came without a request.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defaultPageConfig, events, type PageConfig, receive, send } from '../src/core/bridge.ts';
+import {
+  defaultPageConfig,
+  events,
+  FOLLOWING_POPULAR_KEY,
+  type PageConfig,
+  receive,
+  send,
+} from '../src/core/bridge.ts';
 import type { FollowingOrder, TimelineEntry, TweetMeta } from '../src/core/tweets.ts';
 import { installHooks } from '../src/page/hooks.ts';
 import { defaultPacerOptions } from '../src/page/pace.ts';
@@ -282,6 +289,29 @@ describe('Following order on the new client', () => {
 
     expect(network.mock.calls.map((c) => c[1])).toEqual([noFlag, badJson]);
     expect(orders).toEqual([]);
+  });
+
+  it('ignores the old-client Popular sort override on the new client', async () => {
+    sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+    try {
+      send(events.config, { ...defaultPageConfig, followingRecent: true });
+      send(events.followingOverride, true);
+
+      await window.fetch(api, {
+        method: 'POST',
+        body: postBody({ count: 20, enableRanking: true }),
+      });
+
+      expect(JSON.parse(String(network.mock.calls[0]?.[1]?.body)).variables.enableRanking).toBe(
+        false,
+      );
+      expect(orders).toEqual(['recent']);
+      // New client never clears or mutates the old-client sessionStorage key either.
+      send(events.config, { ...defaultPageConfig, followingRecent: false });
+      expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    } finally {
+      sessionStorage.clear();
+    }
   });
 
   it('does not rewrite or report an already-aborted fetch', async () => {

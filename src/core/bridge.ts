@@ -54,6 +54,27 @@ export const PAGE_CONFIG_KEY = 'eleven:page-config';
 export const pageConfigKey = (client: XClient) =>
   client === 'new' ? `${PAGE_CONFIG_KEY}:new` : PAGE_CONFIG_KEY;
 
+/**
+ * Tab-scoped override set when the reader picks Popular in X's own Following sort menu
+ * (old client only). Kept in sessionStorage so it survives a reload and ends with the tab.
+ */
+export const FOLLOWING_POPULAR_KEY = 'eleven:following-popular';
+
+export function readFollowingPopularOverride(): boolean {
+  try {
+    return sessionStorage.getItem(FOLLOWING_POPULAR_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeFollowingPopularOverride(active: boolean) {
+  try {
+    if (active) sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+    else sessionStorage.removeItem(FOLLOWING_POPULAR_KEY);
+  } catch {}
+}
+
 /** The config the last page on this client had, for before the settings have loaded. */
 export function cachedPageConfig(client: XClient): PageConfig {
   try {
@@ -75,6 +96,16 @@ export const events = {
   entries: 'eleven:entries',
   /** page → content: 'recent' | 'popular', the order X just requested Following in */
   followingOrder: 'eleven:following-order',
+  /**
+   * content → page: boolean; whether the reader picked Popular in X's own Following sort menu
+   * for this tab (old client only). While true, Following requests are left unrewritten.
+   */
+  followingOverride: 'eleven:following-override',
+  /**
+   * page → content: optional 'recent' | 'popular'; fired when X sends a first-page (non-cursor)
+   * old-client Following request, so the sort-menu watcher knows X refreshed the feed on its own.
+   */
+  followingFirstPage: 'eleven:following-first-page',
   /** page → content: no detail; fired after pushState/replaceState */
   navigate: 'eleven:navigate',
   /** page → content: HoldKind; X's next page is held until the reader asks for it */

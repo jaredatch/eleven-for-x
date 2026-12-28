@@ -15,8 +15,10 @@ import {
   type MarkdownAsk,
   type PacedSurface,
   type PageConfig,
+  readFollowingPopularOverride,
   receive,
   send,
+  writeFollowingPopularOverride,
 } from '../core/bridge.ts';
 import { debug } from '../core/log.ts';
 import { isPostPage, parseRoute } from '../core/route.ts';
@@ -41,10 +43,22 @@ export function installHooks(client: XClient) {
   if (installed) return;
   installed = true;
   let config: PageConfig = cachedPageConfig(client);
+  // Old client only: if the reader picked Popular in X's own Following sort menu in this tab,
+  // leave enableRanking untouched until they pick Recent again, change the setting, or close the tab.
+  let followingPopularOverride = client === 'old' && readFollowingPopularOverride();
   receive<PageConfig>(events.config, (next) => {
     config = { ...defaultPageConfig, ...next };
+    if (client === 'old' && !config.followingRecent) {
+      followingPopularOverride = false;
+      writeFollowingPopularOverride(false);
+    }
     // Settings changed: release pacing holds just as before, leaving any Catch-up hold intact.
     releaseHeld('pace');
+  });
+  receive<boolean>(events.followingOverride, (active) => {
+    if (client !== 'old') return;
+    followingPopularOverride = active === true && config.followingRecent;
+    writeFollowingPopularOverride(followingPopularOverride);
   });
 
   // Posts in full, for "Copy as Markdown": kept here and written out when the reader asks.
@@ -157,7 +171,7 @@ export function installHooks(client: XClient) {
     }
     if (operation === 'HomeLatestTimeline' && typeof variables.enableRanking === 'boolean') {
       let changed = false;
-      if (config.followingRecent && variables.enableRanking) {
+      if (config.followingRecent && !followingPopularOverride && variables.enableRanking) {
         variables.enableRanking = false;
         debug('Following: requested most recent first');
         changed = true;
@@ -391,6 +405,12 @@ export function installHooks(client: XClient) {
     }
     const cursor = typeof variables?.cursor === 'string' ? variables.cursor : undefined;
     return cursor ? followingCursors.get(cursor) : undefined;
+  }
+
+  /** Whether a HomeLatestTimeline request is for the first page (no Bottom/Top cursor). */
+  function isFirstPageFollowing(url: string, body: unknown): boolean {
+    const variables = variablesOf(url, body);
+    return !variables || typeof variables.cursor !== 'string' || variables.cursor === '';
   }
 
   function notify(name: string, detail?: unknown) {
@@ -887,6 +907,9 @@ export function installHooks(client: XClient) {
     if (decision) {
       holdXhr(this, decision, () => xhrSend.call(this, adjusted));
       return;
+    }
+    if (url && isOldFollowing(url, operation) && isFirstPageFollowing(url, adjusted)) {
+      notify(events.followingFirstPage, order);
     }
     return xhrSend.call(this, adjusted);
   };
