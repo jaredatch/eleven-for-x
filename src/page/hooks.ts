@@ -88,19 +88,19 @@ export function installHooks(client: XClient) {
       if (TIMELINES.test(operation)) {
         const entries = extractEntries(response);
         if (entries.length) send(events.entries, entries);
-        if (
-          isOldFollowing(url, operation) &&
-          xhr &&
-          followingOrders.get(xhr) === 'recent' &&
-          parseRoute(location.pathname).name === 'home'
-        ) {
-          remember(followingCursors, cursors);
-          // Promoted posts can carry old creation timestamps; never let an ad trigger the mark.
-          const ads = new Set(tweets.filter((t) => t.promoted).map((t) => t.id));
-          const times = entries
-            .filter((entry) => entry.ids.some((id) => !ads.has(id)))
-            .map((entry) => entry.time);
-          if (times.length) catchUp.noteEntries(times);
+        if (isOldFollowing(url, operation) && xhr) {
+          const order = followingOrders.get(xhr);
+          if (order === 'popular') {
+            rememberFollowingCursors(cursors, 'popular');
+          } else if (order === 'recent' && parseRoute(location.pathname).name === 'home') {
+            rememberFollowingCursors(cursors, 'recent');
+            // Promoted posts can carry old creation timestamps; never let an ad trigger the mark.
+            const ads = new Set(tweets.filter((t) => t.promoted).map((t) => t.id));
+            const times = entries
+              .filter((entry) => entry.ids.some((id) => !ads.has(id)))
+              .map((entry) => entry.time);
+            if (times.length) catchUp.noteEntries(times);
+          }
         }
       }
     } catch (error) {
@@ -209,18 +209,36 @@ export function installHooks(client: XClient) {
   const pacer = new Pacer();
   const catchUp = new CatchUpGate();
   const bottomCursors = new Set<string>();
-  /** Bottom cursors returned by Recent-order Following responses on Home (old client). */
-  const followingCursors = new Set<string>();
-  let lastFollowingOrder: 'recent' | 'popular' | undefined;
+  /**
+   * Bottom cursors returned by old-client Following responses, mapped to the sort order of the
+   * request that produced them. Used both to recognize Following's next-page cursors and to know
+   * the order of a paginated request that omits `enableRanking`.
+   */
+  const followingCursors = new Map<string, 'recent' | 'popular'>();
   const followingOrders = new WeakMap<XMLHttpRequest, 'recent' | 'popular'>();
   const held = new Set<HeldRequest>();
   const heldXhrs = new WeakMap<XMLHttpRequest, () => void>();
+  /** Whether the reader is on Home's Following tab in Recent order (told by catch-up). */
+  let catchUpTab = true;
+  /** True while the reader switched Following's own sort to Popular (`enableRanking: true`). */
+  let followingSortPopular = false;
+  const catchUpVisible = () => catchUpTab && !followingSortPopular;
+  /** A held Following request parked while the reader is viewing another Home tab or Popular. */
+  const isParked = (item: HeldRequest) => item.reasons.has('catch-up') && !catchUpVisible();
 
   function remember(target: Set<string>, cursors: string[]) {
     for (const cursor of cursors) target.add(cursor);
     for (const old of target) {
       if (target.size <= 200) break;
       target.delete(old);
+    }
+  }
+
+  function rememberFollowingCursors(cursors: string[], order: 'recent' | 'popular') {
+    for (const cursor of cursors) followingCursors.set(cursor, order);
+    for (const old of followingCursors.keys()) {
+      if (followingCursors.size <= 200) break;
+      followingCursors.delete(old);
     }
   }
 
@@ -243,14 +261,17 @@ export function installHooks(client: XClient) {
     return typeof cursor === 'string' ? cursor : undefined;
   }
 
-  /** Order a HomeLatestTimeline request asks for (after adjustUrl/adjustBody). */
+  /**
+   * Order a HomeLatestTimeline request asks for (after adjustUrl/adjustBody). When the request
+   * omits `enableRanking`, falls back to the order recorded for its cursor — never a global order.
+   */
   function followingOrderOf(url: string, body: unknown): 'recent' | 'popular' | undefined {
-    const ranking = variablesOf(url, body)?.enableRanking;
-    if (typeof ranking === 'boolean') {
-      lastFollowingOrder = ranking ? 'popular' : 'recent';
-      return lastFollowingOrder;
+    const variables = variablesOf(url, body);
+    if (typeof variables?.enableRanking === 'boolean') {
+      return variables.enableRanking ? 'popular' : 'recent';
     }
-    return lastFollowingOrder;
+    const cursor = typeof variables?.cursor === 'string' ? variables.cursor : undefined;
+    return cursor ? followingCursors.get(cursor) : undefined;
   }
 
   function notify(name: string, detail?: unknown) {
@@ -261,14 +282,18 @@ export function installHooks(client: XClient) {
     }
   }
 
-  function hasReason(reason: HoldReason): boolean {
-    for (const item of held) if (item.reasons.has(reason)) return true;
+  function hasVisibleReason(reason: HoldReason): boolean {
+    for (const item of held) {
+      if (isParked(item)) continue;
+      if (item.reasons.has(reason)) return true;
+    }
     return false;
   }
 
   function currentHold(): HoldKind | undefined {
     let paceSurface: PacedSurface | undefined;
     for (const item of held) {
+      if (isParked(item)) continue;
       if (item.reasons.has('catch-up')) return 'catch-up';
       if (!paceSurface && item.reasons.has('pace') && item.surface) paceSurface = item.surface;
     }
@@ -305,8 +330,9 @@ export function installHooks(client: XClient) {
         isOldFollowing(url, operation) &&
         followingOrder === 'recent' &&
         parseRoute(location.pathname).name === 'home' &&
+        catchUpVisible() &&
         catchUp.shouldHold() &&
-        followingCursors.has(cursor)
+        followingCursors.get(cursor) === 'recent'
       ) {
         reasons.add('catch-up');
       }
@@ -318,7 +344,7 @@ export function installHooks(client: XClient) {
         config.pace.includes(surface) &&
         (bottomCursors.has(cursor) || Boolean(fromStore && store?.isBottom(cursor)))
       ) {
-        const paceActive = hasReason('pace');
+        const paceActive = hasVisibleReason('pace');
         if (reasons.has('catch-up')) {
           // Already waiting on Catch-up: check whether pacing also wants it without charging an
           // unsent request against the burst window.
@@ -342,43 +368,39 @@ export function installHooks(client: XClient) {
       : new DOMException('The operation was aborted.', 'AbortError');
   }
 
-  function enqueueHeld(
-    decision: HoldDecision,
-    item: Omit<HeldRequest, 'reasons' | 'surface'>,
-  ): HeldRequest {
-    const entry: HeldRequest = {
-      ...item,
-      reasons: new Set(decision.reasons),
-      surface: decision.surface,
-    };
+  function enqueueHeld(entry: HeldRequest) {
     held.add(entry);
     const next = currentHold();
     if (next && next !== shownNotice) {
       debug('Pace: holding', next, 'until the reader asks for more');
     }
     syncNotice();
-    return entry;
   }
 
   /**
    * Releases `reason` (or all reasons when omitted) from held requests, sending any that no longer
-   * have a reason to wait. When the reader asks for older posts (`consume: true`), Catch-up stands
-   * down for the rest of this Home visit.
+   * have a reason to wait. Parked Following requests (while another Home tab or Popular is on
+   * screen) are left alone on a pill press meant for another timeline; explicit catch-up disarm /
+   * scoped catch-up release passes `includeParked: true`.
    */
-  function releaseHeld(reason?: HoldReason, { consume = true } = {}) {
+  function releaseHeld(reason?: HoldReason, { consume = true, includeParked = false } = {}) {
     if (!reason || reason === 'pace') pacer.reset();
-    if ((!reason || reason === 'catch-up') && consume && hasReason('catch-up')) {
-      catchUp.pass();
-    }
     const ready: HeldRequest[] = [];
+    let releasedCatchUp = false;
     for (const item of held) {
-      if (reason) item.reasons.delete(reason);
-      else item.reasons.clear();
+      if (!includeParked && isParked(item)) continue;
+      if (reason) {
+        if (item.reasons.delete(reason) && reason === 'catch-up') releasedCatchUp = true;
+      } else {
+        if (item.reasons.has('catch-up')) releasedCatchUp = true;
+        item.reasons.clear();
+      }
       if (item.reasons.size === 0) {
         held.delete(item);
         ready.push(item);
       }
     }
+    if (consume && releasedCatchUp) catchUp.pass();
     for (const item of ready) {
       try {
         item.release();
@@ -414,6 +436,8 @@ export function installHooks(client: XClient) {
   function releaseOnNavigate() {
     pacer.reset();
     catchUp.reset();
+    catchUpTab = true;
+    followingSortPopular = false;
     const items = [...held];
     held.clear();
     for (const item of items) {
@@ -431,7 +455,6 @@ export function installHooks(client: XClient) {
   function holdXhr(xhr: XMLHttpRequest, decision: HoldDecision, sendFn: () => void) {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let entry: HeldRequest;
 
     const cleanup = () => {
       if (timer !== undefined) {
@@ -455,21 +478,25 @@ export function installHooks(client: XClient) {
       if (held.delete(entry)) syncNotice();
     };
 
-    entry = enqueueHeld(decision, {
+    const entry: HeldRequest = {
+      reasons: new Set(decision.reasons),
+      surface: decision.surface,
       release,
       onNavigate: () => {
         if (settled) return;
         timer = setTimeout(release, NAVIGATE_GRACE_MS);
       },
-    });
+    };
+    // Register cancellation before enqueueHeld announces paceHeld, so an abort during that
+    // synchronous dispatch drops the request cleanly.
     heldXhrs.set(xhr, onAbort);
+    enqueueHeld(entry);
   }
 
   function waitHeld(decision: HoldDecision, signal: AbortSignal | undefined): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let entry: HeldRequest;
 
       const cleanup = () => {
         if (timer !== undefined) {
@@ -496,16 +523,9 @@ export function installHooks(client: XClient) {
         reject(abortReason(signal as AbortSignal));
       };
 
-      if (signal) {
-        try {
-          signal.addEventListener('abort', onAbort, { once: true });
-        } catch (error) {
-          console.warn('[eleven] could not listen for abort', error);
-          resolve();
-          return;
-        }
-      }
-      entry = enqueueHeld(decision, {
+      const entry: HeldRequest = {
+        reasons: new Set(decision.reasons),
+        surface: decision.surface,
         release,
         onNavigate: signal
           ? () => {
@@ -517,12 +537,24 @@ export function installHooks(client: XClient) {
               timer = setTimeout(release, NAVIGATE_GRACE_MS);
             }
           : undefined,
-      });
+      };
+
+      if (signal) {
+        try {
+          signal.addEventListener('abort', onAbort, { once: true });
+        } catch (error) {
+          console.warn('[eleven] could not listen for abort', error);
+          resolve();
+          return;
+        }
+      }
+      enqueueHeld(entry);
     });
   }
 
   receive<HoldReason | undefined>(events.paceRelease, (reason) => {
-    if (reason === 'pace' || reason === 'catch-up') releaseHeld(reason);
+    if (reason === 'catch-up') releaseHeld('catch-up', { includeParked: true });
+    else if (reason === 'pace') releaseHeld('pace');
     else releaseHeld();
   });
   receive<CatchUpMessage>(events.catchUp, (message) => {
@@ -530,8 +562,13 @@ export function installHooks(client: XClient) {
       catchUp.markReached();
       return;
     }
+    if ('reading' in message) {
+      catchUpTab = message.reading;
+      syncNotice();
+      return;
+    }
     catchUp.setMark(message.boundary);
-    if (message.boundary <= 0) releaseHeld('catch-up', { consume: false });
+    if (message.boundary <= 0) releaseHeld('catch-up', { consume: false, includeParked: true });
   });
   for (const type of ['pointerdown', 'keydown'] as const) {
     document.addEventListener(
@@ -631,6 +668,7 @@ export function installHooks(client: XClient) {
   const xhrOpen = XMLHttpRequest.prototype.open;
   const xhrSend = XMLHttpRequest.prototype.send;
   const xhrAbort = XMLHttpRequest.prototype.abort;
+  const xhrListening = new WeakSet<XMLHttpRequest>();
 
   XMLHttpRequest.prototype.open = function (
     this: XMLHttpRequest,
@@ -638,21 +676,30 @@ export function installHooks(client: XClient) {
     url: string | URL,
     ...rest: unknown[]
   ) {
+    // Reset all per-request state so a reused XHR never inherits an earlier request's URL, order,
+    // expanded response, or hold.
     heldXhrs.get(this)?.();
+    requestUrls.delete(this);
+    followingOrders.delete(this);
+    expanded.delete(this);
     let target = String(url);
     if (target.includes('/graphql/')) {
       // Request rewriting is for the old client only; never rewrite api.x.com calls.
       if (!target.startsWith('https://api.x.com/')) target = adjustUrl(target);
       requestUrls.set(this, target);
-      this.addEventListener('load', () => {
-        // An error (a 429 when X rate-limits its own polling) isn't a response to read.
-        if (this.status < 200 || this.status >= 300) return;
-        report(
-          target,
-          () => (this.responseType === 'json' ? rawResponse(this) : JSON.parse(rawText(this))),
-          this,
-        );
-      });
+      if (!xhrListening.has(this)) {
+        xhrListening.add(this);
+        this.addEventListener('load', () => {
+          const current = requestUrls.get(this);
+          // An error (a 429 when X rate-limits its own polling) isn't a response to read.
+          if (!current || this.status < 200 || this.status >= 300) return;
+          report(
+            current,
+            () => (this.responseType === 'json' ? rawResponse(this) : JSON.parse(rawText(this))),
+            this,
+          );
+        });
+      }
     }
     // biome-ignore lint/suspicious/noExplicitAny: forwarding the original overloads
     return (xhrOpen as any).call(this, method, target, ...rest);
@@ -668,7 +715,14 @@ export function installHooks(client: XClient) {
     const operation = url ? operationOf(url) : undefined;
     const order =
       url && isOldFollowing(url, operation) ? followingOrderOf(url, adjusted) : undefined;
-    if (order) followingOrders.set(this, order);
+    if (order) {
+      followingOrders.set(this, order);
+      const nextPopular = order === 'popular';
+      if (nextPopular !== followingSortPopular) {
+        followingSortPopular = nextPopular;
+        syncNotice();
+      }
+    }
     const decision = url ? holdDecision(url, adjusted, order) : undefined;
     if (decision) {
       holdXhr(this, decision, () => xhrSend.call(this, adjusted));

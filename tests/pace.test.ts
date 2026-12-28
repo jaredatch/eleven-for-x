@@ -100,6 +100,29 @@ describe('CatchUpGate', () => {
     gate.setMark(1000);
     expect(gate.shouldHold()).toBe(true);
   });
+
+  it('keeps passed across setMark(0) and setMark(boundary) restarts until reset', () => {
+    const gate = new CatchUpGate();
+    gate.setMark(1000);
+    gate.noteEntries([800]);
+    expect(gate.shouldHold()).toBe(true);
+
+    gate.pass();
+    expect(gate.shouldHold()).toBe(false);
+
+    // Feature restarts on the same Home visit (e.g. toggling dimSeen).
+    gate.setMark(0);
+    gate.setMark(1000);
+    expect(gate.shouldHold()).toBe(false);
+    gate.markReached();
+    expect(gate.shouldHold()).toBe(false);
+
+    // Leaving Home and returning clears passed.
+    gate.reset();
+    gate.setMark(1000);
+    gate.noteEntries([800]);
+    expect(gate.shouldHold()).toBe(true);
+  });
 });
 
 describe('surfaceOf', () => {
