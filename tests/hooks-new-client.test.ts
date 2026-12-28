@@ -94,6 +94,23 @@ it('reads a post that comes on its own', async () => {
   expect(tweets).toEqual(['3']);
 });
 
+it('leaves new-client Following untouched when a Catch-up mark is sent', async () => {
+  history.pushState(null, '', '/home');
+  send(events.catchUp, { boundary: Number.MAX_SAFE_INTEGER });
+  try {
+    await load('HomeLatestTimelineQuery', [tweet('4'), cursor]);
+    network.mockClear();
+    await window.fetch('https://api.x.com/graphql/qid/HomeLatestTimelineQuery', {
+      method: 'POST',
+      body: JSON.stringify({ variables: { cursor: 'next' }, queryId: 'qid' }),
+    });
+    expect(network).toHaveBeenCalledTimes(1);
+  } finally {
+    send(events.catchUp, { boundary: 0 });
+    history.replaceState(null, '', '/');
+  }
+});
+
 describe('a page whose first posts came without a request', () => {
   // One for the page, as X has it.
   const fake = new FakeStore();
