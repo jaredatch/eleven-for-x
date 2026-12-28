@@ -110,25 +110,48 @@ function changed(next: People) {
 
 let inFlight = 0;
 let ticket = 0;
+let dirty = false;
 let queue: Promise<void> = Promise.resolve();
 
 export async function loadPeople(): Promise<People> {
   const data = await chrome.storage.local.get(KEY);
   people = validPeople(data[KEY]);
   chrome.storage.onChanged.addListener((changes, area) => {
-    // Other tabs' edits. Ignored while this tab has a queued write that will read and merge
-    // storage itself; our own echoes come back identical and change nothing.
-    if (area !== 'local' || !(KEY in changes) || inFlight > 0) return;
+    // Other tabs' edits. While this tab has a queued write, mark dirty so reconciliation after
+    // the last write re-reads storage and never misses an external change that arrived mid-flight.
+    if (area !== 'local' || !(KEY in changes)) return;
+    if (inFlight > 0) {
+      dirty = true;
+      return;
+    }
     const next = validPeople(changes[KEY]?.newValue);
     if (JSON.stringify(next) !== JSON.stringify(people)) changed(next);
   });
   return people;
 }
 
+/** Re-reads storage once the last queued operation settles so this tab never drifts from it. */
+async function reconcile(mine: number) {
+  while (mine === ticket) {
+    dirty = false;
+    try {
+      const data = await chrome.storage.local.get(KEY);
+      if (mine !== ticket) return;
+      const stored = validPeople(data[KEY]);
+      if (JSON.stringify(stored) !== JSON.stringify(people)) changed(stored);
+    } catch (error) {
+      console.error('[eleven] could not read people', error);
+      return;
+    }
+    if (!dirty) return;
+  }
+}
+
 /**
  * Applies a change in this tab right away, then persists it against what storage currently holds
  * (read, change, write, serialized within this tab) so concurrent edits from another tab are not
- * overwritten from a stale cache.
+ * overwritten from a stale cache. After the last queued edit settles (whether it succeeded or
+ * failed), re-reads storage so this tab's copy cannot drift from it.
  */
 export function updatePeople(change: (current: People) => People): Promise<void> {
   const mine = ++ticket;
@@ -139,14 +162,17 @@ export function updatePeople(change: (current: People) => People): Promise<void>
       const data = await chrome.storage.local.get(KEY);
       const next = validPeople(change(validPeople(data[KEY])));
       await chrome.storage.local.set({ [KEY]: next });
-      if (mine === ticket && JSON.stringify(next) !== JSON.stringify(people)) changed(next);
+    } catch (error) {
+      console.error('[eleven] could not save people', error);
     } finally {
-      inFlight--;
+      try {
+        if (mine === ticket) await reconcile(mine);
+      } finally {
+        inFlight--;
+      }
     }
   };
-  queue = queue.then(save, save).catch((error) => {
-    console.error('[eleven] could not save people', error);
-  });
+  queue = queue.then(save, save);
   return queue;
 }
 

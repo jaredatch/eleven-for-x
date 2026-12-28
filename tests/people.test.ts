@@ -119,4 +119,92 @@ describe('updatePeople across two tabs', () => {
     expect(stored).toEqual(expected);
     expect(tabB.getPeople()).toEqual(expected);
   });
+
+  it('reconciles with storage when another tab fires onChanged during a pending write', async () => {
+    const store = chrome.storage.local;
+    (store as unknown as { clear(): void }).clear();
+    const realSet = store.set;
+    const onChangedListeners: ((
+      changes: Record<string, chrome.storage.StorageChange>,
+      area: string,
+    ) => void)[] = [];
+    const addSpy = vi
+      .spyOn(chrome.storage.onChanged, 'addListener')
+      .mockImplementation((cb) => onChangedListeners.push(cb as never));
+
+    try {
+      vi.resetModules();
+      const tabA = await import('../src/core/people.ts');
+      await tabA.loadPeople();
+
+      const notifications: Record<string, unknown>[] = [];
+      tabA.onPeopleChanged(() => notifications.push(structuredClone(tabA.getPeople())));
+
+      // Delay Tab A's storage.set promise after writing Alice to the backing store.
+      let releaseSet!: () => void;
+      const setStarted = new Promise<void>((resolve) => {
+        store.set = vi.fn(async (items: Record<string, unknown>) => {
+          await realSet(items);
+          resolve();
+          await new Promise<void>((done) => {
+            releaseSet = done;
+          });
+        }) as typeof store.set;
+      });
+
+      const writeA = tabA.updatePeople((c) =>
+        tabA.withPersonRule(c, '1', 'Alice', 'posts', 'hide'),
+      );
+      await setStarted;
+
+      // While Tab A's set() promise is still pending, Tab B writes Bob and delivers onChanged to A.
+      store.set = realSet;
+      const both = {
+        '1': { handle: 'Alice', posts: 'hide' as const },
+        '2': { handle: 'Bob', quotes: 'collapse' as const },
+      };
+      await store.set({ people: both });
+      for (const listener of onChangedListeners) {
+        listener({ people: { newValue: both } }, 'local');
+      }
+
+      // Now let Tab A's write promise resolve: reconciliation must pick up Bob and notify listeners.
+      releaseSet();
+      await writeA;
+
+      expect(tabA.getPeople()).toEqual(both);
+      expect(notifications.at(-1)).toEqual(both);
+    } finally {
+      store.set = realSet;
+      addSpy.mockRestore();
+    }
+  });
+
+  it('reconciles back to storage when a write fails so optimistic edits do not stick', async () => {
+    const store = chrome.storage.local;
+    (store as unknown as { clear(): void }).clear();
+    const saved = { '1': { handle: 'Alice', posts: 'hide' as const } };
+    await store.set({ people: saved });
+
+    vi.resetModules();
+    const tab = await import('../src/core/people.ts');
+    await tab.loadPeople();
+
+    const realSet = store.set;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const snapshots: Record<string, unknown>[] = [];
+    tab.onPeopleChanged(() => snapshots.push(structuredClone(tab.getPeople())));
+    store.set = vi.fn(async () => {
+      throw new Error('quota exceeded');
+    }) as typeof store.set;
+
+    try {
+      await tab.updatePeople(() => ({}));
+      expect(tab.getPeople()).toEqual(saved);
+      expect(snapshots).toEqual([{}, saved]);
+    } finally {
+      store.set = realSet;
+      errorSpy.mockRestore();
+    }
+  });
 });
