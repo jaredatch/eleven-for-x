@@ -108,24 +108,46 @@ function changed(next: People) {
   for (const listener of listeners) listener();
 }
 
+let inFlight = 0;
+let ticket = 0;
+let queue: Promise<void> = Promise.resolve();
+
 export async function loadPeople(): Promise<People> {
   const data = await chrome.storage.local.get(KEY);
   people = validPeople(data[KEY]);
   chrome.storage.onChanged.addListener((changes, area) => {
-    // Other tabs' edits. Our own come back identical and change nothing.
-    if (area !== 'local' || !(KEY in changes)) return;
+    // Other tabs' edits. Ignored while this tab has a queued write that will read and merge
+    // storage itself; our own echoes come back identical and change nothing.
+    if (area !== 'local' || !(KEY in changes) || inFlight > 0) return;
     const next = validPeople(changes[KEY]?.newValue);
     if (JSON.stringify(next) !== JSON.stringify(people)) changed(next);
   });
   return people;
 }
 
-/** Applies a change in this tab right away and saves it. */
-export function updatePeople(change: (current: People) => People) {
-  changed(change(people));
-  chrome.storage.local
-    .set({ [KEY]: people })
-    .catch((error) => console.error('[eleven] could not save people', error));
+/**
+ * Applies a change in this tab right away, then persists it against what storage currently holds
+ * (read, change, write, serialized within this tab) so concurrent edits from another tab are not
+ * overwritten from a stale cache.
+ */
+export function updatePeople(change: (current: People) => People): Promise<void> {
+  const mine = ++ticket;
+  inFlight++;
+  changed(validPeople(change(people)));
+  const save = async () => {
+    try {
+      const data = await chrome.storage.local.get(KEY);
+      const next = validPeople(change(validPeople(data[KEY])));
+      await chrome.storage.local.set({ [KEY]: next });
+      if (mine === ticket && JSON.stringify(next) !== JSON.stringify(people)) changed(next);
+    } finally {
+      inFlight--;
+    }
+  };
+  queue = queue.then(save, save).catch((error) => {
+    console.error('[eleven] could not save people', error);
+  });
+  return queue;
 }
 
 export function onPeopleChanged(callback: () => void) {

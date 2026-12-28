@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   countRules,
   validPeople,
@@ -86,5 +86,37 @@ describe('validPeople', () => {
     };
     const text = exportSettings({ settings: {}, people, archives: [], menus: {} }, '1.2.0');
     expect(parseImport(text, []).people).toEqual(people);
+  });
+});
+
+describe('updatePeople across two tabs', () => {
+  it('merges rules from two writers that start from the same snapshot', async () => {
+    (chrome.storage.local as unknown as { clear(): void }).clear();
+    const initial = { '1': { handle: 'Alice', reposts: 'show' as const } };
+    await chrome.storage.local.set({ people: initial });
+
+    // Load two independent module instances (simulating two tabs before onChanged arrives).
+    vi.resetModules();
+    const tabA = await import('../src/core/people.ts');
+    await tabA.loadPeople();
+
+    vi.resetModules();
+    const tabB = await import('../src/core/people.ts');
+    await tabB.loadPeople();
+
+    expect(tabA.getPeople()).toEqual(initial);
+    expect(tabB.getPeople()).toEqual(initial);
+
+    // Tab A sets Alice's posts to hide; Tab B still holds the old snapshot and sets quotes.
+    await tabA.updatePeople((c) => tabA.withPersonRule(c, '1', 'Alice', 'posts', 'hide'));
+    expect(tabB.getPeople()).toEqual(initial);
+    await tabB.updatePeople((c) => tabB.withPersonRule(c, '1', 'Alice', 'quotes', 'collapse'));
+
+    const stored = (await chrome.storage.local.get('people')).people;
+    const expected = {
+      '1': { handle: 'Alice', reposts: 'show', posts: 'hide', quotes: 'collapse' },
+    };
+    expect(stored).toEqual(expected);
+    expect(tabB.getPeople()).toEqual(expected);
   });
 });
