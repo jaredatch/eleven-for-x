@@ -12,6 +12,7 @@ import {
   MAX_WORDS,
   matchWords,
   onWordsChanged,
+  stripHandles,
   updateWords,
   validWord,
   validWords,
@@ -92,6 +93,33 @@ describe('plain word matching', () => {
     expect(match('@grok', 'hi @groks')).toBeUndefined();
     expect(match('@grok', 'hi @grok2')).toBeUndefined();
     expect(match('@grok', 'foo@grok.com')).toBeUndefined();
+
+    // Replacing a handle cannot let a phrase match across it, and a lone @ stays a symbol entry.
+    expect(match('hi there', 'hi @grok there')).toBeUndefined();
+    expect(match('@', 'meet @ 5pm')).toBe('@');
+    expect(match('@', 'hi @grok')).toBeUndefined();
+    // Full-width ＠ is not a handle sign.
+    expect(match('grok', 'hi ＠grok')).toBe('grok');
+  });
+
+  it('strips handles in one linear pass without variable-length lookbehind', () => {
+    const compiled = compileWords(['a']);
+    const regex = compiled.entries[0]?.regex as RegExp;
+    // Plain regexes never use quantifiers inside lookbehinds (which can go quadratic).
+    expect(regex.source).not.toMatch(/\(\?<[=!][^)]*(?:[*+]|(?<!\()\?|\{\d+,)/);
+
+    const huge = `@${'a'.repeat(25_000)}`;
+    expect(stripHandles(huge)).toBe('\0');
+
+    const seen: string[] = [];
+    const spy = vi.spyOn(regex, 'test').mockImplementation((input) => {
+      seen.push(input);
+      return RegExp.prototype.test.call(regex, input);
+    });
+    expect(matchWords(compiled, huge)).toBeUndefined();
+    // The entry regex only inspects the single-char placeholder, never the 25,000-char handle.
+    expect(seen).toEqual(['\0']);
+    spy.mockRestore();
   });
 
   it('treats straight and curly apostrophes as equivalent in plain entries', () => {
@@ -225,25 +253,40 @@ describe('pattern matching (/pattern/flags)', () => {
 });
 
 describe('cleanPostText', () => {
-  it('removes link addresses without swallowing stuck text, collapses spaces and trims', () => {
+  it('removes only t.co links (including back-to-back), keeps adjacent text separated by punctuation, and trims', () => {
     expect(cleanPostText('check https://t.co/mrr123 out')).toBe('check out');
+    expect(cleanPostText('https://t.co/abchttps://t.co/grok')).toBe('');
+    expect(cleanPostText('https://t.co/abchttp://t.co/grok')).toBe('');
     expect(cleanPostText('https://t.co/abcdef1234—MRR')).toBe('—MRR');
     expect(cleanPostText('https://t.co/abcdef1234-MRR')).toBe('-MRR');
-    expect(cleanPostText('https://example.com/path—MRR')).toBe('—MRR');
+    expect(cleanPostText('[https://t.co/abcdef1234]MRR')).toBe('[ ]MRR');
+    expect(cleanPostText('(https://t.co/abcdef1234)MRR')).toBe('( )MRR');
+    expect(cleanPostText('https://t.co/abc hello')).toBe('hello');
     expect(cleanPostText('hello https://t.co/abc')).toBe('hello');
     expect(cleanPostText('https://t.co/abc   hello   world  ')).toBe('hello world');
     expect(cleanPostText('line 1 https://t.co/abc\nBreaking: news')).toBe('line 1\nBreaking: news');
     expect(cleanPostText('AT&amp;T &lt;news&gt;')).toBe('AT&T <news>');
+    // Non-t.co strings are left untouched (X rewrites real links to t.co in its API text).
+    expect(cleanPostText('https://example.com?q=grok')).toBe('https://example.com?q=grok');
+    expect(cleanPostText('https://example.com#grok')).toBe('https://example.com#grok');
+    expect(cleanPostText('https://example.com/a_(grok)')).toBe('https://example.com/a_(grok)');
   });
 
-  it('lets anchors and stuck words match while ignoring link addresses and entity names', () => {
+  it('matches anchors and text stuck to t.co links by punctuation, while ignoring t.co slugs and entity names', () => {
     expect(match('MRR', cleanPostText('https://t.co/abcdef1234—MRR'))).toBe('MRR');
+    expect(match('MRR', cleanPostText('https://t.co/abcdef1234-MRR'))).toBe('MRR');
+    expect(match('MRR', cleanPostText('[https://t.co/abcdef1234]MRR'))).toBe('MRR');
+    expect(match('grok', cleanPostText('https://t.co/abchttps://t.co/grok'))).toBeUndefined();
+    expect(match('/^hello$/', cleanPostText('https://t.co/abc hello'))).toBe('/^hello$/');
     expect(match('/^hello$/', cleanPostText('hello https://t.co/abc'))).toBe('/^hello$/');
     expect(match('/^breaking:/im', cleanPostText('line 1\nBreaking: news'))).toBe('/^breaking:/im');
     expect(match('co', cleanPostText('cute cat https://t.co/abc123'))).toBeUndefined();
-    expect(match('mrr', cleanPostText('read this https://example.com/mrr'))).toBeUndefined();
     expect(match('amp', cleanPostText('cats &amp; dogs'))).toBeUndefined();
     expect(match('AT&T', cleanPostText('AT&amp;T deal'))).toBe('AT&T');
+    // Non-t.co URLs are not stripped, so plain words inside their query/fragment/parens match.
+    expect(match('grok', cleanPostText('https://example.com?q=grok'))).toBe('grok');
+    expect(match('grok', cleanPostText('https://example.com#grok'))).toBe('grok');
+    expect(match('grok', cleanPostText('https://example.com/a_(grok)'))).toBe('grok');
   });
 });
 
@@ -323,28 +366,120 @@ describe('validation and storage', () => {
     off();
   });
 
-  it('replays updates against storage so concurrent edits from two tabs keep both entries', async () => {
+  it('replays updates against storage, reconciles outside changes mid-flight, and recovers from failed reads/writes', async () => {
+    await loadWords();
     await updateWords(() => ['alpha']);
-    // Simulate another tab writing 'beta' to storage before this tab heard onChanged.
+    // Another tab already wrote 'beta' before this tab heard onChanged.
     await chrome.storage.local.set({ words: ['alpha', 'beta'] });
     expect(getWords()).toEqual(['alpha']);
 
-    // This tab appends 'gamma' — replaying against storage keeps 'beta' and 'gamma'.
     await updateWords((list) => [...list, 'gamma']);
     expect(getWords()).toEqual(['alpha', 'beta', 'gamma']);
     expect((await chrome.storage.local.get('words')).words).toEqual(['alpha', 'beta', 'gamma']);
 
-    // Two rapid queued updates in the same tab both land without losing either.
+    // Outside storage change delivered while a local write is in flight is reconciled once at settle
+    // (without replaying intermediate states to listeners).
+    const onChanged = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0];
+    const snapshots: (readonly string[])[] = [];
+    const off = onWordsChanged(() => snapshots.push([...getWords()]));
+
+    const realSet = chrome.storage.local.set;
+    let releaseSet!: () => void;
+    const setBlocked = new Promise<void>((resolve) => {
+      releaseSet = resolve;
+    });
+    const setSpy = vi.spyOn(chrome.storage.local, 'set').mockImplementationOnce(async (items) => {
+      await setBlocked;
+      await realSet(items);
+      const written = (items as { words: string[] }).words;
+      // Simulate another tab writing 'outside' right after our set, delivering onChanged mid-flight.
+      await realSet({ words: [...written, 'outside'] });
+      onChanged?.({ words: { newValue: [...written, 'outside'] } }, 'local');
+    });
+
     const p1 = updateWords((list) => [...list, 'delta']);
     const p2 = updateWords((list) => [...list, 'epsilon']);
+    // Optimistic snapshots happened synchronously; neither set has finished yet.
+    expect(snapshots).toEqual([
+      ['alpha', 'beta', 'gamma', 'delta'],
+      ['alpha', 'beta', 'gamma', 'delta', 'epsilon'],
+    ]);
+    snapshots.length = 0;
+    releaseSet();
     await Promise.all([p1, p2]);
-    expect(getWords()).toEqual(['alpha', 'beta', 'gamma', 'delta', 'epsilon']);
-    expect((await chrome.storage.local.get('words')).words).toEqual([
+    setSpy.mockRestore();
+    // Listeners heard the final reconciled list once, never an intermediate one.
+    expect(getWords()).toEqual(['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon']);
+    expect(snapshots).toEqual([['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon']]);
+
+    // Single write where another tab overwrites storage and fires onChanged right before settle:
+    // the final reconciliation read catches it even though onChanged was deferred mid-flight.
+    snapshots.length = 0;
+    const setSpy2 = vi.spyOn(chrome.storage.local, 'set').mockImplementationOnce(async (items) => {
+      await realSet(items);
+      const after = [...(items as { words: string[] }).words, 'late'];
+      await realSet({ words: after });
+      onChanged?.({ words: { newValue: after } }, 'local');
+    });
+    await updateWords((list) => [...list, 'zeta']);
+    setSpy2.mockRestore();
+    expect(getWords()).toEqual([
       'alpha',
       'beta',
       'gamma',
       'delta',
+      'outside',
       'epsilon',
+      'zeta',
+      'late',
     ]);
+    expect(snapshots).toEqual([
+      ['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon', 'zeta'],
+      ['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon', 'zeta', 'late'],
+    ]);
+
+    // Known limit without a background writer: two tabs that both read before either writes lose one.
+    await updateWords(() => ['base']);
+    const getSpy = vi.spyOn(chrome.storage.local, 'get');
+    let releaseRead!: () => void;
+    const readBlocked = new Promise<void>((resolve) => {
+      releaseRead = resolve;
+    });
+    getSpy.mockImplementationOnce(async () => {
+      const value = { words: ['base'] };
+      await readBlocked;
+      return value;
+    });
+    const overlapping = updateWords((list) => [...list, 'tabA']);
+    // Meanwhile tab B also read ['base'] and wrote ['base', 'tabB'] before tab A wrote.
+    await realSet({ words: ['base', 'tabB'] });
+    releaseRead();
+    await overlapping;
+    getSpy.mockRestore();
+    expect(getWords()).toEqual(['base', 'tabA']);
+
+    // Failed write (e.g. failed Reset) reverts optimistic state to storage and keeps queue usable.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failSet = vi.spyOn(chrome.storage.local, 'set').mockRejectedValueOnce(new Error('quota'));
+    await updateWords(() => []);
+    failSet.mockRestore();
+    expect(getWords()).toEqual(['base', 'tabA']);
+
+    // Failed read also reverts optimistic state, even if the recovery read fails too.
+    const failGet = vi
+      .spyOn(chrome.storage.local, 'get')
+      .mockRejectedValueOnce(new Error('read 1'))
+      .mockRejectedValueOnce(new Error('read 2'));
+    await updateWords(() => ['lost']);
+    failGet.mockRestore();
+    expect(getWords()).toEqual(['base', 'tabA']);
+
+    // Next edit after failures succeeds cleanly.
+    await updateWords((list) => [...list, 'recovered']);
+    expect(getWords()).toEqual(['base', 'tabA', 'recovered']);
+    expect((await chrome.storage.local.get('words')).words).toEqual(['base', 'tabA', 'recovered']);
+
+    errSpy.mockRestore();
+    off();
   });
 });

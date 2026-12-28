@@ -19,10 +19,10 @@ const SPACED_WORD = new RegExp(`^(?![${SPACELESS}])[\\p{L}\\p{M}\\p{N}]$`, 'u');
 const HANDLE_CHAR = /^[A-Za-z0-9_]$/;
 const LEFT_BOUND = `(?<!(?![${SPACELESS}])[\\p{L}\\p{M}\\p{N}])`;
 const RIGHT_BOUND = `(?!(?![${SPACELESS}])[\\p{L}\\p{M}\\p{N}])`;
-/** Blocks a plain entry from matching anywhere inside an `@handle` token. */
-const NOT_IN_HANDLE = '(?<!@[A-Za-z0-9_]*)';
 const HANDLE_LEFT = `(?<!(?![${SPACELESS}])[\\p{L}\\p{M}\\p{N}]|_)`;
 const HANDLE_RIGHT = `(?!(?![${SPACELESS}])[\\p{L}\\p{M}\\p{N}]|_)`;
+/** ASCII `@handle` tokens; replaced once per text with NUL so plain entries never match in them. */
+const HANDLE_TOKEN = /@[A-Za-z0-9_]+/g;
 
 /** A `/source/flags` entry. Anything else (including `/s` with a single slash) is plain text. */
 const PATTERN = /^\/(.*)\/([a-zA-Z]*)$/;
@@ -30,11 +30,11 @@ const ALLOWED_FLAGS = /^[imsu]*$/;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>' };
 
 /**
- * Link addresses as X writes them: `t.co` shortlinks end after their alphanumeric slug, and any
- * other `http(s)://` link stops before punctuation/non-ASCII stuck to it (such as `—`).
+ * X rewrites every link in a post's text to `https://t.co/<alphanumeric>`. Stop before another
+ * `http(s)://t.co/` so back-to-back t.co links are both removed. ASCII letters or digits stuck
+ * directly to the end of a t.co link with no separator are consumed with it.
  */
-const LINK_URL =
-  /https?:\/\/(?:t\.co\/[A-Za-z0-9]+|[A-Za-z0-9.-]+(?::\d+)?(?:\/[A-Za-z0-9\-._~:/?#[\]@!$&'*+,;=%]*)?)/gi;
+const TCO_URL = /https?:\/\/t\.co\/(?:(?!https?:\/\/t\.co\/)[A-Za-z0-9])+/gi;
 
 /** Characters that break a line or bidi paragraph: tabs, newlines, form feed, NEL, U+001C–001F, U+2028/2029. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally collapses C0/bidi paragraph separators
@@ -42,11 +42,15 @@ const LINE_BREAKS = /[\t\n\v\f\r\u001C-\u001F\u0085\u2028\u2029]+/g;
 /** Remaining C0/C1 control characters and Unicode bidi directional controls. */
 const CONTROLS = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
+export type EntryKind = 'pattern' | 'handle' | 'plain';
+
 export interface CompiledEntry {
   /** The entry as the reader wrote it. */
   raw: string;
   /** Whether the entry uses `/pattern/flags` syntax (whether or not it compiled). */
   pattern: boolean;
+  /** Which form of the text this entry matches against. */
+  kind: EntryKind;
   /** Compiled matcher; undefined when a pattern is invalid or the entry is empty. */
   regex?: RegExp;
   /** Short label for why a pattern is invalid, shown in the editor. */
@@ -104,19 +108,33 @@ export function validWords(data: unknown): readonly string[] {
 /** Normalizes NFC and maps curly right apostrophe to straight so `don't` and `don’t` match. */
 const normalizePlain = (text: string) => text.normalize('NFC').replace(/\u2019/g, "'");
 
+/**
+ * Replaces every `@handle` token in `text` with `\0` (NUL) in a single linear pass so plain
+ * entries never match inside or across a handle, while text immediately following a handle with no
+ * space (such as CJK after `@alice`) still matches.
+ */
+export const stripHandles = (text: string): string => text.replace(HANDLE_TOKEN, '\0');
+
 /** Compiles one entry into a RegExp, or records why a pattern is invalid. */
 export function compileWord(raw: string): CompiledEntry {
-  if (!raw) return { raw, pattern: false };
+  if (!raw) return { raw, pattern: false, kind: 'plain' };
   const match = raw.match(PATTERN);
   if (match) {
     const [, source = '', flags = ''] = match;
     if (!source) {
-      return { raw, pattern: true, error: 'Invalid pattern', detail: 'Pattern cannot be empty.' };
+      return {
+        raw,
+        pattern: true,
+        kind: 'pattern',
+        error: 'Invalid pattern',
+        detail: 'Pattern cannot be empty.',
+      };
     }
     if (!ALLOWED_FLAGS.test(flags)) {
       return {
         raw,
         pattern: true,
+        kind: 'pattern',
         error: 'Invalid pattern',
         detail: 'Flags must be from i, m, s, u.',
       };
@@ -128,6 +146,7 @@ export function compileWord(raw: string): CompiledEntry {
       return {
         raw,
         pattern: true,
+        kind: 'pattern',
         error: 'Invalid pattern',
         detail: error instanceof Error ? error.message : 'Invalid pattern.',
       };
@@ -136,25 +155,30 @@ export function compileWord(raw: string): CompiledEntry {
       return {
         raw,
         pattern: true,
+        kind: 'pattern',
         error: 'Matches everything',
         detail: 'Patterns that match empty text are ignored.',
       };
     }
-    return { raw, pattern: true, regex };
+    return { raw, pattern: true, kind: 'pattern', regex };
   }
   const normalized = normalizePlain(raw);
   const chars = [...normalized];
   const first = chars[0] ?? '';
   const last = chars.at(-1) ?? '';
   const body = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  if (first === '@') {
+  if (first === '@' && HANDLE_CHAR.test(chars[1] ?? '')) {
     const right = HANDLE_CHAR.test(last) ? HANDLE_RIGHT : SPACED_WORD.test(last) ? RIGHT_BOUND : '';
-    return { raw, pattern: false, regex: new RegExp(`${HANDLE_LEFT}${body}${right}`, 'iu') };
+    return {
+      raw,
+      pattern: false,
+      kind: 'handle',
+      regex: new RegExp(`${HANDLE_LEFT}${body}${right}`, 'iu'),
+    };
   }
-  const notHandle = HANDLE_CHAR.test(first) ? NOT_IN_HANDLE : '';
   const left = SPACED_WORD.test(first) ? LEFT_BOUND : '';
   const right = SPACED_WORD.test(last) ? RIGHT_BOUND : '';
-  return { raw, pattern: false, regex: new RegExp(`${notHandle}${left}${body}${right}`, 'iu') };
+  return { raw, pattern: false, kind: 'plain', regex: new RegExp(`${left}${body}${right}`, 'iu') };
 }
 
 /** Compiles the whole list once for a given version. */
@@ -168,14 +192,14 @@ export function compileWords(entries: readonly string[], version = 0): CompiledW
 }
 
 /**
- * Prepares a post's text from X's API for matching: removes link addresses without swallowing
- * text stuck to them, decodes HTML entities X leaves in `full_text` / `note_tweet`, collapses
+ * Prepares a post's text from X's API for matching: removes `t.co` links (X rewrites every link in
+ * a post to `t.co`), decodes HTML entities X leaves in `full_text` / `note_tweet`, collapses
  * horizontal whitespace to single spaces while keeping line breaks for `/m` and `/s`, and trims.
  */
 export function cleanPostText(text: string): string {
   return text
     .replace(/\r\n?/g, '\n')
-    .replace(LINK_URL, ' ')
+    .replace(TCO_URL, ' ')
     .replace(/&(amp|lt|gt);/g, (_, name: string) => ENTITIES[name] ?? '')
     .replace(/[^\S\n]+/g, ' ')
     .replace(/ *\n */g, '\n')
@@ -186,10 +210,21 @@ export function cleanPostText(text: string): string {
 export function matchWords(compiled: CompiledWords, text: string): string | undefined {
   if (!compiled.active || !text) return undefined;
   let plain: string | undefined;
+  let noHandles: string | undefined;
   for (const entry of compiled.entries) {
     if (!entry.regex) continue;
-    if (!entry.pattern && plain === undefined) plain = normalizePlain(text);
-    const target = entry.pattern ? text : (plain ?? text);
+    let target: string;
+    if (entry.kind === 'pattern') {
+      target = text;
+    } else {
+      if (plain === undefined) plain = normalizePlain(text);
+      if (entry.kind === 'handle') {
+        target = plain;
+      } else {
+        if (noHandles === undefined) noHandles = stripHandles(plain);
+        target = noHandles;
+      }
+    }
     if (entry.regex.test(target)) return entry.raw;
   }
   return undefined;
@@ -208,6 +243,8 @@ export function formatWordEntry(raw: string): string {
 }
 
 let words: readonly string[] = [];
+/** Last list confirmed in storage, used to revert if both a write and its recovery read fail. */
+let confirmed: readonly string[] = [];
 let compiled: CompiledWords = compileWords(words, 0);
 const listeners = new Set<() => void>();
 let listening = false;
@@ -226,23 +263,33 @@ function changed(next: readonly string[]) {
 
 export async function loadWords(): Promise<readonly string[]> {
   const data = await chrome.storage.local.get(KEY);
-  words = validWords(data[KEY]);
+  const next = validWords(data[KEY]);
+  words = next;
+  confirmed = next;
   compiled = compileWords(words, compiled.version + 1);
   if (!listening) {
     listening = true;
     chrome.storage.onChanged.addListener((changes, area) => {
-      // Other tabs' edits. Our own come back identical (or while our write queue is draining).
+      // While a local write is in flight, defer to the queue's final read so intermediate lists
+      // are never replayed; once idle, apply another tab's edit immediately.
       if (area !== 'local' || !(KEY in changes) || pendingWrites > 0) return;
-      const next = validWords(changes[KEY]?.newValue);
-      if (JSON.stringify(next) !== JSON.stringify(words)) changed(next);
+      const updated = validWords(changes[KEY]?.newValue);
+      confirmed = updated;
+      if (JSON.stringify(updated) !== JSON.stringify(words)) changed(updated);
     });
   }
   return words;
 }
 
 /**
- * Applies a change in this tab right away, then replays it against whatever storage currently
- * holds (read → change → write) so concurrent edits in two tabs don't overwrite each other.
+ * Applies a change in this tab right away, then replays it against storage (`get` → `change` →
+ * `set`) in a per-tab queue. This picks up edits another tab already wrote before `onChanged`
+ * arrived, though two tabs that both read before either writes can still lose one edit (without
+ * a background writer there is no cross-tab lock).
+ *
+ * After the last queued operation settles (success or failure), storage is read once more so this
+ * tab's copy matches storage — picking up outside changes delivered mid-flight or reverting a
+ * failed write — and listeners are told once if the final list differs.
  */
 export function updateWords(
   change: (current: readonly string[]) => readonly string[],
@@ -257,13 +304,27 @@ export function updateWords(
       const current = validWords(data[KEY]);
       const next = validWords(change(current));
       await chrome.storage.local.set({ [KEY]: next });
-      if (pendingWrites === 1 && JSON.stringify(next) !== JSON.stringify(words)) changed(next);
+      confirmed = next;
+    } catch (error) {
+      console.error('[eleven] could not save word filters', error);
     } finally {
+      let reconcile: readonly string[] | undefined;
+      if (pendingWrites === 1) {
+        try {
+          const data = await chrome.storage.local.get(KEY);
+          confirmed = validWords(data[KEY]);
+          if (pendingWrites === 1) reconcile = confirmed;
+        } catch (error) {
+          console.error('[eleven] could not read word filters', error);
+          if (pendingWrites === 1) reconcile = confirmed;
+        }
+      }
       pendingWrites--;
+      if (reconcile && JSON.stringify(reconcile) !== JSON.stringify(words)) changed(reconcile);
     }
   });
-  writeQueue = task.catch((error) => console.error('[eleven] could not save word filters', error));
-  return writeQueue;
+  writeQueue = task;
+  return task;
 }
 
 export function onWordsChanged(callback: () => void) {
