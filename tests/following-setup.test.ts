@@ -48,6 +48,7 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   shadow().querySelector<T>(selector);
 const control = <T extends HTMLElement = HTMLInputElement>(key: string) =>
   $<T>(`[data-key="${key}"]`);
+const setupButton = () => $<HTMLButtonElement>('button[data-key="following-setup"]');
 const firstBlock = () => {
   const block = $('.detail .block');
   if (!block) throw new Error('no first block');
@@ -107,8 +108,16 @@ describe('Catch up with people you follow setup block', () => {
     expect(block.querySelector('.desc')?.textContent).toContain('For you stays one click away');
     const buttons = block.querySelectorAll('button');
     expect(buttons).toHaveLength(1);
-    expect(buttons[0]?.dataset.key).toBe('following-setup');
-    expect(buttons[0]?.disabled).toBe(false);
+    const button = buttons[0];
+    expect(button?.dataset.key).toBe('following-setup');
+    expect(button?.textContent).toBe('Set up');
+    expect(button?.getAttribute('aria-label')).toBe('Set up: Catch up with people you follow');
+    const describedBy = button?.getAttribute('aria-describedby') ?? '';
+    expect(describedBy).not.toBe('');
+    expect(shadow().getElementById(describedBy)?.textContent).toBe(
+      block.querySelector('.desc')?.textContent,
+    );
+    expect(button?.disabled).toBe(false);
     expect($('.pending')).toBeNull();
   });
 
@@ -162,7 +171,7 @@ describe('Catch up with people you follow setup block', () => {
 
     // Turning off Catch-up brings the button back.
     control<HTMLInputElement>('catch-up')?.click();
-    expect(control('following-setup')).not.toBeNull();
+    expect(setupButton()).not.toBeNull();
 
     // Turning Catch-up back on removes the button again.
     control<HTMLInputElement>('catch-up')?.click();
@@ -170,7 +179,7 @@ describe('Catch up with people you follow setup block', () => {
 
     // Switching Following order back to Popular brings the button back.
     control<HTMLButtonElement>('following.sort|popular')?.click();
-    expect(control('following-setup')).not.toBeNull();
+    expect(setupButton()).not.toBeNull();
 
     // Switching back to Recent removes the button again.
     control<HTMLButtonElement>('following.sort|recent')?.click();
@@ -178,17 +187,62 @@ describe('Catch up with people you follow setup block', () => {
 
     // Turning off Open Home on Following brings the button back.
     control<HTMLInputElement>('following.open')?.click();
-    expect(control('following-setup')).not.toBeNull();
+    expect(setupButton()).not.toBeNull();
+  });
+
+  it('keeps keyboard focus inside the settings after pressing Set up so keystrokes never reach X', async () => {
+    await openHome();
+    const button = setupButton();
+    if (!button) throw new Error('no Set up button');
+    button.focus();
+    expect(shadow().activeElement).toBe(button);
+
+    button.click();
+
+    const active = shadow().activeElement as HTMLElement | null;
+    expect(active).not.toBeNull();
+    expect(active?.tagName).toBe('SPAN');
+    expect(active?.dataset.key).toBe('following-setup');
+    expect(active?.getAttribute('role')).toBe('status');
+    expect(active?.getAttribute('aria-label')).toBe('Catch up with people you follow: all set');
+    expect(active?.tabIndex).toBe(-1);
+    expect(active?.textContent).toBe('All set');
+
+    const docKeydown = vi.fn();
+    document.addEventListener('keydown', docKeydown);
+    active?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'n', bubbles: true, composed: true }),
+    );
+    expect(docKeydown).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', docKeydown);
+  });
+
+  it('drops the For you promise when the reader has hidden the For you tab, without changing that preference', async () => {
+    const { engine } = await openHome({
+      features: { following: { opts: { hideForYou: true } } },
+    });
+
+    const desc = () => firstBlock().querySelector('.desc')?.textContent ?? '';
+    expect(desc()).toBe('Opens Home on Following, newest first, and marks where you left off.');
+    expect(desc()).not.toContain('For you');
+
+    setupButton()?.click();
+    expect(engine.getSettings().features.following?.options.hideForYou).toBe(true);
+    expect(desc()).not.toContain('For you');
+
+    // Showing the For you tab again brings the sentence back.
+    control<HTMLInputElement>('following.hideForYou')?.click();
+    expect(desc()).toContain('For you stays one click away.');
   });
 
   it('brings the button back when the page is reset', async () => {
     await openHome();
-    control<HTMLButtonElement>('following-setup')?.click();
+    setupButton()?.click();
     expect(firstBlock().querySelector('button')).toBeNull();
     expect(control('reset-page')?.textContent).toBe('Reset this page (3 changed)');
 
     control<HTMLButtonElement>('reset-page')?.click();
-    expect(control('following-setup')).not.toBeNull();
+    expect(setupButton()).not.toBeNull();
   });
 
   it('preserves other settings and skips Reload X now when Following order was already Recent', async () => {

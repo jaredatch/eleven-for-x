@@ -38,7 +38,16 @@ export function applyFollowingSetup(
   return withFeatureOn(next, catchUp, true);
 }
 
-export function followingSetup(done: boolean, apply: () => void): HTMLElement {
+const DESC_ID = 'eleven-following-setup-desc';
+
+export function followingSetup(
+  done: boolean,
+  forYouHidden: boolean,
+  apply: () => void,
+): HTMLElement {
+  const desc = forYouHidden
+    ? 'Opens Home on Following, newest first, and marks where you left off.'
+    : 'Opens Home on Following, newest first, and marks where you left off. For you stays one click away.';
   return h(
     'div',
     { class: 'row' },
@@ -46,17 +55,30 @@ export function followingSetup(done: boolean, apply: () => void): HTMLElement {
       'div',
       { class: 'text' },
       h('div', { class: 'lbl' }, 'Catch up with people you follow'),
-      h(
-        'div',
-        { class: 'desc' },
-        'Opens Home on Following, newest first, and marks where you left off. For you stays one click away.',
-      ),
+      h('div', { id: DESC_ID, class: 'desc' }, desc),
     ),
     done
-      ? h('span', { class: 'muted' }, 'All set')
+      ? h(
+          'span',
+          {
+            class: 'muted',
+            role: 'status',
+            tabindex: -1,
+            'data-key': 'following-setup',
+            'aria-label': 'Catch up with people you follow: all set',
+          },
+          'All set',
+        )
       : h(
           'button',
-          { type: 'button', class: 'pill', 'data-key': 'following-setup', onclick: apply },
+          {
+            type: 'button',
+            class: 'pill',
+            'data-key': 'following-setup',
+            'aria-label': 'Set up: Catch up with people you follow',
+            'aria-describedby': DESC_ID,
+            onclick: apply,
+          },
           'Set up',
         ),
   );
