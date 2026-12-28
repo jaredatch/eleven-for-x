@@ -3,7 +3,6 @@ import {
   cachedPageConfig,
   defaultPageConfig,
   events,
-  type PacedSurface,
   type PageConfig,
   pageConfigKey,
   receive,
@@ -15,7 +14,7 @@ import { type Feature, type FeatureContext, settingsOn } from '../core/feature.t
 import { debug } from '../core/log.ts';
 import { loadMenus } from '../core/menus.ts';
 import { loadPeople, onPeopleChanged } from '../core/people.ts';
-import { parseRoute, type Route } from '../core/route.ts';
+import { parseRoute, type Route, type RouteName } from '../core/route.ts';
 import {
   loadSettings,
   onSettingsChanged,
@@ -180,34 +179,54 @@ function stop(id: string) {
 let streamed: AbortController | undefined;
 let streamedKey = '';
 
-/** Surfaces whose streamed posts on X's new client a running feature will inspect. */
-function streamedSurfaces(settings: Settings, config: PageConfig): PacedSurface[] {
+/** Routes whose streamed posts on X's new client a running feature will inspect. */
+function streamedRoutes(settings: Settings): RouteName[] {
   if (!settings.enabled) return [];
-  const surfaces = new Set<PacedSurface>(config.pace);
-  if (settings.features.bots?.on) {
-    surfaces.add('replies');
-    surfaces.add('timeline');
-    surfaces.add('search');
-  }
-  const triage = settings.features['reply-triage'];
-  if (triage?.on) {
-    const { highlight, unverified, newAccounts, fast, ratio, bot } = triage.options;
-    if (highlight || unverified || newAccounts !== 'off' || fast || ratio || bot) {
-      surfaces.add('replies');
+  const routes = new Set<RouteName>();
+  for (const feature of features) {
+    const state = settings.features[feature.id];
+    if (!state?.on) continue;
+    if (feature.id === 'bots') {
+      for (const name of ['home', 'list', 'profile', 'search', 'status'] as const) routes.add(name);
+      continue;
+    }
+    if (feature.id === 'reply-triage') {
+      const { highlight, unverified, newAccounts, fast, ratio, bot } = state.options;
+      if (highlight || unverified || newAccounts !== 'off' || fast || ratio || bot) {
+        routes.add('status');
+      }
+      continue;
+    }
+    if (feature.id === 'reposts') {
+      const pace = feature.page?.(state.options as FeatureContext['options']).pace ?? [];
+      if (pace.length) {
+        routes.add('home');
+        routes.add('list');
+      }
+      continue;
+    }
+    for (const surface of feature.page?.(state.options as FeatureContext['options']).pace ?? []) {
+      if (surface === 'replies') routes.add('status');
+      else if (surface === 'search') routes.add('search');
+      else {
+        routes.add('home');
+        routes.add('list');
+        routes.add('profile');
+      }
     }
   }
-  return [...surfaces].sort();
+  return [...routes].sort();
 }
 
-function readStreamed(surfaces: readonly PacedSurface[]) {
-  const key = surfaces.join(',');
+function readStreamed(routes: readonly RouteName[]) {
+  const key = routes.join(',');
   if (key === streamedKey) return;
   streamed?.abort();
   streamedKey = key;
-  streamed = surfaces.length ? new AbortController() : undefined;
+  streamed = routes.length ? new AbortController() : undefined;
   if (!streamed) return;
   try {
-    readStreamedPosts(contextFor(streamed.signal), new Set(surfaces));
+    readStreamedPosts(contextFor(streamed.signal), new Set(routes));
   } catch (error) {
     console.error('[eleven] could not look for streamed posts', error);
   }
@@ -228,8 +247,8 @@ function applySettings(client: XClient) {
     localStorage.setItem(pageConfigKey(client), JSON.stringify(config));
   } catch {}
   send(events.config, config);
-  // Before the features start, and only on surfaces a running feature inspects on the new client.
-  readStreamed(client === 'new' ? streamedSurfaces(here, config) : []);
+  // Before the features start, and only on routes a running feature inspects on the new client.
+  readStreamed(client === 'new' ? streamedRoutes(here) : []);
 
   for (const feature of features) {
     if (!feature.run) continue;

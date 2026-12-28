@@ -347,6 +347,40 @@ describe('on a post’s page of the new client', () => {
     expect(el?.dataset.elevenLabel).toBe('flagged as spam');
   });
 
+  it.each(['/op/with_replies', '/op/reposts'])(
+    'asks nothing on %s when only Reposts is on',
+    async (path) => {
+      mountReact(fake.router);
+      list.replaceChildren();
+      await open('new', path, {
+        features: {
+          bots: { on: false },
+          'reply-triage': { on: false },
+          reposts: { on: true, opts: { reposts: 'collapse' } },
+        },
+      });
+      show(PLAIN);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(questions).toEqual([]);
+    },
+  );
+
+  it('still asks on lists when only Reposts is on', async () => {
+    mountReact(fake.router);
+    list.replaceChildren();
+    await open('new', '/i/lists/5', {
+      features: {
+        bots: { on: false },
+        'reply-triage': { on: false },
+        reposts: { on: true, opts: { reposts: 'collapse' } },
+      },
+    });
+    questions = [];
+    show(PLAIN);
+    await beforePaint();
+    expect(questions).toEqual([[PLAIN]]);
+  });
+
   it('asks nothing about a post a response had', async () => {
     mountReact(fake.router);
     await open('new', `/op/status/${OP}`);
