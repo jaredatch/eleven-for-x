@@ -29,6 +29,7 @@ import {
 } from '../../core/settings.ts';
 import { loadStats } from '../../core/stats.ts';
 import { followingOrder, getTweet } from '../../core/tweets.ts';
+import { getWords, updateWords } from '../../core/words.ts';
 import { features } from '../../features/index.ts';
 import { sel } from '../../x/selectors.ts';
 import { segmented } from '../controls.ts';
@@ -564,6 +565,7 @@ function backupRow(): HTMLElement {
       const imported = parseImport(await picked.text(), features);
       updateSettings(() => imported.settings);
       updatePeople(() => imported.people);
+      updateWords(() => imported.words);
       updateServices(() => imported.archives);
       updateMenus(() => imported.menus);
     } catch (error) {
@@ -575,6 +577,7 @@ function backupRow(): HTMLElement {
     const exported = {
       settings: getStored(),
       people: getPeople(),
+      words: getWords(),
       archives: getServices(),
       menus: getMenus(),
     };
@@ -585,7 +588,7 @@ function backupRow(): HTMLElement {
   };
   return simpleRow(
     'Settings file',
-    'Settings sync with your browser account. Rules for people, archive services and post menus stay on this device; the file carries them all.',
+    'Settings sync with your browser account. Rules for people, word filters, archive services and post menus stay on this device; the file carries them all.',
     h('button', { type: 'button', class: 'pill', 'data-key': 'export', onclick: save }, 'Export'),
     h(
       'button',
@@ -671,7 +674,7 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
     default:
       return simpleRow(
         'Reset everything',
-        'Back to a fresh install: settings, rules for people, archive services and post menus.',
+        'Back to a fresh install: settings, rules for people, word filters, archive services and post menus.',
         h(
           'button',
           {
@@ -682,6 +685,7 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
               if (v.resetArmed) {
                 updateSettings(() => ({}));
                 updatePeople(() => ({}));
+                updateWords(() => []);
                 updateServices(() => defaultServices);
                 updateMenus(() => ({}));
                 pending = false;

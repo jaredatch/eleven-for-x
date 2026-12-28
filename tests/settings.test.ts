@@ -116,6 +116,7 @@ describe('parseImport', () => {
     expect(parseImport(text, [demo])).toEqual({
       settings: { disabled: true },
       people: {},
+      words: [],
       archives: defaultServices,
       menus: {},
     });
@@ -123,16 +124,34 @@ describe('parseImport', () => {
 
   it('round-trips per-person rules, dropping anything malformed', () => {
     const people = { '12': { handle: 'someone', reposts: 'hide' as const } };
-    const text = exportSettings({ settings: {}, people, archives: [], menus: {} }, '0.1.0');
+    const text = exportSettings(
+      { settings: {}, people, words: [], archives: [], menus: {} },
+      '0.1.0',
+    );
     expect(parseImport(text, [demo]).people).toEqual(people);
 
     const bad = { ...JSON.parse(text), people: { x: { handle: 'a', reposts: 'hide' }, '13': {} } };
     expect(parseImport(JSON.stringify(bad), [demo]).people).toEqual({});
   });
 
+  it('round-trips word filters, keeping invalid patterns and dropping non-strings', () => {
+    const words = ['MRR', '/airdrop|giveaway/i', '/[unclosed/i'];
+    const text = exportSettings(
+      { settings: {}, people: {}, words, archives: [], menus: {} },
+      '0.1.0',
+    );
+    expect(parseImport(text, [demo]).words).toEqual(words);
+
+    const bad = { ...JSON.parse(text), words: ['  MRR  ', '', 'MRR', 42, null, 'web3'] };
+    expect(parseImport(JSON.stringify(bad), [demo]).words).toEqual(['MRR', 'web3']);
+  });
+
   it('round-trips archive services, dropping anything malformed', () => {
     const archives = [{ name: 'Mine', url: 'https://example.com/{url}' }];
-    const text = exportSettings({ settings: {}, people: {}, archives, menus: {} }, '0.1.0');
+    const text = exportSettings(
+      { settings: {}, people: {}, words: [], archives, menus: {} },
+      '0.1.0',
+    );
     expect(parseImport(text, [demo]).archives).toEqual(archives);
 
     const bad = { ...JSON.parse(text), archives: [...archives, { name: 'Bad', url: 'nope' }, 7] };

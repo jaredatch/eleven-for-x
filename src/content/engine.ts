@@ -33,6 +33,7 @@ import {
   type TweetMeta,
 } from '../core/tweets.ts';
 import { addUsers, type UserMeta } from '../core/users.ts';
+import { loadWords, onWordsChanged } from '../core/words.ts';
 import { features } from '../features/index.ts';
 import { followClient, saveClient, type XClient } from '../x/client.ts';
 import { setXPage } from '../x/page.ts';
@@ -369,9 +370,16 @@ export async function boot() {
   });
 
   onSettingsChanged(storageChanged);
-  const [loaded] = await Promise.all([loadSettings(), loadPeople(), loadServices(), loadMenus()]);
-  // A rule for one person can change what a feature asks the page script to pace.
+  const [loaded] = await Promise.all([
+    loadSettings(),
+    loadPeople(),
+    loadServices(),
+    loadMenus(),
+    loadWords(),
+  ]);
+  // A rule for one person or a word filter can change what a feature asks the page script to pace.
   onPeopleChanged(() => refresh(stored));
+  onWordsChanged(() => refresh(stored));
   ready = true;
   refresh(loaded);
 }
