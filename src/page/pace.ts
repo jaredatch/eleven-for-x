@@ -36,6 +36,14 @@ export function isFollowingTimeline(operation: string | undefined): boolean {
 }
 
 /**
+ * The post-page replies operation that reply triage's "People you follow" view holds on. Old
+ * client only for now, like the view itself.
+ */
+export function isRepliesDetail(operation: string | undefined): boolean {
+  return operation === 'TweetDetail';
+}
+
+/**
  * Cursors that load the next page down. Top cursors (X polling for newer posts), gap cursors,
  * and "show more" buttons aren't infinite scroll, so they're never paced.
  */

@@ -1,3 +1,4 @@
+import { events, send } from '../../core/bridge.ts';
 import {
   clearAside,
   isShown,
@@ -192,6 +193,13 @@ export default defineFeature({
     /** Whether the reader turned on the "People you follow" view for this post. */
     let viewOn = false;
     let view: FollowView = EMPTY_FOLLOW_VIEW;
+    /** Last view state reported to the page script, so we only send on changes (or sub-routes). */
+    let lastSentView: boolean | undefined = false;
+    const syncReplyView = () => {
+      if (viewOn === lastSentView) return;
+      lastSentView = viewOn;
+      send(events.replyView, viewOn);
+    };
     /** The counts shown in the open combined menu, and one of its buttons to tell if it is open. */
     let menuKey: string | undefined;
     let menuEl: HTMLElement | undefined;
@@ -223,6 +231,7 @@ export default defineFeature({
         if (viewOn) {
           viewOn = false;
           closeOwnMenu();
+          syncReplyView();
         }
         view = EMPTY_FOLLOW_VIEW;
         return;
@@ -434,9 +443,15 @@ export default defineFeature({
           summarize();
           return;
         }
+        // Tell the page script before hiding replies, so X's immediate next-page load is held.
+        viewOn = true;
+        syncReplyView();
+        checkAll();
+        return;
       }
-      viewOn = on;
+      viewOn = false;
       checkAll();
+      syncReplyView();
     };
     const revealHidden = () => {
       if (!route?.id) return;
@@ -510,9 +525,15 @@ export default defineFeature({
         viewOn = false;
         view = EMPTY_FOLLOW_VIEW;
         closeOwnMenu();
+        syncReplyView();
+      } else if (viewOn) {
+        // A same-post sub-route (e.g. /photo/1) triggers the page script's navigation reset;
+        // re-send after checkAll confirms the view is still active.
+        lastSentView = undefined;
       }
       route = next;
       checkAll();
+      syncReplyView();
     });
     ctx.onData(checkAll);
     ctx.watch(page.post, (el) => {
@@ -525,6 +546,7 @@ export default defineFeature({
     return () => {
       viewOn = false;
       view = EMPTY_FOLLOW_VIEW;
+      syncReplyView();
       stopJudging();
       stopListening();
       closeOwnMenu();

@@ -13,7 +13,7 @@ export type PacedSurface = 'replies' | 'timeline' | 'search';
 export type HoldKind = PacedSurface | 'catch-up';
 
 /** Independent reasons a single next-page request can be held at the same time. */
-export type HoldReason = 'pace' | 'catch-up';
+export type HoldReason = 'pace' | 'catch-up' | 'reply-view';
 
 /** Catch-up's updates to the page script (see features/catch-up and page/pace.ts). */
 export type CatchUpMessage = { boundary: number } | { reached: true } | { reading: boolean };
@@ -90,6 +90,8 @@ export const events = {
   paceCleared: 'eleven:pace-cleared',
   /** content → page: CatchUpMessage; the Catch-up mark for this visit to Home, or 0 when off */
   catchUp: 'eleven:catch-up',
+  /** content → page: boolean; whether reply triage’s “People you follow” view is on for this post */
+  replyView: 'eleven:reply-view',
   /** content → page: MarkdownAsk; answered at once with `markdownAnswer` */
   markdownAsk: 'eleven:markdown-ask',
   /** page → content: MarkdownAnswer, or nothing when the post isn't known */
