@@ -1227,10 +1227,9 @@ describe.each(['old', 'new'] as const)(
           await vi.advanceTimersByTimeAsync(2500);
           expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
 
-          // Reader picks Recent again and a Recent first page arrives while ranked cells are still
-          // mounted: Catch-up stays off for the rest of this page load (no divider, no new marks).
+          // Reader picks Recent again and new data arrives while ranked cells are still mounted:
+          // Catch-up stays off for the rest of this page load (no divider, no new marks).
           send(events.followingOverride, false);
-          send(events.followingFirstPage, 'recent');
           onDataCb?.();
           expect(catchUpMessages.at(-1)).toEqual({ reading: false });
           expect(pNew.dataset.elevenTime).toBeUndefined();

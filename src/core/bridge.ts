@@ -108,10 +108,11 @@ export const events = {
    */
   followingOverride: 'eleven:following-override',
   /**
-   * page → content: optional 'recent' | 'popular'; fired when X sends a first-page (non-cursor)
-   * old-client Following request, so the sort-menu watcher knows X refreshed the feed on its own.
+   * page → content: no detail; fired in response to `followingOverride(true)` when the page
+   * script has already rewritten a ranked Following request to Recent during this page load, so
+   * X's in-memory Popular timeline is actually newest first and only a reload gives a real one.
    */
-  followingFirstPage: 'eleven:following-first-page',
+  followingReloadNeeded: 'eleven:following-reload-needed',
   /** page → content: no detail; fired after pushState/replaceState */
   navigate: 'eleven:navigate',
   /** page → content: HoldKind; X's next page is held until the reader asks for it */
