@@ -15,10 +15,13 @@ import {
   stripHandles,
   updateWords,
   validWord,
+  validWordEntry,
   validWords,
+  type WordEntry,
 } from '../src/core/words.ts';
 
-const match = (entry: string, text: string) => matchWords(compileWords([entry]), text);
+const match = (entry: WordEntry | string, text: string) => matchWords(compileWords([entry]), text);
+const w = (text: string, opts?: Omit<WordEntry, 'text'>): WordEntry => ({ text, ...opts });
 
 describe('plain word matching', () => {
   it('is case-insensitive for ASCII and Unicode letters', () => {
@@ -192,6 +195,80 @@ describe('plain word matching', () => {
     expect(match('AI', '最新AInews')).toBeUndefined();
     expect(match('AI', '最新xAIニュース')).toBeUndefined();
   });
+
+  it('supports case-sensitive matching (case: true) while keeping boundaries and handle rules', () => {
+    expect(match(w('US', { case: true }), 'the US economy')).toBe('US');
+    expect(match(w('US', { case: true }), 'US.')).toBe('US');
+    expect(match(w('US', { case: true }), '#US')).toBe('US');
+    expect(match(w('US', { case: true }), 'join us today')).toBeUndefined();
+    expect(match(w('US', { case: true }), 'Us vs them')).toBeUndefined();
+    expect(match(w('US', { case: true }), 'USA today')).toBeUndefined();
+    expect(match(w('US', { case: true }), 'hi @US today')).toBeUndefined();
+    expect(match(w('US', { case: true }), 'hi @US_news')).toBeUndefined();
+
+    // Unicode letters, combining marks (NFC), and curly apostrophes.
+    expect(match(w('café', { case: true }), 'a café, please')).toBe('café');
+    expect(match(w('café', { case: true }), 'a cafe\u0301, please')).toBe('café');
+    expect(match(w('café', { case: true }), 'a CAFÉ, please')).toBeUndefined();
+    expect(match(w('Café', { case: true }), 'a café, please')).toBeUndefined();
+    expect(match(w("Don't", { case: true }), 'Don’t stop')).toBe("Don't");
+    expect(match(w("Don't", { case: true }), 'don’t stop')).toBeUndefined();
+
+    // Handle entries respect case: true too.
+    expect(match(w('@Grok', { case: true }), 'hi @Grok')).toBe('@Grok');
+    expect(match(w('@Grok', { case: true }), 'hi @grok')).toBeUndefined();
+    expect(match(w('@Grok', { case: true }), 'hi @GROK')).toBeUndefined();
+    expect(match(w('@Grok', { case: true }), 'hi @Grok_bot')).toBeUndefined();
+    expect(match(w('@Grok', { case: true }), 'foo@Grok.com')).toBeUndefined();
+
+    // Spaceless scripts beside Latin words.
+    expect(match(w('AI', { case: true }), '最新のAIニュース')).toBe('AI');
+    expect(match(w('AI', { case: true }), '最新のaiニュース')).toBeUndefined();
+    expect(match(w('AI', { case: true }), '最新AInews')).toBeUndefined();
+  });
+
+  it('supports matching inside longer words (inside: true) while keeping handle rules', () => {
+    expect(match(w('coin', { inside: true }), 'coin')).toBe('coin');
+    expect(match(w('coin', { inside: true }), 'bitcoin')).toBe('coin');
+    expect(match(w('coin', { inside: true }), 'coins')).toBe('coin');
+    expect(match(w('coin', { inside: true }), 'BITCOINS')).toBe('coin');
+    expect(match(w('coin', { inside: true }), 'coining a term')).toBe('coin');
+    expect(match(w('coin', { inside: true }), '#bitcoin')).toBe('coin');
+
+    // Never inside an @handle unless the entry starts with @.
+    expect(match(w('coin', { inside: true }), 'hi @coinbase')).toBeUndefined();
+    expect(match(w('coin', { inside: true }), 'hi @bitcoin_bro')).toBeUndefined();
+    expect(match(w('coin', { inside: true }), 'hi @mycoin')).toBeUndefined();
+    expect(match(w('coin', { inside: true }), '@alice bitcoin')).toBe('coin');
+    expect(match(w('hi there', { inside: true }), 'hi @grok there')).toBeUndefined();
+    expect(match(w('@', { inside: true }), 'hi @grok')).toBeUndefined();
+
+    // Phrases and regex metacharacters still escape and normalize whitespace.
+    expect(match(w('cold outreach', { inside: true }), 'scold\noutreaches')).toBe('cold outreach');
+    expect(match(w('a.b', { inside: true }), 'xa.by')).toBe('a.b');
+    expect(match(w('a.b', { inside: true }), 'xaxby')).toBeUndefined();
+
+    // Handle entries with inside: true match handles starting with that prefix, never emails.
+    expect(match(w('@grok', { inside: true }), 'hi @grok')).toBe('@grok');
+    expect(match(w('@grok', { inside: true }), 'hi @grok_bot')).toBe('@grok');
+    expect(match(w('@grok', { inside: true }), 'hi @GROKS')).toBe('@grok');
+    expect(match(w('@grok', { inside: true }), 'foo@grok.com')).toBeUndefined();
+  });
+
+  it('supports case: true and inside: true together while keeping handle rules', () => {
+    expect(match(w('US', { case: true, inside: true }), 'USA')).toBe('US');
+    expect(match(w('US', { case: true, inside: true }), 'USNews')).toBe('US');
+    expect(match(w('US', { case: true, inside: true }), 'MUSE')).toBe('US');
+    expect(match(w('US', { case: true, inside: true }), 'use')).toBeUndefined();
+    expect(match(w('US', { case: true, inside: true }), 'bus')).toBeUndefined();
+    expect(match(w('US', { case: true, inside: true }), 'hi @USA_news')).toBeUndefined();
+    expect(match(w('AI', { case: true, inside: true }), '最新AInews')).toBe('AI');
+    expect(match(w('AI', { case: true, inside: true }), 'openai')).toBeUndefined();
+
+    expect(match(w('@Grok', { case: true, inside: true }), 'hi @Grok_bot')).toBe('@Grok');
+    expect(match(w('@Grok', { case: true, inside: true }), 'hi @grok_bot')).toBeUndefined();
+    expect(match(w('@Grok', { case: true, inside: true }), 'foo@Grok_bot.com')).toBeUndefined();
+  });
 });
 
 describe('pattern matching (/pattern/flags)', () => {
@@ -329,9 +406,36 @@ describe('validation and storage', () => {
     expect(spaced).toBe('a'.repeat(99));
     expect(validWord(spaced)).toBe(spaced);
 
-    const many = Array.from({ length: 250 }, (_, i) => `word${i}`);
+    const many = Array.from({ length: 250 }, (_, i) => w(`word${i}`));
     expect(validWords(many)).toHaveLength(MAX_WORDS);
-    expect(validWords(['MRR', ' MRR ', '', null, '/[bad/i'])).toEqual(['MRR', '/[bad/i']);
+    expect(
+      validWords([
+        'MRR',
+        ' MRR ',
+        { text: 'MRR', case: true },
+        '',
+        null,
+        { text: '  US  ', case: true },
+        { text: 'coin', inside: true },
+        { text: 'AI', case: true, inside: true },
+        { text: 'plain', case: false, inside: 'yes' },
+        { text: '/[bad/i', case: true, inside: true },
+        { text: '   ', case: true },
+      ]),
+    ).toEqual([
+      { text: 'MRR' },
+      { text: 'US', case: true },
+      { text: 'coin', inside: true },
+      { text: 'AI', case: true, inside: true },
+      { text: 'plain' },
+      { text: '/[bad/i' },
+    ]);
+    expect(validWordEntry({ text: '  ok  ', case: true })).toEqual({ text: 'ok', case: true });
+    expect(validWordEntry({ text: '/foo/i', case: true, inside: true })).toEqual({
+      text: '/foo/i',
+    });
+    expect(validWordEntry('legacy')).toEqual({ text: 'legacy' });
+    expect(validWordEntry(123)).toBeUndefined();
     expect(validWords('not an array')).toEqual([]);
   });
 
@@ -340,8 +444,8 @@ describe('validation and storage', () => {
     const off = onWordsChanged(heard);
     const v0 = getCompiledWords().version;
 
-    await updateWords(() => ['MRR']);
-    expect(getWords()).toEqual(['MRR']);
+    await updateWords(() => [w('MRR')]);
+    expect(getWords()).toEqual([{ text: 'MRR' }]);
     expect(hasActiveWords()).toBe(true);
     const compiled1 = getCompiledWords();
     expect(compiled1.version).toBe(v0 + 1);
@@ -353,34 +457,55 @@ describe('validation and storage', () => {
     expect(getCompiledWords()).toBe(compiled1);
     expect(heard).toHaveBeenCalledTimes(1);
 
-    // Invalid-only list is not active.
-    await updateWords(() => ['/[bad/i', '/x*/']);
-    expect(hasActiveWords()).toBe(false);
+    // Updating an entry's options compiles a new version and notifies.
+    await updateWords(() => [w('MRR', { case: true })]);
+    expect(getWords()).toEqual([{ text: 'MRR', case: true }]);
     expect(getCompiledWords().version).toBe(v0 + 2);
+    expect(heard).toHaveBeenCalledTimes(2);
 
-    // Loads from storage.local.
+    // Invalid-only list is not active.
+    await updateWords(() => [w('/[bad/i'), w('/x*/')]);
+    expect(hasActiveWords()).toBe(false);
+    expect(getCompiledWords().version).toBe(v0 + 3);
+
+    // Loads legacy string arrays and object arrays from storage.local.
     await chrome.storage.local.set({ words: ['alpha', '/beta/i'] });
-    expect(await loadWords()).toEqual(['alpha', '/beta/i']);
-    expect(getWords()).toEqual(['alpha', '/beta/i']);
+    expect(await loadWords()).toEqual([{ text: 'alpha' }, { text: '/beta/i' }]);
+    expect(getWords()).toEqual([{ text: 'alpha' }, { text: '/beta/i' }]);
     expect(hasActiveWords()).toBe(true);
+
+    await chrome.storage.local.set({
+      words: [
+        { text: 'US', case: true },
+        { text: 'coin', inside: true },
+      ],
+    });
+    expect(await loadWords()).toEqual([
+      { text: 'US', case: true },
+      { text: 'coin', inside: true },
+    ]);
     off();
   });
 
   it('replays updates against storage, reconciles outside changes mid-flight, and recovers from failed reads/writes', async () => {
     await loadWords();
-    await updateWords(() => ['alpha']);
-    // Another tab already wrote 'beta' before this tab heard onChanged.
+    await updateWords(() => [w('alpha')]);
+    // Another tab already wrote 'beta' (even in legacy string form) before this tab heard onChanged.
     await chrome.storage.local.set({ words: ['alpha', 'beta'] });
-    expect(getWords()).toEqual(['alpha']);
+    expect(getWords()).toEqual([w('alpha')]);
 
-    await updateWords((list) => [...list, 'gamma']);
-    expect(getWords()).toEqual(['alpha', 'beta', 'gamma']);
-    expect((await chrome.storage.local.get('words')).words).toEqual(['alpha', 'beta', 'gamma']);
+    await updateWords((list) => [...list, w('gamma', { inside: true })]);
+    expect(getWords()).toEqual([w('alpha'), w('beta'), w('gamma', { inside: true })]);
+    expect((await chrome.storage.local.get('words')).words).toEqual([
+      w('alpha'),
+      w('beta'),
+      w('gamma', { inside: true }),
+    ]);
 
     // Outside storage change delivered while a local write is in flight is reconciled once at settle
     // (without replaying intermediate states to listeners).
     const onChanged = vi.mocked(chrome.storage.onChanged.addListener).mock.calls.at(-1)?.[0];
-    const snapshots: (readonly string[])[] = [];
+    const snapshots: (readonly WordEntry[])[] = [];
     const off = onWordsChanged(() => snapshots.push([...getWords()]));
 
     const realSet = chrome.storage.local.set;
@@ -391,93 +516,123 @@ describe('validation and storage', () => {
     const setSpy = vi.spyOn(chrome.storage.local, 'set').mockImplementationOnce(async (items) => {
       await setBlocked;
       await realSet(items);
-      const written = (items as { words: string[] }).words;
+      const written = (items as { words: WordEntry[] }).words;
       // Simulate another tab writing 'outside' right after our set, delivering onChanged mid-flight.
-      await realSet({ words: [...written, 'outside'] });
-      onChanged?.({ words: { newValue: [...written, 'outside'] } }, 'local');
+      await realSet({ words: [...written, w('outside')] });
+      onChanged?.({ words: { newValue: [...written, w('outside')] } }, 'local');
     });
 
-    const p1 = updateWords((list) => [...list, 'delta']);
-    const p2 = updateWords((list) => [...list, 'epsilon']);
+    const p1 = updateWords((list) => [...list, w('delta')]);
+    const p2 = updateWords((list) => [...list, w('epsilon')]);
     // Optimistic snapshots happened synchronously; neither set has finished yet.
     expect(snapshots).toEqual([
-      ['alpha', 'beta', 'gamma', 'delta'],
-      ['alpha', 'beta', 'gamma', 'delta', 'epsilon'],
+      [w('alpha'), w('beta'), w('gamma', { inside: true }), w('delta')],
+      [w('alpha'), w('beta'), w('gamma', { inside: true }), w('delta'), w('epsilon')],
     ]);
     snapshots.length = 0;
     releaseSet();
     await Promise.all([p1, p2]);
     setSpy.mockRestore();
     // Listeners heard the final reconciled list once, never an intermediate one.
-    expect(getWords()).toEqual(['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon']);
-    expect(snapshots).toEqual([['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon']]);
+    expect(getWords()).toEqual([
+      w('alpha'),
+      w('beta'),
+      w('gamma', { inside: true }),
+      w('delta'),
+      w('outside'),
+      w('epsilon'),
+    ]);
+    expect(snapshots).toEqual([
+      [w('alpha'), w('beta'), w('gamma', { inside: true }), w('delta'), w('outside'), w('epsilon')],
+    ]);
 
     // Single write where another tab overwrites storage and fires onChanged right before settle:
     // the final reconciliation read catches it even though onChanged was deferred mid-flight.
     snapshots.length = 0;
     const setSpy2 = vi.spyOn(chrome.storage.local, 'set').mockImplementationOnce(async (items) => {
       await realSet(items);
-      const after = [...(items as { words: string[] }).words, 'late'];
+      const after = [...(items as { words: WordEntry[] }).words, w('late')];
       await realSet({ words: after });
       onChanged?.({ words: { newValue: after } }, 'local');
     });
-    await updateWords((list) => [...list, 'zeta']);
+    await updateWords((list) => [...list, w('zeta')]);
     setSpy2.mockRestore();
     expect(getWords()).toEqual([
-      'alpha',
-      'beta',
-      'gamma',
-      'delta',
-      'outside',
-      'epsilon',
-      'zeta',
-      'late',
+      w('alpha'),
+      w('beta'),
+      w('gamma', { inside: true }),
+      w('delta'),
+      w('outside'),
+      w('epsilon'),
+      w('zeta'),
+      w('late'),
     ]);
     expect(snapshots).toEqual([
-      ['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon', 'zeta'],
-      ['alpha', 'beta', 'gamma', 'delta', 'outside', 'epsilon', 'zeta', 'late'],
+      [
+        w('alpha'),
+        w('beta'),
+        w('gamma', { inside: true }),
+        w('delta'),
+        w('outside'),
+        w('epsilon'),
+        w('zeta'),
+      ],
+      [
+        w('alpha'),
+        w('beta'),
+        w('gamma', { inside: true }),
+        w('delta'),
+        w('outside'),
+        w('epsilon'),
+        w('zeta'),
+        w('late'),
+      ],
     ]);
 
     // Known limit without a background writer: two tabs that both read before either writes lose one.
-    await updateWords(() => ['base']);
+    await updateWords(() => [w('base')]);
     const getSpy = vi.spyOn(chrome.storage.local, 'get');
     let releaseRead!: () => void;
     const readBlocked = new Promise<void>((resolve) => {
       releaseRead = resolve;
     });
     getSpy.mockImplementationOnce(async () => {
-      const value = { words: ['base'] };
+      const value = { words: [w('base')] };
       await readBlocked;
       return value;
     });
-    const overlapping = updateWords((list) => [...list, 'tabA']);
+    const overlapping = updateWords((list) => [...list, w('tabA')]);
     // Meanwhile tab B also read ['base'] and wrote ['base', 'tabB'] before tab A wrote.
-    await realSet({ words: ['base', 'tabB'] });
+    await realSet({ words: [w('base'), w('tabB')] });
     releaseRead();
     await overlapping;
     getSpy.mockRestore();
-    expect(getWords()).toEqual(['base', 'tabA']);
+    expect(getWords()).toEqual([w('base'), w('tabA')]);
 
     // Failed write (e.g. failed Reset) reverts optimistic state to storage and keeps queue usable.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const failSet = vi.spyOn(chrome.storage.local, 'set').mockRejectedValueOnce(new Error('quota'));
     await updateWords(() => []);
     failSet.mockRestore();
-    expect(getWords()).toEqual(['base', 'tabA']);
+    expect(getWords()).toEqual([w('base'), w('tabA')]);
 
     // Failed read also reverts optimistic state, even if the recovery read fails too.
     const failGet = vi
       .spyOn(chrome.storage.local, 'get')
       .mockRejectedValueOnce(new Error('read 1'))
       .mockRejectedValueOnce(new Error('read 2'));
-    await updateWords(() => ['lost']);
+    await updateWords(() => [w('lost')]);
     failGet.mockRestore();
-    expect(getWords()).toEqual(['base', 'tabA']);
+    expect(getWords()).toEqual([w('base'), w('tabA')]);
 
     // Next edit after failures succeeds cleanly.
-    await updateWords((list) => [...list, 'recovered']);
-    expect(getWords()).toEqual(['base', 'tabA', 'recovered']);
-    expect((await chrome.storage.local.get('words')).words).toEqual(['base', 'tabA', 'recovered']);
+    await updateWords((list) => [...list, w('recovered')]);
+    expect(getWords()).toEqual([w('base'), w('tabA'), w('recovered')]);
+    expect((await chrome.storage.local.get('words')).words).toEqual([
+      w('base'),
+      w('tabA'),
+      w('recovered'),
+    ]);
 
     errSpy.mockRestore();
     off();

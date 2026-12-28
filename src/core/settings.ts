@@ -2,7 +2,7 @@ import { type ArchiveService, validServices } from './archives.ts';
 import { type Feature, isNeutral, type Option, type OptionValue } from './feature.ts';
 import { type Menus, validMenus } from './menus.ts';
 import { type People, validPeople } from './people.ts';
-import { validWords } from './words.ts';
+import { validWords, type WordEntry } from './words.ts';
 
 /**
  * What's persisted in storage.sync: only differences from the defaults, so defaults can
@@ -133,7 +133,7 @@ export function onSettingsChanged(callback: (stored: StoredSettings) => void) {
 export interface Exported {
   settings: StoredSettings;
   people: People;
-  words: readonly string[];
+  words: readonly WordEntry[];
   archives: readonly ArchiveService[];
   menus: Menus;
 }

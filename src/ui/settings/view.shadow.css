@@ -1278,7 +1278,8 @@ kbd {
   margin-left: 8px;
 }
 
-/* Word filters: input and Add, then one row per entry with a remove button. */
+/* Word filters: input and Add, then a table of entries with Match capitals, Inside longer words
+   and remove (matching .table / .tc for Counts). */
 .word-add {
   display: flex;
   align-items: center;
@@ -1305,42 +1306,95 @@ kbd {
   outline: 1px solid var(--accent);
 }
 
+.word-input:disabled {
+  opacity: 0.5;
+}
+
 .word-add .link {
   flex: none;
 }
 
-.words {
+.word-add .link:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.word-table {
+  --word-cols: minmax(0, 1fr) 88px 96px 32px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+}
+
+.word-head,
+.word {
+  display: grid;
+  grid-template-columns: var(--word-cols);
+  align-items: center;
+}
+
+.word-head {
+  align-items: end;
+}
+
+.word-head .th {
+  padding: 6px 4px;
 }
 
 .word {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  font-size: 13px;
-  line-height: 18px;
+  min-height: 40px;
+  border-top: 1px solid var(--border);
 }
 
-.word.invalid {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+.word.flash {
+  animation: flash 1.6s ease-out;
+}
+
+.word-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 8px 8px 0;
 }
 
 .word-text {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .word-invalid {
-  flex: none;
   color: var(--danger);
   font-size: 12px;
+  line-height: 16px;
   font-weight: 600;
+}
+
+.word-check {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.word-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.word-check.off {
+  cursor: default;
+}
+
+.word-check input:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.word .remove {
+  justify-self: end;
 }
 
 /* A narrow window: one pane at a time, the list first. */

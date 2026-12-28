@@ -1,9 +1,10 @@
 /**
  * The reader's word filters, kept on this device only (storage.local) and carried by
- * Export/Import/Reset. Plain entries match case-insensitively as whole words or phrases
- * (anywhere in scripts without spaces); `/pattern/flags` entries compile as JS regular
- * expressions with flags from `i`, `m`, `s`, `u`. An invalid pattern (or one that matches the
- * empty string) stays in the list so the editor can mark it, never matches, and never throws.
+ * Export/Import/Reset. Each entry is `{ text, case?, inside? }`; stored or imported strings
+ * from earlier dev builds read as `{ text }`. By default an entry matches whole words or phrases
+ * in any case (anywhere in scripts without spaces, and never inside an @handle unless it begins
+ * with `@`). `case: true` matches capitals exactly; `inside: true` also matches inside longer
+ * words. As a quiet extra, `/pattern/flags` entries compile as JS regular expressions.
  */
 
 export const MAX_WORDS = 200;
@@ -24,9 +25,6 @@ const HANDLE_RIGHT = `(?!(?![${SPACELESS}])[\\p{L}\\p{M}\\p{N}]|_)`;
 /** ASCII `@handle` tokens; replaced once per text with NUL so plain entries never match in them. */
 const HANDLE_TOKEN = /@[A-Za-z0-9_]+/g;
 
-/** A `/source/flags` entry. Anything else (including `/s` with a single slash) is plain text. */
-const PATTERN = /^\/(.*)\/([a-zA-Z]*)$/;
-const ALLOWED_FLAGS = /^[imsu]*$/;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>' };
 
 /**
@@ -42,10 +40,20 @@ const LINE_BREAKS = /[\t\n\v\f\r\u001C-\u001F\u0085\u2028\u2029]+/g;
 /** Remaining C0/C1 control characters and Unicode bidi directional controls. */
 const CONTROLS = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
+export interface WordEntry {
+  text: string;
+  /** Match capitals exactly (default: any case). */
+  case?: true;
+  /** Also match inside longer words (default: whole words or phrases only). */
+  inside?: true;
+}
+
 export type EntryKind = 'pattern' | 'handle' | 'plain';
 
 export interface CompiledEntry {
-  /** The entry as the reader wrote it. */
+  /** The stored entry (text and matching options). */
+  entry: WordEntry;
+  /** The entry text as the reader wrote it. */
   raw: string;
   /** Whether the entry uses `/pattern/flags` syntax (whether or not it compiled). */
   pattern: boolean;
@@ -66,6 +74,65 @@ export interface CompiledWords {
   /** Whether at least one entry compiled and can match posts. */
   readonly active: boolean;
 }
+
+// ---- Quiet extra: /pattern/flags entries (kept in one place so cutting regex is a deletion) ----
+/** A `/source/flags` entry. Anything else (including `/s` with a single slash) is plain text. */
+const PATTERN = /^\/(.*)\/([a-zA-Z]*)$/;
+const ALLOWED_FLAGS = /^[imsu]*$/;
+
+const isPatternText = (text: string): boolean => PATTERN.test(text);
+
+function compilePattern(raw: string): CompiledEntry | undefined {
+  const match = raw.match(PATTERN);
+  if (!match) return undefined;
+  const entry: WordEntry = { text: raw };
+  const [, source = '', flags = ''] = match;
+  if (!source) {
+    return {
+      entry,
+      raw,
+      pattern: true,
+      kind: 'pattern',
+      error: 'Invalid pattern',
+      detail: 'Pattern cannot be empty.',
+    };
+  }
+  if (!ALLOWED_FLAGS.test(flags)) {
+    return {
+      entry,
+      raw,
+      pattern: true,
+      kind: 'pattern',
+      error: 'Invalid pattern',
+      detail: 'Flags must be from i, m, s, u.',
+    };
+  }
+  let regex: RegExp;
+  try {
+    regex = new RegExp(source, flags);
+  } catch (error) {
+    return {
+      entry,
+      raw,
+      pattern: true,
+      kind: 'pattern',
+      error: 'Invalid pattern',
+      detail: error instanceof Error ? error.message : 'Invalid pattern.',
+    };
+  }
+  if (regex.test('')) {
+    return {
+      entry,
+      raw,
+      pattern: true,
+      kind: 'pattern',
+      error: 'Matches everything',
+      detail: 'Patterns that match empty text are ignored.',
+    };
+  }
+  return { entry, raw, pattern: true, kind: 'pattern', regex };
+}
+// ---- End /pattern/flags ----
 
 /** Cuts `text` to at most `max` UTF-16 code units without splitting a surrogate pair. */
 function cutUtf16(text: string, max: number): string {
@@ -90,15 +157,36 @@ export function validWord(raw: unknown): string | undefined {
   return cut || undefined;
 }
 
-/** Keeps well-formed, unique entries from stored or imported data, up to MAX_WORDS. */
-export function validWords(data: unknown): readonly string[] {
+/**
+ * Validates one stored or imported word filter entry. Bare strings (from earlier dev builds)
+ * read as `{ text }`; only `case: true` and `inside: true` are kept, and never on pattern entries.
+ */
+export function validWordEntry(raw: unknown): WordEntry | undefined {
+  if (typeof raw === 'string') {
+    const text = validWord(raw);
+    return text ? { text } : undefined;
+  }
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as { text?: unknown; case?: unknown; inside?: unknown };
+  const text = validWord(obj.text);
+  if (!text) return undefined;
+  const entry: WordEntry = { text };
+  if (!isPatternText(text)) {
+    if (obj.case === true) entry.case = true;
+    if (obj.inside === true) entry.inside = true;
+  }
+  return entry;
+}
+
+/** Keeps well-formed, unique entries (by text) from stored or imported data, up to MAX_WORDS. */
+export function validWords(data: unknown): readonly WordEntry[] {
   if (!Array.isArray(data)) return [];
   const seen = new Set<string>();
-  const out: string[] = [];
+  const out: WordEntry[] = [];
   for (const item of data) {
-    const entry = validWord(item);
-    if (!entry || seen.has(entry)) continue;
-    seen.add(entry);
+    const entry = validWordEntry(item);
+    if (!entry || seen.has(entry.text)) continue;
+    seen.add(entry.text);
     out.push(entry);
     if (out.length >= MAX_WORDS) break;
   }
@@ -116,73 +204,49 @@ const normalizePlain = (text: string) => text.normalize('NFC').replace(/\u2019/g
 export const stripHandles = (text: string): string => text.replace(HANDLE_TOKEN, '\0');
 
 /** Compiles one entry into a RegExp, or records why a pattern is invalid. */
-export function compileWord(raw: string): CompiledEntry {
-  if (!raw) return { raw, pattern: false, kind: 'plain' };
-  const match = raw.match(PATTERN);
-  if (match) {
-    const [, source = '', flags = ''] = match;
-    if (!source) {
-      return {
-        raw,
-        pattern: true,
-        kind: 'pattern',
-        error: 'Invalid pattern',
-        detail: 'Pattern cannot be empty.',
-      };
-    }
-    if (!ALLOWED_FLAGS.test(flags)) {
-      return {
-        raw,
-        pattern: true,
-        kind: 'pattern',
-        error: 'Invalid pattern',
-        detail: 'Flags must be from i, m, s, u.',
-      };
-    }
-    let regex: RegExp;
-    try {
-      regex = new RegExp(source, flags);
-    } catch (error) {
-      return {
-        raw,
-        pattern: true,
-        kind: 'pattern',
-        error: 'Invalid pattern',
-        detail: error instanceof Error ? error.message : 'Invalid pattern.',
-      };
-    }
-    if (regex.test('')) {
-      return {
-        raw,
-        pattern: true,
-        kind: 'pattern',
-        error: 'Matches everything',
-        detail: 'Patterns that match empty text are ignored.',
-      };
-    }
-    return { raw, pattern: true, kind: 'pattern', regex };
-  }
+export function compileWord(input: WordEntry | string): CompiledEntry {
+  const entry: WordEntry = typeof input === 'string' ? { text: input } : input;
+  const raw = entry.text;
+  if (!raw) return { entry, raw, pattern: false, kind: 'plain' };
+
+  const pattern = compilePattern(raw);
+  if (pattern) return pattern;
+
+  const flags = entry.case ? 'u' : 'iu';
   const normalized = normalizePlain(raw);
   const chars = [...normalized];
   const first = chars[0] ?? '';
   const last = chars.at(-1) ?? '';
   const body = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   if (first === '@' && HANDLE_CHAR.test(chars[1] ?? '')) {
-    const right = HANDLE_CHAR.test(last) ? HANDLE_RIGHT : SPACED_WORD.test(last) ? RIGHT_BOUND : '';
+    const right = entry.inside
+      ? ''
+      : HANDLE_CHAR.test(last)
+        ? HANDLE_RIGHT
+        : SPACED_WORD.test(last)
+          ? RIGHT_BOUND
+          : '';
     return {
+      entry,
       raw,
       pattern: false,
       kind: 'handle',
-      regex: new RegExp(`${HANDLE_LEFT}${body}${right}`, 'iu'),
+      regex: new RegExp(`${HANDLE_LEFT}${body}${right}`, flags),
     };
   }
-  const left = SPACED_WORD.test(first) ? LEFT_BOUND : '';
-  const right = SPACED_WORD.test(last) ? RIGHT_BOUND : '';
-  return { raw, pattern: false, kind: 'plain', regex: new RegExp(`${left}${body}${right}`, 'iu') };
+  const left = !entry.inside && SPACED_WORD.test(first) ? LEFT_BOUND : '';
+  const right = !entry.inside && SPACED_WORD.test(last) ? RIGHT_BOUND : '';
+  return {
+    entry,
+    raw,
+    pattern: false,
+    kind: 'plain',
+    regex: new RegExp(`${left}${body}${right}`, flags),
+  };
 }
 
 /** Compiles the whole list once for a given version. */
-export function compileWords(entries: readonly string[], version = 0): CompiledWords {
+export function compileWords(entries: readonly (WordEntry | string)[], version = 0): CompiledWords {
   const compiled = entries.map(compileWord);
   return {
     version,
@@ -242,9 +306,9 @@ export function formatWordEntry(raw: string): string {
   return `\u2068${cut}\u2069`;
 }
 
-let words: readonly string[] = [];
+let words: readonly WordEntry[] = [];
 /** Last list confirmed in storage, used to revert if both a write and its recovery read fail. */
-let confirmed: readonly string[] = [];
+let confirmed: readonly WordEntry[] = [];
 let compiled: CompiledWords = compileWords(words, 0);
 const listeners = new Set<() => void>();
 let listening = false;
@@ -255,13 +319,13 @@ export const getWords = () => words;
 export const getCompiledWords = () => compiled;
 export const hasActiveWords = () => compiled.active;
 
-function changed(next: readonly string[]) {
+function changed(next: readonly WordEntry[]) {
   words = next;
   compiled = compileWords(words, compiled.version + 1);
   for (const listener of listeners) listener();
 }
 
-export async function loadWords(): Promise<readonly string[]> {
+export async function loadWords(): Promise<readonly WordEntry[]> {
   const data = await chrome.storage.local.get(KEY);
   const next = validWords(data[KEY]);
   words = next;
@@ -292,7 +356,7 @@ export async function loadWords(): Promise<readonly string[]> {
  * failed write — and listeners are told once if the final list differs.
  */
 export function updateWords(
-  change: (current: readonly string[]) => readonly string[],
+  change: (current: readonly WordEntry[]) => readonly WordEntry[],
 ): Promise<void> {
   const optimistic = validWords(change(words));
   if (JSON.stringify(optimistic) !== JSON.stringify(words)) changed(optimistic);
@@ -308,7 +372,7 @@ export function updateWords(
     } catch (error) {
       console.error('[eleven] could not save word filters', error);
     } finally {
-      let reconcile: readonly string[] | undefined;
+      let reconcile: readonly WordEntry[] | undefined;
       if (pendingWrites === 1) {
         try {
           const data = await chrome.storage.local.get(KEY);

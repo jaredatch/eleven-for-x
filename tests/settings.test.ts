@@ -134,16 +134,42 @@ describe('parseImport', () => {
     expect(parseImport(JSON.stringify(bad), [demo]).people).toEqual({});
   });
 
-  it('round-trips word filters, keeping invalid patterns and dropping non-strings', () => {
-    const words = ['MRR', '/airdrop|giveaway/i', '/[unclosed/i'];
+  it('round-trips word filters in the object shape and reads legacy strings', () => {
+    const words = [
+      { text: 'MRR' },
+      { text: 'US', case: true as const },
+      { text: 'coin', inside: true as const },
+      { text: 'AI', case: true as const, inside: true as const },
+      { text: '/airdrop|giveaway/i' },
+      { text: '/[unclosed/i' },
+    ];
     const text = exportSettings(
       { settings: {}, people: {}, words, archives: [], menus: {} },
       '0.1.0',
     );
     expect(parseImport(text, [demo]).words).toEqual(words);
 
-    const bad = { ...JSON.parse(text), words: ['  MRR  ', '', 'MRR', 42, null, 'web3'] };
-    expect(parseImport(JSON.stringify(bad), [demo]).words).toEqual(['MRR', 'web3']);
+    // Earlier dev builds exported bare strings; objects with junk or false flags are normalized;
+    // pattern entries never keep case/inside flags.
+    const mixed = {
+      ...JSON.parse(text),
+      words: [
+        '  MRR  ',
+        '',
+        { text: 'MRR', case: true },
+        42,
+        null,
+        { text: 'web3', case: false, inside: 'yes' },
+        { text: 'US', case: true },
+        { text: '/foo/i', case: true, inside: true },
+      ],
+    };
+    expect(parseImport(JSON.stringify(mixed), [demo]).words).toEqual([
+      { text: 'MRR' },
+      { text: 'web3' },
+      { text: 'US', case: true },
+      { text: '/foo/i' },
+    ]);
   });
 
   it('round-trips archive services, dropping anything malformed', () => {
