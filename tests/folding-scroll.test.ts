@@ -2,10 +2,12 @@
 // them), measures each as it adds it and again after Eleven had its turn, and moves the page along
 // when a row above the reader changes height. Nothing Eleven does may make that happen, and a row
 // that comes back must have its height from the start.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { releaseAll, type Treatment, treat } from '../src/core/collapse.ts';
-import { watch } from '../src/core/dom.ts';
-import { addTweets, type TweetMeta } from '../src/core/tweets.ts';
+import { h, watch } from '../src/core/dom.ts';
+import { setEarlyMarker } from '../src/core/early.ts';
+import { addEntries, addTweets, setFollowingOrder, type TweetMeta } from '../src/core/tweets.ts';
+import catchUp from '../src/features/catch-up/index.ts';
 import { setXPage, xPage } from '../src/x/page.ts';
 import { focusedPost, post, rowAt, timeline } from './helpers/x-new.ts';
 
@@ -19,31 +21,46 @@ const STEP = 7;
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 afterEach(() => {
+  setEarlyMarker(undefined);
   releaseAll('test');
   setXPage('old');
-  document.documentElement.classList.remove('eleven');
+  vi.unstubAllGlobals();
+  document.documentElement.classList.remove('eleven', 'eleven-catch-up');
   document.body.replaceChildren();
+  (chrome.storage.local as unknown as { clear(): void }).clear();
 });
 
-const isLabelEarlyRule = (rule: CSSStyleRule) =>
-  rule.style.paddingTop.replace(/\s+/g, '') ===
-  'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))';
+const norm = (s: string) => s.replace(/\s+/g, '');
 
 function height(li: HTMLElement): number {
   const el = li.querySelector<HTMLElement>('[role="article"]');
   if (!el) return 600;
-  const { elevenHidden, elevenGrouped, elevenCollapsed, elevenOpen, elevenLabelled } = el.dataset;
-  if (elevenHidden !== undefined || elevenGrouped !== undefined) return 1;
+  const { elevenHidden, elevenGrouped, elevenCollapsed, elevenOpen, elevenLabelled, elevenMarker } =
+    el.dataset;
+  const marked = elevenMarker !== undefined;
   // Before Eleven had its turn, there are only the rules it left for posts it knows.
   const css = document.querySelector<HTMLStyleElement>('#eleven-early')?.sheet?.cssRules ?? [];
   for (const rule of [...css] as CSSStyleRule[]) {
     if (!el.matches(rule.selectorText)) continue;
+    const hVal = norm(rule.style.height);
+    const padTop = norm(rule.style.paddingTop);
     if (rule.style.display === 'none') return 1;
-    if (rule.style.height === 'var(--eleven-line-height)') return 41;
-    if (isLabelEarlyRule(rule)) return 328;
+    if (hVal === 'var(--eleven-line-height)') return 41;
+    if (hVal === 'var(--eleven-marker-height)') return 42;
+    if (hVal === 'calc(var(--eleven-line-height)+var(--eleven-marker-height))') return 83;
+    if (padTop === 'calc(var(--spacing-vertical,12px)+var(--eleven-tag-height))') return 328;
+    if (padTop === 'calc(var(--spacing-vertical,12px)+var(--eleven-marker-height))') return 342;
+    if (
+      padTop ===
+      'calc(var(--spacing-vertical,12px)+var(--eleven-marker-height)+var(--eleven-tag-height))'
+    ) {
+      return 370;
+    }
   }
-  if (elevenCollapsed !== undefined && elevenOpen === undefined) return 41;
-  return elevenLabelled !== undefined ? 328 : 300;
+  if (elevenHidden !== undefined) return marked ? 42 : 1;
+  if (elevenGrouped !== undefined) return 1;
+  if (elevenCollapsed !== undefined && elevenOpen === undefined) return marked ? 83 : 41;
+  return 300 + (elevenLabelled !== undefined ? 28 : 0) + (marked ? 42 : 0);
 }
 
 let base = 2_000_000;
@@ -244,4 +261,137 @@ describe('no row changes height above the reader', () => {
     expect(firstMount.every((entry) => entry.endsWith(': 300 → 328'))).toBe(true);
     expect(changed).toEqual([]);
   });
+
+  it.each<Treatment>(['show', 'label', 'collapse', 'hide'])(
+    'keeps Catch-up’s divider stable across remounts on Home when the marked post is %s',
+    async (markedTreatment) => {
+      base += 1000;
+      setXPage('new');
+      document.documentElement.classList.add('eleven', 'eleven-catch-up');
+      document.documentElement.dataset.elevenRoute = 'home';
+      history.replaceState(null, '', '/home');
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      const boundary = 1_700_000_000_000;
+      await chrome.storage.local.set({ catchUp: { seenUntil: boundary, lastRead: boundary } });
+      setFollowingOrder('recent');
+      // Rows 0..9 are new (> boundary); rows 10..59 are seen (<= boundary), so row 10 gets the divider.
+      addEntries(
+        Array.from({ length: ROWS }, (_, i) => ({
+          time: boundary + (10 - i) * 60_000,
+          ids: [`${base + i}`],
+        })),
+      );
+      addTweets(
+        Array.from({ length: ROWS }, (_, i) => ({
+          id: `${base + i}`,
+          authorId: `author-${i}`,
+          handle: `user${i}`,
+          text: '',
+        })),
+      );
+
+      document.body.append(
+        h('button', {
+          role: 'tab',
+          'data-pinned-timeline': 'following',
+          'aria-selected': 'true',
+        }),
+      );
+      const controller = new AbortController();
+      const stopCatchUp = catchUp.run?.({
+        options: { stop: false, dimSeen: true },
+        signal: controller.signal,
+        watch: (selector, cb) => watch(selector, cb, controller.signal),
+        onRoute: (cb) => cb({ name: 'home', path: '/home' }),
+        onData: () => {},
+      });
+      // Registered after Catch-up, matching features/index.ts.
+      watch(
+        xPage().post,
+        (el) => {
+          const i = Number(xPage().idOf(el)) - base;
+          const t = i === 10 ? markedTreatment : i % 7 === 0 ? 'collapse' : 'show';
+          treat(el, 'test', t, `@user${i} · show`, `${base + i}`);
+        },
+        controller.signal,
+      );
+
+      const list = timeline();
+      document.body.append(list);
+      const heights = new Map<number, number>();
+      const heightOf = (i: number) => heights.get(i) ?? GUESS;
+      const top = (i: number) => {
+        let y = 0;
+        for (let k = 0; k < i; k++) y += heightOf(k);
+        return y;
+      };
+      const rows = new Map<number, HTMLElement>();
+      const changed: string[] = [];
+      let scroll = 0;
+
+      const settle = async () => {
+        for (let round = 0; round < 200; round++) {
+          let first = 0;
+          while (first < ROWS - 1 && top(first + 1) <= scroll) first++;
+          let last = first;
+          while (last < ROWS - 1 && top(last + 1) < scroll + VIEWPORT) last++;
+          first = Math.max(0, first - 1);
+          last = Math.min(ROWS - 1, last + 1);
+          let moved = false;
+          for (const [i, li] of rows) {
+            if (i >= first && i <= last) continue;
+            li.remove();
+            rows.delete(i);
+            moved = true;
+          }
+          for (let i = first; i <= last; i++) {
+            if (rows.has(i)) continue;
+            const li = rowAt(i, post(`${base + i}`, { handle: `user${i}` }));
+            const next = [...rows.keys()].filter((k) => k > i).sort((a, b) => a - b)[0];
+            list.insertBefore(li, next === undefined ? null : (rows.get(next) ?? null));
+            rows.set(i, li);
+            moved = true;
+            const initial = height(li);
+            if (heights.has(i) && initial !== heightOf(i)) {
+              changed.push(`${i}: back at ${initial}, was ${heightOf(i)}`);
+            }
+          }
+          if (!moved) return;
+          await settled();
+          let again = false;
+          for (const [i, li] of [...rows].sort(([a], [b]) => a - b)) {
+            const now = height(li);
+            const was = heightOf(i);
+            if (now === was) continue;
+            if (top(i) < scroll) {
+              if (heights.has(i)) changed.push(`${i}: ${was} → ${now}`);
+              scroll += now - was;
+            }
+            heights.set(i, now);
+            again = true;
+          }
+          if (!again) return;
+        }
+        throw new Error('never settled');
+      };
+
+      await settle();
+      for (; scroll + VIEWPORT < top(ROWS) && top(30) > scroll; scroll += STEP) await settle();
+      for (; scroll > 0; scroll = Math.max(0, scroll - STEP)) await settle();
+      await settle();
+
+      controller.abort();
+      stopCatchUp?.();
+      expect(changed).toEqual([]);
+      const expected = { show: 342, label: 370, collapse: 83, hide: 42 }[markedTreatment];
+      expect(heights.get(10)).toBe(expected);
+    },
+  );
 });
