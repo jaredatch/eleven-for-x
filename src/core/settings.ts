@@ -2,6 +2,7 @@ import { type ArchiveService, validServices } from './archives.ts';
 import { type Feature, isNeutral, type Option, type OptionValue } from './feature.ts';
 import { type Menus, validMenus } from './menus.ts';
 import { type People, validPeople } from './people.ts';
+import { validWords } from './words.ts';
 
 /**
  * What's persisted in storage.sync: only differences from the defaults, so defaults can
@@ -127,20 +128,25 @@ export function onSettingsChanged(callback: (stored: StoredSettings) => void) {
 
 /**
  * What an export file carries: the settings, and what is kept on this device (the per-person
- * rules, the archive services and the post menus).
+ * rules, the word filters, the archive services and the post menus).
  */
 export interface Exported {
   settings: StoredSettings;
   people: People;
+  words: readonly string[];
   archives: readonly ArchiveService[];
   menus: Menus;
 }
 
 export function exportSettings(
-  { settings, people, archives, menus }: Exported,
+  { settings, people, words, archives, menus }: Exported,
   version: string,
 ): string {
-  return JSON.stringify({ app: 'eleven', version, settings, people, archives, menus }, null, 2);
+  return JSON.stringify(
+    { app: 'eleven', version, settings, people, words, archives, menus },
+    null,
+    2,
+  );
 }
 
 /** Keeps what this version understands from imported settings, as it would have stored them. */
@@ -162,11 +168,12 @@ export function parseImport(text: string, features: readonly Feature[]): Exporte
   if (!data || typeof data !== 'object' || (data as { app?: unknown }).app !== 'eleven') {
     throw new Error('This file is not an Eleven settings export.');
   }
-  const { settings, people, archives, menus } = data as Record<string, unknown>;
+  const { settings, people, words, archives, menus } = data as Record<string, unknown>;
   if (!settings || typeof settings !== 'object') throw new Error('The export has no settings.');
   return {
     settings: validSettings(settings, features),
     people: validPeople(people),
+    words: validWords(words),
     archives: validServices(archives),
     menus: validMenus(menus),
   };
