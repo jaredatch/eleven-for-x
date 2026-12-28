@@ -36,10 +36,8 @@ function matchPost(
   quoted: TweetMeta | undefined,
 ): string | undefined {
   return (
-    matchWords(compiled, cleanPostText(tweet.text, Boolean(tweet.replyToId))) ??
-    (quoted
-      ? matchWords(compiled, cleanPostText(quoted.text, Boolean(quoted.replyToId)))
-      : undefined)
+    matchWords(compiled, cleanPostText(tweet.text)) ??
+    (quoted ? matchWords(compiled, cleanPostText(quoted.text)) : undefined)
   );
 }
 
