@@ -758,6 +758,46 @@ describe('Word filters editor and Filters page status', () => {
       shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|0"]')?.click();
       expect(getWords()).toEqual([]);
       expect(focusedKey()).toBe('words|new');
+
+      // Closing and reopening clears an unsubmitted draft.
+      const typeDraft = (text: string) => {
+        const root = document.getElementById('eleven-settings-host')?.shadowRoot as ShadowRoot;
+        const field = root.querySelector<HTMLInputElement>('[data-key="words|new"]')!;
+        field.value = text;
+        field.dispatchEvent(new Event('input'));
+      };
+      const draftValue = () =>
+        document
+          .getElementById('eleven-settings-host')
+          ?.shadowRoot?.querySelector<HTMLInputElement>('[data-key="words|new"]')?.value;
+
+      typeDraft('leftover');
+      toggleSettings();
+      openSettings({ focus: 'filters' });
+      expect(draftValue()).toBe('');
+
+      // Import clears an unsubmitted draft.
+      typeDraft('before-import');
+      const root2 = document.getElementById('eleven-settings-host')?.shadowRoot as ShadowRoot;
+      root2.querySelector<HTMLButtonElement>('[data-key="page|eleven"]')?.click();
+      const file = root2.querySelector<HTMLInputElement>('input[type="file"]');
+      Object.defineProperty(file, 'files', {
+        value: [
+          { text: async () => JSON.stringify({ app: 'eleven', settings: {}, words: ['ok'] }) },
+        ],
+      });
+      file?.dispatchEvent(new Event('change'));
+      await settled();
+      root2.querySelector<HTMLButtonElement>('[data-key="page|filters"]')?.click();
+      expect(draftValue()).toBe('');
+
+      // Reset clears an unsubmitted draft.
+      typeDraft('before-reset');
+      root2.querySelector<HTMLButtonElement>('[data-key="page|eleven"]')?.click();
+      root2.querySelector<HTMLButtonElement>('[data-key="reset"]')?.click();
+      root2.querySelector<HTMLButtonElement>('[data-key="reset"]')?.click();
+      root2.querySelector<HTMLButtonElement>('[data-key="page|filters"]')?.click();
+      expect(draftValue()).toBe('');
     } finally {
       if (document.getElementById('eleven-settings-host')) toggleSettings();
       vi.unstubAllGlobals();

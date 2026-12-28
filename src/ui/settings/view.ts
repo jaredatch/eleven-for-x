@@ -43,7 +43,7 @@ import { peopleRules } from './people.ts';
 import { previews } from './previews.ts';
 import { itemWorks, NOT_HERE, noneWork, shownSettings, shownState, works } from './support.ts';
 import css from './view.shadow.css';
-import { wordFilters } from './words.ts';
+import { clearWordDraft, wordFilters } from './words.ts';
 
 /**
  * Eleven's settings: a view over X's content, to the right of X's menu, laid out like X's own
@@ -108,6 +108,7 @@ function closeSettings() {
   host = undefined;
   controller = undefined;
   view = undefined;
+  clearWordDraft();
   delete document.documentElement.dataset.elevenSettings;
   menuCurrent(false);
 }
@@ -564,6 +565,7 @@ function backupRow(): HTMLElement {
     if (!picked) return;
     try {
       const imported = parseImport(await picked.text(), features);
+      clearWordDraft();
       updateSettings(() => imported.settings);
       updatePeople(() => imported.people);
       updateWords(() => imported.words);
@@ -690,6 +692,7 @@ function renderCustom(v: View, id: string, nested: boolean, parentOff: boolean):
             'data-key': 'reset',
             onclick: () => {
               if (v.resetArmed) {
+                clearWordDraft();
                 updateSettings(() => ({}));
                 updatePeople(() => ({}));
                 updateWords(() => []);

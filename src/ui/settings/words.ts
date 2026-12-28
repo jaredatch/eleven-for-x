@@ -7,8 +7,13 @@ import {
   validWord,
 } from '../../core/words.ts';
 
-/** Survives settings view redraws (e.g. async filter counts arriving while the reader types). */
+/** Survives redraws within one opening of the settings; cleared on close, import and reset. */
 let draft = '';
+
+/** Discards any unsubmitted draft in the word-filter field. */
+export function clearWordDraft() {
+  draft = '';
+}
 
 /**
  * The reader's word filters, under Word filters on the Filters page: add a word, phrase or
