@@ -126,10 +126,10 @@ export default defineFeature({
         const style = getComputedStyle(box);
         const side = Number.parseFloat(style.paddingRight) || 0;
         const top = Number.parseFloat(style.paddingTop) || 0;
+        // On a labelled new-client post, the hover link sits in the 28px strip at the top.
+        const minTop = box.dataset.elevenLabelled !== undefined ? 0 : top;
         if (event.clientX < edges.left + side || event.clientX > edges.right - side) return;
-        if (event.clientY < edges.top + top || event.clientY > edges.top + Math.max(28, top + 16)) {
-          return;
-        }
+        if (event.clientY < edges.top + minTop || event.clientY > edges.top + 28) return;
         const el = box.closest<HTMLElement>(page.post);
         const tweet = el ? getTweet(page.idOf(el) ?? '') : undefined;
         const reposter = el && tweet && reposterIn(el, tweet);
