@@ -5,6 +5,7 @@ import {
   CatchUpGate,
   extractBottomCursors,
   isFollowingTimeline,
+  isRepliesDetail,
   Pacer,
   surfaceOf,
 } from '../src/page/pace.ts';
@@ -60,6 +61,15 @@ describe('isFollowingTimeline', () => {
     expect(isFollowingTimeline('HomeTimeline')).toBe(false);
     expect(isFollowingTimeline('ListLatestTweetsTimeline')).toBe(false);
     expect(isFollowingTimeline(undefined)).toBe(false);
+  });
+});
+
+describe('isRepliesDetail', () => {
+  it('matches only the old-client TweetDetail operation', () => {
+    expect(isRepliesDetail('TweetDetail')).toBe(true);
+    expect(isRepliesDetail('TweetDetailQuery')).toBe(false);
+    expect(isRepliesDetail('HomeTimeline')).toBe(false);
+    expect(isRepliesDetail(undefined)).toBe(false);
   });
 });
 

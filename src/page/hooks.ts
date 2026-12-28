@@ -27,6 +27,7 @@ import {
   CatchUpGate,
   extractBottomCursors,
   isFollowingTimeline,
+  isRepliesDetail,
   Pacer,
   surfaceOf,
 } from './pace.ts';
@@ -64,6 +65,10 @@ export function installHooks(client: XClient) {
   /** Old client only for now: Catch-up doesn't run on X's new client yet. */
   const isOldFollowing = (url: string, operation: string | undefined) =>
     client === 'old' && !url.startsWith('https://api.x.com/') && isFollowingTimeline(operation);
+
+  /** Old client only for now: reply triage's "People you follow" view doesn't run on X's new client yet. */
+  const isOldReplies = (url: string, operation: string | undefined) =>
+    client === 'old' && !url.startsWith('https://api.x.com/') && isRepliesDetail(operation);
 
   function report(url: string, read: () => unknown, xhr?: XMLHttpRequest) {
     const operation = operationOf(url);
@@ -302,10 +307,11 @@ export function installHooks(client: XClient) {
     return { init: nextInit, body: rewritten, order: 'recent' };
   }
 
-  // Holding X's next-page requests (see pace.ts). Two independent reasons can hold a request:
-  // burst pacing (`pace`) and Catch-up's mark on Following (`catch-up`). Only requests for a page
-  // X itself pointed to as "next page down" are held; a request wanted by both reasons is held
-  // once with both recorded on it, and goes out unchanged once every reason holding it clears.
+  // Holding X's next-page requests (see pace.ts). Three independent reasons can hold a request:
+  // burst pacing (`pace`), Catch-up's mark on Following (`catch-up`), and reply triage's
+  // "People you follow" view (`reply-view`). Only requests for a page X itself pointed to as
+  // "next page down" are held; a request wanted by multiple reasons is held once with all of them
+  // recorded on it, and goes out unchanged once every reason holding it clears.
   const NAVIGATE_GRACE_MS = 100;
   interface HoldDecision {
     reasons: Set<HoldReason>;
@@ -335,6 +341,11 @@ export function installHooks(client: XClient) {
    * Catch-up feature. Defaults to false: if no confirmation has arrived, never hold for Catch-up.
    */
   let catchUpReading = false;
+  /**
+   * Whether reply triage's "People you follow" view is currently on for the post on screen, as
+   * reported by the feature. Defaults to false: the page script never guesses.
+   */
+  let replyView = false;
 
   function remember(target: Set<string>, cursors: string[]) {
     for (const cursor of cursors) target.add(cursor);
@@ -366,11 +377,6 @@ export function installHooks(client: XClient) {
     }
   }
 
-  function cursorOf(url: string, body: unknown): string | undefined {
-    const cursor = variablesOf(url, body)?.cursor;
-    return typeof cursor === 'string' ? cursor : undefined;
-  }
-
   /**
    * Order a HomeLatestTimeline request asks for (after adjustUrl/adjustBody). When the request
    * omits `enableRanking`, falls back to the order recorded for its cursor — never a global order.
@@ -398,11 +404,14 @@ export function installHooks(client: XClient) {
   }
 
   function currentHold(): HoldKind | undefined {
+    let replyViewHeld = false;
     let paceSurface: PacedSurface | undefined;
     for (const item of held) {
       if (item.reasons.has('catch-up')) return 'catch-up';
+      if (item.reasons.has('reply-view')) replyViewHeld = true;
       if (!paceSurface && item.reasons.has('pace') && item.surface) paceSurface = item.surface;
     }
+    if (replyViewHeld) return 'replies';
     return paceSurface;
   }
 
@@ -427,20 +436,32 @@ export function installHooks(client: XClient) {
   ): HoldDecision | undefined {
     try {
       const operation = operationOf(url);
-      const cursor = cursorOf(url, body);
+      const variables = variablesOf(url, body);
+      const cursor = typeof variables?.cursor === 'string' ? variables.cursor : undefined;
       if (!cursor) return undefined;
 
+      const route = parseRoute(location.pathname);
       const reasons = new Set<HoldReason>();
 
       if (
         isOldFollowing(url, operation) &&
         followingOrder === 'recent' &&
-        parseRoute(location.pathname).name === 'home' &&
+        route.name === 'home' &&
         catchUpReading &&
         catchUp.shouldHold() &&
         followingCursors.get(cursor) === 'recent'
       ) {
         reasons.add('catch-up');
+      }
+
+      if (
+        isOldReplies(url, operation) &&
+        replyView &&
+        route.name === 'status' &&
+        bottomCursors.has(cursor)
+      ) {
+        const focal = variables?.focalTweetId;
+        if (typeof focal !== 'string' || focal === route.id) reasons.add('reply-view');
       }
 
       const fromStore = suppliedSurface();
@@ -451,9 +472,9 @@ export function installHooks(client: XClient) {
         (bottomCursors.has(cursor) || Boolean(fromStore && store?.isBottom(cursor)))
       ) {
         const paceActive = hasReason('pace');
-        if (reasons.has('catch-up')) {
-          // Already waiting on Catch-up: check whether pacing also wants it without charging an
-          // unsent request against the burst window.
+        if (reasons.has('catch-up') || reasons.has('reply-view')) {
+          // Already waiting on Catch-up or the reply view: check whether burst pacing also wants
+          // it without charging an unsent request against the burst window.
           if (paceActive || pacer.wouldHold(Date.now())) reasons.add('pace');
         } else if (paceActive || !pacer.allow(Date.now())) {
           reasons.add('pace');
@@ -504,6 +525,9 @@ export function installHooks(client: XClient) {
         ready.push(item);
       }
     }
+    // When the reply view goes off and ordinary pacing isn't already holding anything, start
+    // ordinary pacing from a fresh window.
+    if (reason === 'reply-view' && !hasReason('pace')) pacer.reset();
     if (consume && releasedCatchUp) catchUp.pass();
     for (const item of ready) {
       try {
@@ -519,6 +543,7 @@ export function installHooks(client: XClient) {
     pacer.reset();
     catchUp.reset();
     catchUpReading = false;
+    replyView = false;
     const items = [...held];
     held.clear();
     for (const item of items) {
@@ -634,8 +659,14 @@ export function installHooks(client: XClient) {
   }
 
   receive<HoldReason | undefined>(events.paceRelease, (reason) => {
-    if (reason === 'pace' || reason === 'catch-up') releaseHeld(reason);
+    if (reason === 'pace' || reason === 'catch-up' || reason === 'reply-view') releaseHeld(reason);
     else releaseHeld();
+  });
+  receive<boolean>(events.replyView, (active) => {
+    const next = active === true;
+    if (next === replyView && !hasReason('reply-view')) return;
+    replyView = next;
+    if (!next) releaseHeld('reply-view');
   });
   receive<CatchUpMessage>(events.catchUp, (message) => {
     if ('reached' in message) {

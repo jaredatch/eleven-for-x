@@ -117,6 +117,26 @@ it('leaves new-client Following untouched when a Catch-up mark is sent', async (
   }
 });
 
+it('leaves new-client replies untouched when replyView is sent', async () => {
+  history.pushState(null, '', '/alice/status/42');
+  send(events.replyView, true);
+  try {
+    await load('TweetDetail', [tweet('5'), cursor]);
+    await load('TweetDetailQuery', [tweet('6'), cursor]);
+    network.mockClear();
+    await window.fetch(
+      `https://api.x.com/graphql/qid/TweetDetail?variables=${encodeURIComponent(JSON.stringify({ focalTweetId: '42', cursor: 'next' }))}`,
+    );
+    await window.fetch(
+      `https://api.x.com/graphql/qid/TweetDetailQuery?variables=${encodeURIComponent(JSON.stringify({ focalTweetId: '42', cursor: 'next' }))}`,
+    );
+    expect(network).toHaveBeenCalledTimes(2);
+  } finally {
+    send(events.replyView, false);
+    history.replaceState(null, '', '/');
+  }
+});
+
 describe('Following order on the new client', () => {
   const api = 'https://api.x.com/graphql/qid/HomeLatestTimelineQuery';
   const sameOrigin = 'https://x.com/i/api/graphql/qid/HomeLatestTimelineQuery';

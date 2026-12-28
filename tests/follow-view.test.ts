@@ -2,6 +2,7 @@
 // (including sharing the summary line with Hide mode), and non-support on X's new client.
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { events, receive } from '../src/core/bridge.ts';
 import { filtered, restore } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
 import {
@@ -836,6 +837,81 @@ describe('“People you follow” view on the old client', () => {
       expect(summaryLine()).toBeUndefined();
     } finally {
       style.remove();
+    }
+  });
+
+  it('reports replyView state to the page script on toggle, navigation, sub-route, and stop', async () => {
+    const scope = new AbortController();
+    const sentStates: boolean[] = [];
+    const asideWhenSent: Array<string | undefined> = [];
+
+    try {
+      const root = tweet();
+      const friend = tweet({ following: true, replyToId: root.id });
+      const stranger = tweet({ following: false, replyToId: root.id });
+      show(cellOf(root, true), cellOf(friend), cellOf(stranger));
+
+      receive<boolean>(
+        events.replyView,
+        (active) => {
+          sentStates.push(active);
+          asideWhenSent.push(elOf(stranger)?.dataset.elevenAside);
+        },
+        scope.signal,
+      );
+
+      const running = start(replyTriage, pathOf(root));
+      await settled();
+      // Nothing sent while the view has never been turned on.
+      expect(sentStates).toEqual([]);
+
+      // Turning the view on notifies the page script BEFORE hiding replies; turning it off
+      // restores replies before releasing the hold.
+      clickSummaryLine();
+      await settled();
+      expect(sentStates).toEqual([true]);
+      expect(asideWhenSent).toEqual([undefined]);
+      expect(elOf(stranger).dataset.elevenAside).toBe('reply-triage');
+
+      clickSummaryLine();
+      await settled();
+      expect(sentStates).toEqual([true, false]);
+      expect(asideWhenSent).toEqual([undefined, undefined]);
+      expect(elOf(stranger).dataset.elevenAside).toBeUndefined();
+
+      // Turning on again, then opening a photo on the same post re-sends true so the hold
+      // survives the page script's pathname reset.
+      clickSummaryLine();
+      await settled();
+      expect(sentStates).toEqual([true, false, true]);
+
+      running.go(`${pathOf(root)}/photo/1`);
+      await settled();
+      expect(sentStates).toEqual([true, false, true, true]);
+
+      // Navigating away from the post sends false.
+      running.go('/home');
+      await settled();
+      expect(sentStates).toEqual([true, false, true, true, false]);
+
+      // Returning and turning the view on, then stopping the feature sends false.
+      running.go(pathOf(root));
+      await settled();
+      clickSummaryLine();
+      await settled();
+      expect(sentStates).toEqual([true, false, true, true, false, true]);
+
+      running.stop();
+      expect(sentStates).toEqual([true, false, true, true, false, true, false]);
+
+      // Starting and stopping while the view is off never emits spurious messages.
+      sentStates.length = 0;
+      const idle = start(replyTriage, pathOf(root));
+      await settled();
+      idle.stop();
+      expect(sentStates).toEqual([]);
+    } finally {
+      scope.abort();
     }
   });
 });
