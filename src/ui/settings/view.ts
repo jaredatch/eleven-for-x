@@ -1289,7 +1289,19 @@ export function openSettings(options: { focus?: string; welcome?: boolean } = {}
       preview.close();
       const key = active?.dataset.key;
       detail.replaceChildren(...renderDetail(v));
-      if (key) root.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus();
+      if (key) {
+        const target = root.querySelector<HTMLElement>(
+          `[data-key="${CSS.escape(key)}"]:not(:disabled)`,
+        );
+        if (target) target.focus();
+        else if (key.startsWith('words|')) {
+          (
+            root.querySelector<HTMLElement>('[data-key="words|new"]:not(:disabled)') ?? frame
+          ).focus();
+        } else {
+          frame.focus();
+        }
+      }
     },
   };
   view = v;
