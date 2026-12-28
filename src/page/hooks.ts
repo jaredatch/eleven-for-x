@@ -47,13 +47,15 @@ export function installHooks(client: XClient) {
   // Old client only: if the reader picked Popular in X's own Following sort menu in this tab,
   // leave enableRanking untouched until they pick Recent again, change the setting, or close the tab.
   let followingPopularOverride = client === 'old' && readFollowingPopularOverride();
-  // Once Popular is picked on an existing timeline, Catch-up stands down until a fresh first page
-  // in Recent order arrives (even if the reader picks Recent again without X refetching).
+  // Once a Popular pick has been made on this page load, Catch-up stands down for the rest of the
+  // load (no in-page resume even if the reader picks Recent again without reloading: they get
+  // Recent posts with no divider or stop until their next page load).
   let catchUpStoodDown = followingPopularOverride;
   receive<PageConfigMessage>(events.config, ({ cached, ...next }) => {
     config = { ...defaultPageConfig, ...next };
     // Only clear a remembered pick from loaded settings: a missing localStorage cache sends the
-    // default (followingRecent: false) with `cached: true` before storage responds.
+    // default (followingRecent: false) with `cached: true` before storage responds. This also
+    // clears the pick when Eleven's master switch is off (switching Eleven off and on starts fresh).
     if (client === 'old' && !cached && !config.followingRecent) {
       followingPopularOverride = false;
       catchUpStoodDown = false;
@@ -616,7 +618,6 @@ export function installHooks(client: XClient) {
     pacer.reset();
     catchUp.reset();
     catchUpReading = false;
-    catchUpStoodDown = followingPopularOverride;
     replyView = false;
     const items = [...held];
     held.clear();
@@ -926,9 +927,6 @@ export function installHooks(client: XClient) {
       Boolean(url) &&
       isOldFollowing(url as string, operation) &&
       isFirstPageFollowing(url as string, adjusted);
-    if (firstPage && order === 'recent' && !followingPopularOverride) {
-      catchUpStoodDown = false;
-    }
     const decision = url ? holdDecision(url, adjusted, order) : undefined;
     if (decision) {
       holdXhr(this, decision, () => xhrSend.call(this, adjusted));

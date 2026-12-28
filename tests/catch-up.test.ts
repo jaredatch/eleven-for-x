@@ -1189,7 +1189,7 @@ describe.each(['old', 'new'] as const)(
     });
 
     if (client === 'old') {
-      it('stands down immediately on a Popular sort-menu pick until a fresh Recent first page arrives', async () => {
+      it('stands down for the rest of the page load on a Popular pick, even after picking Recent and receiving a Recent first page', async () => {
         const catchUpMessages: CatchUpMessage[] = [];
         const sub = new AbortController();
         receive<CatchUpMessage>(events.catchUp, (msg) => catchUpMessages.push(msg), sub.signal);
@@ -1200,9 +1200,8 @@ describe.each(['old', 'new'] as const)(
           const tNew = BOUNDARY + 120_000;
           const tOld = BOUNDARY - 60_000;
           const tLater = BOUNDARY + 240_000;
-          await chrome.storage.local.set({
-            catchUp: { seenUntil: BOUNDARY, lastRead: BOUNDARY },
-          });
+          const savedBefore = { seenUntil: BOUNDARY, lastRead: BOUNDARY };
+          await chrome.storage.local.set({ catchUp: savedBefore });
           addEntries([
             { time: tNew, ids: [idNew] },
             { time: tOld, ids: [idOld] },
@@ -1216,43 +1215,30 @@ describe.each(['old', 'new'] as const)(
           expect(pOld.dataset.elevenMarker).toContain('You’re caught up');
           expect(catchUpMessages).toContainEqual({ reading: true });
 
-          // Reader picks Popular in X's menu (no refetch yet): Catch-up stands down immediately.
+          // Reader picks Popular in X's menu: Catch-up stands down immediately.
           send(events.followingOverride, true);
           expect(catchUpMessages.at(-1)).toEqual({ reading: false });
           expect(pNew.dataset.elevenTime).toBeUndefined();
           expect(pOld.dataset.elevenMarker).toBeUndefined();
           expect(pOld.dataset.elevenSeen).toBeUndefined();
 
-          // Scrolling a newer post into view must NOT advance seenUntil while stood down.
+          // Scrolling a newer post into view must NOT advance the saved mark while stood down.
           intersect(pNew, 1, 300);
           await vi.advanceTimersByTimeAsync(2500);
-          expect(
-            ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number })
-              .seenUntil,
-          ).toBe(BOUNDARY);
+          expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
 
-          // Even after picking Recent without a fresh first page yet (and a cursor batch arriving),
-          // Catch-up stays stood down on the mixed timeline.
+          // Reader picks Recent again and a Recent first page arrives while ranked cells are still
+          // mounted: Catch-up stays off for the rest of this page load (no divider, no new marks).
           send(events.followingOverride, false);
-          onDataCb?.();
-          intersect(pLater, 1, 300);
-          await vi.advanceTimersByTimeAsync(2500);
-          expect(pOld.dataset.elevenMarker).toBeUndefined();
-          expect(
-            ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number })
-              .seenUntil,
-          ).toBe(BOUNDARY);
-
-          // Once a fresh first page in Recent order arrives, Catch-up resumes.
           send(events.followingFirstPage, 'recent');
-          expect(catchUpMessages.at(-1)).toEqual({ reading: true });
-          expect(pOld.dataset.elevenMarker).toContain('You’re caught up');
+          onDataCb?.();
+          expect(catchUpMessages.at(-1)).toEqual({ reading: false });
+          expect(pNew.dataset.elevenTime).toBeUndefined();
+          expect(pOld.dataset.elevenMarker).toBeUndefined();
+          expect(pOld.dataset.elevenSeen).toBeUndefined();
           intersect(pLater, 1, 300);
           await vi.advanceTimersByTimeAsync(2500);
-          expect(
-            ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number })
-              .seenUntil,
-          ).toBe(tLater);
+          expect((await chrome.storage.local.get('catchUp')).catchUp).toEqual(savedBefore);
         } finally {
           sub.abort();
         }

@@ -7,7 +7,7 @@ import {
 } from '../../core/bridge.ts';
 import { meet, setEarlyMarker } from '../../core/early.ts';
 import { defineFeature } from '../../core/feature.ts';
-import { entryTime, type FollowingOrder, followingOrder, getTweet } from '../../core/tweets.ts';
+import { entryTime, followingOrder, getTweet } from '../../core/tweets.ts';
 import { xPage } from '../../x/page.ts';
 import { newHomeTab, sel, selectedHomeTab } from '../../x/selectors.ts';
 
@@ -104,8 +104,9 @@ export default defineFeature({
     let visit = 0;
     let notifiedReached = false;
     let lastReading: boolean | undefined;
-    // Old client only: once the reader picks Popular in X's sort menu, Catch-up stands down right
-    // away (no stop, no new marks) until a fresh first page in Recent order arrives again.
+    // Old client only: once a Popular pick has been made on this page load, Catch-up stands down
+    // for the rest of the load (no in-page resume even if the reader picks Recent again without
+    // reloading: they get Recent posts with no divider until their next page load).
     let stoodDown = !isNew && readFollowingPopularOverride();
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     let checkQueued = false;
@@ -459,17 +460,8 @@ export default defineFeature({
       receive<boolean>(
         events.followingOverride,
         (active) => {
-          if (!active) return;
+          if (!active || stoodDown) return;
           stoodDown = true;
-          checkAll();
-        },
-        ctx.signal,
-      );
-      receive<FollowingOrder | undefined>(
-        events.followingFirstPage,
-        (order) => {
-          if (order !== 'recent' || !stoodDown) return;
-          stoodDown = false;
           checkAll();
         },
         ctx.signal,
