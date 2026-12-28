@@ -1,5 +1,4 @@
 import { registerJudge, release, releaseAll, treat } from '../../core/collapse.ts';
-import { watch } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import type { Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
@@ -90,10 +89,8 @@ export default defineFeature({
   run(ctx) {
     const page = xPage();
     let route: Route | undefined;
-    /** Active controller while at least one entry can match; undefined when the list is idle. */
-    let active: AbortController | undefined;
-    let allowed: (route: Route | undefined) => boolean = () => false;
-    let viewer: () => string | undefined = () => undefined;
+    /** Whether at least one entry can match; callbacks return at once while false. */
+    let active = false;
     let stopJudging = () => {};
 
     interface Cached {
@@ -156,6 +153,7 @@ export default defineFeature({
     };
 
     const check = (el: HTMLElement) => {
+      if (!active) return;
       const id = page.idOf(el);
       const hit = evaluate(id);
       if (!id || !hit) return releaseOwn(el);
@@ -169,45 +167,10 @@ export default defineFeature({
       for (const el of document.querySelectorAll<HTMLElement>(page.post)) check(el);
     };
 
-    const startActive = () => {
-      if (active || ctx.signal.aborted) return;
-      const controller = new AbortController();
-      active = controller;
-      const sub = {
-        signal: controller.signal,
-        watch: (selector: string, callback: (el: HTMLElement) => void) =>
-          watch(selector, callback, controller.signal),
-      };
-      allowed = filterable(sub, checkAll);
-      viewer = followViewer(sub, checkAll);
-      stopJudging =
-        ctx.options.filtered === 'label'
-          ? () => {}
-          : registerJudge('words', (id) => Boolean(evaluate(id)));
-      sub.watch(page.post, check);
-    };
-
-    const stopActive = (clear: boolean) => {
-      if (!active) return;
-      active.abort();
-      active = undefined;
-      allowed = () => false;
-      viewer = () => undefined;
-      stopJudging();
-      stopJudging = () => {};
-      cache.clear();
-      if (clear) releaseAll('words');
-    };
-
-    const sync = () => {
-      if (hasActiveWords()) {
-        if (!active) startActive();
-        else checkAll();
-      } else {
-        stopActive(true);
-      }
-    };
-
+    // Always register watchers and handlers at feature startup so registry order (before
+    // reply-triage) holds even if the list starts empty or is later cleared and refilled.
+    const allowed = filterable(ctx, checkAll);
+    const viewer = followViewer(ctx, checkAll);
     ctx.onRoute((next) => {
       route = next;
       if (active) checkAll();
@@ -215,12 +178,42 @@ export default defineFeature({
     ctx.onData(() => {
       if (active) checkAll();
     });
+    ctx.watch(page.post, check);
+    // Also watch focusedPost before reply-triage's own focusedPost checkAll, so a batch mounting
+    // the focused post and its replies together still gives words first claim on the replies.
+    ctx.watch(page.focusedPost, checkAll);
+
+    const setActive = (next: boolean) => {
+      if (next === active) return;
+      active = next;
+      if (active) {
+        if (ctx.options.filtered !== 'label') {
+          stopJudging = registerJudge('words', (id) => Boolean(evaluate(id)));
+        }
+        checkAll();
+      } else {
+        stopJudging();
+        stopJudging = () => {};
+        cache.clear();
+        releaseAll('words');
+      }
+    };
+
+    const sync = () => {
+      if (hasActiveWords()) {
+        if (!active) setActive(true);
+        else checkAll();
+      } else {
+        setActive(false);
+      }
+    };
+
     const stopWords = onWordsChanged(sync);
     sync();
 
     return () => {
       stopWords();
-      stopActive(true);
+      setActive(false);
     };
   },
 });
