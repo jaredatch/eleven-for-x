@@ -55,17 +55,23 @@ p {
   overflow: hidden;
 }
 
-.menu.list a {
+.menu.list a,
+.menu.list button {
   padding: 12px 16px;
+  border: 0;
+  background: none;
   color: var(--fg);
   font-weight: 700;
+  text-align: start;
   text-decoration: none;
   white-space: nowrap;
   transition: background-color 0.2s;
 }
 
 .menu.list a:hover,
-.menu.list a:focus-visible {
+.menu.list a:focus-visible,
+.menu.list button:hover,
+.menu.list button:focus-visible {
   background: var(--menu-hover);
   outline: none;
 }

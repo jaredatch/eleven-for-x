@@ -243,6 +243,17 @@ html.eleven [role="article"][data-eleven-labelled]::after {
   pointer-events: none;
 }
 
+/* Set aside by a view (core/collapse.ts): hidden without touching any filter's attributes
+   underneath, so leaving the view puts the post back as it was. */
+html.eleven [data-eleven-aside] > * {
+  display: none !important;
+}
+
+html.eleven [data-eleven-aside]::before,
+html.eleven [data-eleven-aside]::after {
+  display: none !important;
+}
+
 /* "Eleven" in X's left menu, after X's own items: the way into the settings (content/nav.ts
    handles the click). It is the menu's ::after, with its icon as ::before, so nothing is
    inserted into X's markup, and it is sized like X's items: 12px padding around a 26.25px

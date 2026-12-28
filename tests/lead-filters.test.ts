@@ -404,7 +404,7 @@ describe.each<XClient>(['old', 'new'])('Reply triage on the %s client', (which) 
     show(focusedRow(root), rowOf(unverified), rowOf(answer), rowOf(friend), rowOf(bot));
 
     start(bots, pathOf(root), { filtered: 'collapse' });
-    start(replyTriage, pathOf(root), { filtered: 'label' });
+    const triage = start(replyTriage, pathOf(root), { filtered: 'label', followView: false });
     await settled();
 
     expect([unverified, answer, friend, bot].map(state)).toEqual([
@@ -416,6 +416,14 @@ describe.each<XClient>(['old', 'new'])('Reply triage on the %s client', (which) 
     expect(elOf(friend).dataset.elevenHighlight).toBe('');
     expect(elOf(bot).dataset.elevenLabelled).toBeUndefined();
     expect(line()).toBeUndefined();
+    triage.stop();
+
+    if (which === 'old') {
+      // On the old client, followView is on by default and offers "People you follow · N" on Label.
+      start(replyTriage, pathOf(root), { filtered: 'label' });
+      await settled();
+      expect(line()).toBe('People you follow · 1');
+    }
   });
 });
 

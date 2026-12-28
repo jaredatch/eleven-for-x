@@ -6,8 +6,7 @@ html.eleven-reply-triage--highlight [role="article"][data-eleven-highlight] {
   background: rgba(29, 155, 240, 0.06);
 }
 
-/* Hide mode: "N replies hidden · show" under the focused post. Clicking it (the cell itself)
-   reveals them as collapsed lines. */
+/* One line under the focused post: "People you follow · N", "N replies hidden · show", or both. */
 html.eleven-reply-triage [data-eleven-summary]::after {
   content: attr(data-eleven-summary);
   display: block;
@@ -41,4 +40,12 @@ html.eleven-reply-triage [data-navigation-stop][data-eleven-summary]::after {
     Roboto,
     sans-serif
   );
+}
+
+/* While the "People you follow" view is on, mark the line with the same blue bar as the highlight
+   so the reader can see at a glance that only followed replies are showing. */
+html.eleven-reply-triage [data-eleven-summary][data-eleven-follow-view]::after {
+  box-shadow: inset 3px 0 0 rgb(29, 155, 240);
+  background: rgba(29, 155, 240, 0.06);
+  color: var(--eleven-menu-text);
 }
