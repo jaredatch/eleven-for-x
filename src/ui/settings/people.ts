@@ -24,6 +24,29 @@ export interface PeopleRulesState {
   repostsOn: boolean;
 }
 
+/** Four or more choices use a menu, matching `choiceControl` in settings/view.ts. */
+function menuControl<V extends string>(
+  key: string,
+  label: string,
+  choices: readonly { value: V; label: string }[],
+  value: V,
+  neutral: V,
+  pick: (value: V) => void,
+): HTMLSelectElement {
+  const select = h(
+    'select',
+    {
+      class: value === neutral ? 'select' : 'select act',
+      'aria-label': label,
+      'data-key': key,
+      onchange: () => pick(select.value as V),
+    },
+    ...choices.map((choice) => h('option', { value: choice.value }, choice.label)),
+  );
+  select.value = value;
+  return select;
+}
+
 /**
  * The reader's rules for single accounts (posts, reposts, quote posts), on the People page: the
  * one place a rule that hides someone's posts, reposts or quote posts can be changed or removed,
@@ -52,33 +75,29 @@ export function peopleRules(
         button.dataset.key = `person|${id}|posts|${postChoices[i]?.value}`;
       }
 
-      const reposts = segmented(
-        overrideChoices,
+      const reposts = menuControl(
+        `person|${id}|reposts`,
         `Reposts from @${handle}`,
+        overrideChoices,
+        person.reposts ?? 'default',
+        'default',
         (value) => {
           const rule: OverrideTreatment | undefined = value === 'default' ? undefined : value;
           updatePeople((people) => withPersonRule(people, id, handle, 'reposts', rule));
         },
-        'default',
       );
-      reposts.set(person.reposts ?? 'default');
-      for (const [i, button] of reposts.buttons.entries()) {
-        button.dataset.key = `person|${id}|reposts|${overrideChoices[i]?.value}`;
-      }
 
-      const quotes = segmented(
-        overrideChoices,
+      const quotes = menuControl(
+        `person|${id}|quotes`,
         `Quote posts from @${handle}`,
+        overrideChoices,
+        person.quotes ?? 'default',
+        'default',
         (value) => {
           const rule: OverrideTreatment | undefined = value === 'default' ? undefined : value;
           updatePeople((people) => withPersonRule(people, id, handle, 'quotes', rule));
         },
-        'default',
       );
-      quotes.set(person.quotes ?? 'default');
-      for (const [i, button] of quotes.buttons.entries()) {
-        button.dataset.key = `person|${id}|quotes|${overrideChoices[i]?.value}`;
-      }
 
       return h(
         'div',
@@ -110,13 +129,13 @@ export function peopleRules(
           'div',
           { class: state.repostsOn ? 'person-rule' : 'person-rule dim' },
           h('span', { class: 'rule-name' }, 'Reposts'),
-          reposts.el,
+          reposts,
         ),
         h(
           'div',
           { class: state.repostsOn ? 'person-rule' : 'person-rule dim' },
           h('span', { class: 'rule-name' }, 'Quote posts'),
-          quotes.el,
+          quotes,
         ),
       );
     }),
