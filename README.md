@@ -155,7 +155,7 @@ Hide the rows you never use in a post's ⋯ and Share menus, and drag the rest i
 
 If your feed is noisy, my first suggestion is the Following tab, newest first. The Home feed page has one button for it, "Catch up with people you follow", which turns on the three settings it takes: Open Home on Following, Recent order and Catch-up. For you stays a click away.
 
-- **Following order.** Popular (X's ranking) or Recent (newest first). X's by default.
+- **Following order.** Popular (X's ranking) or Recent (newest first). X's by default. Recent is a default, not a lock: pick Popular in X's own sort menu on the Following tab and you get Popular in that tab until you pick Recent again or close it. If the posts on screen were loaded newest first, a note offers to reload. While Eleven is keeping the feed newest first, X's menu shows its check on Recent. The menu part is on X's old version only for now.
 - **Open Home on Following.** Instead of For you. Off by default.
 - **Hide the For you tab.** Off by default.
 - **Replies to strangers.** X adds a reply to Home when someone you follow writes one, even when they're answering someone you don't follow. This collapses or hides those, along with the post being answered. Off by default.
