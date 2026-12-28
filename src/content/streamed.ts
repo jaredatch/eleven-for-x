@@ -1,6 +1,6 @@
-import { events, type PacedSurface, send } from '../core/bridge.ts';
+import { events, send } from '../core/bridge.ts';
 import type { FeatureContext } from '../core/feature.ts';
-import type { Route } from '../core/route.ts';
+import type { Route, RouteName } from '../core/route.ts';
 import { getTweet } from '../core/tweets.ts';
 import { xPage } from '../x/page.ts';
 import { filterable } from '../x/surface.ts';
@@ -17,17 +17,10 @@ import { filterable } from '../x/surface.ts';
 const ROUNDS = 16;
 const pause = (round: number) => Math.min(50 * 2 ** round, 1000);
 
-const surfaceOf = (route: Route | undefined): PacedSurface | undefined => {
-  if (!route) return undefined;
-  if (route.name === 'status') return 'replies';
-  if (route.name === 'search') return 'search';
-  return 'timeline';
-};
-
 /** Start this before the features, so that they find a post's facts there when it is added. */
 export function readStreamedPosts(
   ctx: Pick<FeatureContext, 'signal' | 'watch' | 'onRoute'>,
-  surfaces: ReadonlySet<PacedSurface>,
+  routes: ReadonlySet<RouteName>,
 ) {
   const page = xPage();
   let route: Route | undefined;
@@ -47,9 +40,8 @@ export function readStreamedPosts(
     return id && !getTweet(id) && !asked.has(id) ? id : undefined;
   };
   const look = () => {
-    // Only on surfaces a running feature inspects, and where posts are filterable.
-    const surface = surfaceOf(route);
-    if (ctx.signal.aborted || !surface || !surfaces.has(surface) || !allowed(route)) return;
+    // Only on routes a running feature inspects, and where posts are filterable.
+    if (ctx.signal.aborted || !route || !routes.has(route.name) || !allowed(route)) return;
     const focused = page.focused();
     const posts = [...document.querySelectorAll(page.post), ...(focused ? [focused] : [])];
     const ids = [...new Set(posts.map(unknown).filter((id) => id !== undefined))];
