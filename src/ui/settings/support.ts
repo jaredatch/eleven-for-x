@@ -26,6 +26,7 @@ const editorNeeds: Partial<Record<CustomId, readonly (readonly [string, string?]
   services: [['archive']],
   postMenu: [['post-menus']],
   shareMenu: [['post-menus']],
+  words: [['words']],
 };
 
 export function itemWorks(item: Item): boolean {

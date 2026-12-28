@@ -38,6 +38,7 @@ export interface Table {
 export type CustomId =
   | 'followingSetup'
   | 'review'
+  | 'words'
   | 'people'
   | 'services'
   | 'postMenu'
@@ -74,6 +75,8 @@ export interface StatusContext {
   rules: number;
   /** The reader's arrangement of the post menus. */
   menus: Menus;
+  /** How many active word filters there are. */
+  words?: number;
   version: string;
 }
 
@@ -305,12 +308,13 @@ export const pages: readonly Page[] = [
     group: 'Feed',
     title: 'Filters',
     intro: 'Posts Eleven marks, folds to one line or removes, and a list of what it caught.',
-    status: (s) => {
+    status: (s, { words }) => {
       const triage =
         count(s, 'reply-triage', TRIAGE) +
         (value(s, 'reply-triage', 'newAccounts') === 'off' ? 0 : 1);
       const filters = [
         on(s, 'bots') && 'Bots',
+        on(s, 'words') && (words ?? 0) > 0 && 'words',
         on(s, 'stray-replies') && 'replies to strangers',
         on(s, 'reposts') && value(s, 'reposts', 'reposts') !== 'show' && 'reposts',
         on(s, 'reposts') && value(s, 'reposts', 'quotes') !== 'show' && 'quotes',
@@ -330,6 +334,22 @@ export const pages: readonly Page[] = [
             option: 'filtered',
             off: 'Off',
             children: [row('bots', 'strictness')],
+          },
+        ],
+      },
+      {
+        title: 'Home, lists and replies',
+        items: [
+          {
+            feature: 'words',
+            children: [
+              row('words', 'filtered'),
+              {
+                custom: 'words',
+                label: 'Words and patterns',
+                keywords: 'mute filter regex pattern phrase',
+              },
+            ],
           },
         ],
       },

@@ -381,6 +381,36 @@ describe('on a post’s page of the new client', () => {
     expect(questions).toEqual([[PLAIN]]);
   });
 
+  it('labels a streamed reply when only Word filters is active and set to Label', async () => {
+    await chrome.storage.local.set({ words: ['hello'] });
+    mountReact(fake.router);
+    await open('new', `/op/status/${OP}`, {
+      features: {
+        bots: { on: false },
+        'reply-triage': { on: false },
+        words: { on: true, opts: { filtered: 'label' } },
+      },
+    });
+    fake.add('detail', [
+      entry(storeTweet(OP, { author: 'op' })),
+      entry(answer(PLAIN, { more: { details: { full_text: 'hello world' } } })),
+      entry(answer(VERIFIED, { verified: true, more: { details: { full_text: 'quiet post' } } })),
+    ]);
+    questions = [];
+    show(PLAIN, VERIFIED);
+    await beforePaint();
+
+    const plainEl = document.querySelector<HTMLElement>(`[data-href$="/status/${PLAIN}"]`);
+    expect(plainEl?.dataset.elevenLabelled).toBe('words');
+    expect(plainEl?.dataset.elevenLabel).toBe('matches “\u2068hello\u2069”');
+    expect(
+      document.querySelector<HTMLElement>(`[data-href$="/status/${VERIFIED}"]`)?.dataset
+        .elevenLabelled,
+    ).toBeUndefined();
+    (chrome.storage.local as unknown as { clear(): void }).clear();
+  });
+
+
   it('asks nothing about a post a response had', async () => {
     mountReact(fake.router);
     await open('new', `/op/status/${OP}`);

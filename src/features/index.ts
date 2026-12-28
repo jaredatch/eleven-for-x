@@ -23,6 +23,7 @@ import suggestions from './suggestions/index.ts';
 import timestamps from './timestamps/index.ts';
 import videoSpeed from './video-speed/index.ts';
 import why from './why/index.ts';
+import words from './words/index.ts';
 
 // The order features start in. Where each one sits in the settings is in ui/settings/pages.ts.
 export const features: readonly Feature[] = [
@@ -37,7 +38,9 @@ export const features: readonly Feature[] = [
   expand,
   // Before the other filters: a flagged account is the stronger reason to collapse a post.
   bots,
-  // After bots: the reader's own per-person rules win over automatic filters.
+  // Right after Bots, so the reader's own words win over Reply triage's reasons.
+  words,
+  // After bots and words: the reader's own per-person rules win over automatic filters.
   people,
   replyTriage,
   strayReplies,

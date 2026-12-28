@@ -660,6 +660,10 @@ export const previews: Readonly<Record<string, Preview>> = {
     caption: 'A collapsed post is one line. Click it to see the post.',
     draw: collapsedLine('@handle · flagged as spam · show'),
   },
+  words: {
+    caption: 'A matching post folds to one line naming what matched. Click it to see the post.',
+    draw: collapsedLine('@handle · matches “MRR” · show'),
+  },
   'stray-replies.replies': {
     caption: 'In Home, a stray reply and the post it answered fold to one line.',
     draw: collapsedLine('@handle replied to @other · show'),

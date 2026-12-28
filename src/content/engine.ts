@@ -33,7 +33,7 @@ import {
   type TweetMeta,
 } from '../core/tweets.ts';
 import { addUsers, type UserMeta } from '../core/users.ts';
-import { loadWords, onWordsChanged } from '../core/words.ts';
+import { hasActiveWords, loadWords, onWordsChanged } from '../core/words.ts';
 import { features } from '../features/index.ts';
 import { followClient, saveClient, type XClient } from '../x/client.ts';
 import { setXPage } from '../x/page.ts';

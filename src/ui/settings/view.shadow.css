@@ -1137,6 +1137,7 @@ kbd {
 }
 
 .filtered b {
+  overflow-wrap: anywhere;
   font-size: 13px;
   line-height: 16px;
 }
@@ -1275,6 +1276,71 @@ kbd {
 .service .link {
   flex: none;
   margin-left: 8px;
+}
+
+/* Word filters: input and Add, then one row per entry with a remove button. */
+.word-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.word-input {
+  flex: 1;
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+}
+
+.word-input:focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+
+.word-add .link {
+  flex: none;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.word {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.word.invalid {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+}
+
+.word-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.word-invalid {
+  flex: none;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* A narrow window: one pane at a time, the list first. */
