@@ -1081,6 +1081,69 @@ describe('Following sort menu on X’s old client', () => {
       vi.advanceTimersByTime(200);
       expect(toastStatus()).toBeUndefined();
       expect(onClick).not.toHaveBeenCalled();
+
+      // Dismiss handle closes only its own toast; a superseded toast's dismiss and retained button
+      // are both no-ops and never cancel the replacement toast's timer.
+      const firstAction = vi.fn();
+      const dismissFirst = toast('First', { label: 'Action', onClick: firstAction });
+      const retainedButton = toastButton();
+      expect(retainedButton).not.toBeNull();
+
+      const secondAction = vi.fn();
+      const dismissSecond = toast('Second', { label: 'Keep', onClick: secondAction });
+      dismissFirst();
+      retainedButton?.click();
+      expect(firstAction).not.toHaveBeenCalled();
+      expect(toastText()).toContain('Second');
+
+      // Replacement's own timer still runs normally.
+      vi.advanceTimersByTime(7999);
+      expect(toastStatus()?.classList.contains('leaving')).toBe(false);
+      vi.advanceTimersByTime(201);
+      expect(toastStatus()).toBeUndefined();
+      dismissSecond();
+    } finally {
+      document.body.style.backgroundColor = '';
+      vi.useRealTimers();
+    }
+  });
+
+  it('dismisses an already-shown Reload toast when picking Recent, leaving Home, or stopping', () => {
+    vi.useFakeTimers();
+    document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    try {
+      const watcher = startSortWatcher('/home');
+      const { rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+
+      // Show Reload toast, then pick Recent -> Reload toast disappears immediately.
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastButton()?.textContent).toBe('Reload');
+      rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      expect(toastStatus()).toBeUndefined();
+
+      // Show Reload toast, then leave Home -> Reload toast disappears immediately.
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastButton()?.textContent).toBe('Reload');
+      watcher.navigate('/notifications');
+      expect(toastStatus()).toBeUndefined();
+
+      // Show Reload toast, then stop the feature -> Reload toast disappears immediately.
+      watcher.navigate('/home');
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastButton()?.textContent).toBe('Reload');
+      watcher.stop();
+      expect(toastStatus()).toBeUndefined();
+
+      // If another feature replaced the Reload toast, stopping does not dismiss the newer toast.
+      const watcher2 = startSortWatcher('/home');
+      rows[0]?.dispatchEvent(watcher2.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      toast('Post copied as Markdown');
+      watcher2.stop();
+      expect(toastText()).toBe('Post copied as Markdown');
     } finally {
       document.body.style.backgroundColor = '';
       vi.useRealTimers();
@@ -1396,6 +1459,35 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
     const { boot: boot2 } = await import('../src/content/engine.ts');
     install2('old');
     await boot2();
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+
+    // Case 3: master switch off while saved sort is still Recent -> switching Eleven off clears the pick.
+    for (const fn of cleanups.splice(0)) fn();
+    XMLHttpRequest.prototype.open = originals.open;
+    XMLHttpRequest.prototype.send = originals.send;
+    XMLHttpRequest.prototype.abort = originals.abort;
+    window.fetch = originals.fetch;
+    history.pushState = originals.pushState;
+    history.replaceState = originals.replaceState;
+    trackListeners();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    cleanups.push(() => vi.unstubAllGlobals());
+    localStorage.clear();
+    sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+
+    vi.resetModules();
+    const { saveSettings: save3 } = await import('../src/core/settings.ts');
+    await save3({ disabled: true, features: { following: { opts: { sort: 'recent' } } } });
+    const { installHooks: install3 } = await import('../src/page/hooks.ts');
+    const { boot: boot3 } = await import('../src/content/engine.ts');
+    install3('old');
+    await boot3();
     expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
   });
 
