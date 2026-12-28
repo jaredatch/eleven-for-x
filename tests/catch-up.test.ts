@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type CatchUpMessage, events, receive } from '../src/core/bridge.ts';
+import { type CatchUpMessage, events, receive, send } from '../src/core/bridge.ts';
 import { clearAside, release, releaseAll, setAside, treat } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
 import { type FeatureContext, stateOn, supports } from '../src/core/feature.ts';
@@ -960,6 +960,7 @@ describe.each(['old', 'new'] as const)(
     const prefix = client === 'old' ? '3' : '4';
     const tid = (n: number) => `${prefix}${n}`;
     let observerCb: IntersectionObserverCallback | undefined;
+    let onDataCb: (() => void) | undefined;
     let cleanup: (() => void) | undefined;
 
     const mountPage = (ids: string[]) => {
@@ -991,7 +992,9 @@ describe.each(['old', 'new'] as const)(
         signal: controller.signal,
         watch: (selector, cb) => watch(selector, cb, controller.signal),
         onRoute: (cb) => cb({ name: 'home', path: '/home' }),
-        onData: () => {},
+        onData: (cb) => {
+          onDataCb = cb;
+        },
       });
       cleanup = () => {
         controller.abort();
@@ -1184,5 +1187,76 @@ describe.each(['old', 'new'] as const)(
       expect(pData.dataset.elevenTime).toBeUndefined();
       if (client === 'new') expect(pDom.dataset.elevenTime).toBeUndefined();
     });
+
+    if (client === 'old') {
+      it('stands down immediately on a Popular sort-menu pick until a fresh Recent first page arrives', async () => {
+        const catchUpMessages: CatchUpMessage[] = [];
+        const sub = new AbortController();
+        receive<CatchUpMessage>(events.catchUp, (msg) => catchUpMessages.push(msg), sub.signal);
+        try {
+          const idNew = tid(2301);
+          const idOld = tid(2302);
+          const idLater = tid(2303);
+          const tNew = BOUNDARY + 120_000;
+          const tOld = BOUNDARY - 60_000;
+          const tLater = BOUNDARY + 240_000;
+          await chrome.storage.local.set({
+            catchUp: { seenUntil: BOUNDARY, lastRead: BOUNDARY },
+          });
+          addEntries([
+            { time: tNew, ids: [idNew] },
+            { time: tOld, ids: [idOld] },
+            { time: tLater, ids: [idLater] },
+          ]);
+          const [pNew, pOld, pLater] = mountPage([idNew, idOld, idLater]);
+          if (!pNew || !pOld || !pLater) throw new Error('missing posts');
+
+          startClient();
+          await vi.advanceTimersByTimeAsync(0);
+          expect(pOld.dataset.elevenMarker).toContain('You’re caught up');
+          expect(catchUpMessages).toContainEqual({ reading: true });
+
+          // Reader picks Popular in X's menu (no refetch yet): Catch-up stands down immediately.
+          send(events.followingOverride, true);
+          expect(catchUpMessages.at(-1)).toEqual({ reading: false });
+          expect(pNew.dataset.elevenTime).toBeUndefined();
+          expect(pOld.dataset.elevenMarker).toBeUndefined();
+          expect(pOld.dataset.elevenSeen).toBeUndefined();
+
+          // Scrolling a newer post into view must NOT advance seenUntil while stood down.
+          intersect(pNew, 1, 300);
+          await vi.advanceTimersByTimeAsync(2500);
+          expect(
+            ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number })
+              .seenUntil,
+          ).toBe(BOUNDARY);
+
+          // Even after picking Recent without a fresh first page yet (and a cursor batch arriving),
+          // Catch-up stays stood down on the mixed timeline.
+          send(events.followingOverride, false);
+          onDataCb?.();
+          intersect(pLater, 1, 300);
+          await vi.advanceTimersByTimeAsync(2500);
+          expect(pOld.dataset.elevenMarker).toBeUndefined();
+          expect(
+            ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number })
+              .seenUntil,
+          ).toBe(BOUNDARY);
+
+          // Once a fresh first page in Recent order arrives, Catch-up resumes.
+          send(events.followingFirstPage, 'recent');
+          expect(catchUpMessages.at(-1)).toEqual({ reading: true });
+          expect(pOld.dataset.elevenMarker).toContain('You’re caught up');
+          intersect(pLater, 1, 300);
+          await vi.advanceTimersByTimeAsync(2500);
+          expect(
+            ((await chrome.storage.local.get('catchUp')).catchUp as { seenUntil: number })
+              .seenUntil,
+          ).toBe(tLater);
+        } finally {
+          sub.abort();
+        }
+      });
+    }
   },
 );

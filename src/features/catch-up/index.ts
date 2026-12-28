@@ -1,7 +1,13 @@
-import { type CatchUpMessage, events, send } from '../../core/bridge.ts';
+import {
+  type CatchUpMessage,
+  events,
+  readFollowingPopularOverride,
+  receive,
+  send,
+} from '../../core/bridge.ts';
 import { meet, setEarlyMarker } from '../../core/early.ts';
 import { defineFeature } from '../../core/feature.ts';
-import { entryTime, followingOrder, getTweet } from '../../core/tweets.ts';
+import { entryTime, type FollowingOrder, followingOrder, getTweet } from '../../core/tweets.ts';
 import { xPage } from '../../x/page.ts';
 import { newHomeTab, sel, selectedHomeTab } from '../../x/selectors.ts';
 
@@ -15,7 +21,7 @@ const onFollowingTab = () =>
     : selectedHomeTab() === FOLLOWING_TAB;
 
 /** Reading Following newest-first: the only order where "everything below here" is meaningful. */
-const reading = () => onFollowingTab() && followingOrder() === 'recent';
+const isFollowingRecent = () => onFollowingTab() && followingOrder() === 'recent';
 
 /** Eleven's settings view covers the feed while open, so nothing underneath counts as read. */
 const settingsOpen = () => 'elevenSettings' in document.documentElement.dataset;
@@ -98,8 +104,13 @@ export default defineFeature({
     let visit = 0;
     let notifiedReached = false;
     let lastReading: boolean | undefined;
+    // Old client only: once the reader picks Popular in X's sort menu, Catch-up stands down right
+    // away (no stop, no new marks) until a fresh first page in Recent order arrives again.
+    let stoodDown = !isNew && readFollowingPopularOverride();
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
     let checkQueued = false;
+
+    const reading = () => isFollowingRecent() && !stoodDown;
 
     const notifyPage = (message: CatchUpMessage) => {
       if (ctx.options.stop) send(events.catchUp, message);
@@ -444,6 +455,26 @@ export default defineFeature({
       checkAll();
     });
     ctx.onData(checkAll);
+    if (!isNew) {
+      receive<boolean>(
+        events.followingOverride,
+        (active) => {
+          if (!active) return;
+          stoodDown = true;
+          checkAll();
+        },
+        ctx.signal,
+      );
+      receive<FollowingOrder | undefined>(
+        events.followingFirstPage,
+        (order) => {
+          if (order !== 'recent' || !stoodDown) return;
+          stoodDown = false;
+          checkAll();
+        },
+        ctx.signal,
+      );
+    }
     if (isNew) {
       ctx.watch(newHomeTab(), (tab) => {
         tabObserver.observe(tab, {

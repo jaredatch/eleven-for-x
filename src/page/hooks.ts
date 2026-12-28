@@ -15,6 +15,7 @@ import {
   type MarkdownAsk,
   type PacedSurface,
   type PageConfig,
+  type PageConfigMessage,
   readFollowingPopularOverride,
   receive,
   send,
@@ -46,10 +47,16 @@ export function installHooks(client: XClient) {
   // Old client only: if the reader picked Popular in X's own Following sort menu in this tab,
   // leave enableRanking untouched until they pick Recent again, change the setting, or close the tab.
   let followingPopularOverride = client === 'old' && readFollowingPopularOverride();
-  receive<PageConfig>(events.config, (next) => {
+  // Once Popular is picked on an existing timeline, Catch-up stands down until a fresh first page
+  // in Recent order arrives (even if the reader picks Recent again without X refetching).
+  let catchUpStoodDown = followingPopularOverride;
+  receive<PageConfigMessage>(events.config, ({ cached, ...next }) => {
     config = { ...defaultPageConfig, ...next };
-    if (client === 'old' && !config.followingRecent) {
+    // Only clear a remembered pick from loaded settings: a missing localStorage cache sends the
+    // default (followingRecent: false) with `cached: true` before storage responds.
+    if (client === 'old' && !cached && !config.followingRecent) {
       followingPopularOverride = false;
+      catchUpStoodDown = false;
       writeFollowingPopularOverride(false);
     }
     // Settings changed: release pacing holds just as before, leaving any Catch-up hold intact.
@@ -59,6 +66,10 @@ export function installHooks(client: XClient) {
     if (client !== 'old') return;
     followingPopularOverride = active === true && config.followingRecent;
     writeFollowingPopularOverride(followingPopularOverride);
+    if (followingPopularOverride) {
+      catchUpStoodDown = true;
+      releaseHeld('catch-up', { consume: false });
+    }
   });
 
   // Posts in full, for "Copy as Markdown": kept here and written out when the reader asks.
@@ -110,7 +121,12 @@ export function installHooks(client: XClient) {
           const order = followingOrders.get(xhr);
           if (order === 'popular') {
             rememberFollowingCursors(cursors, 'popular');
-          } else if (order === 'recent' && parseRoute(location.pathname).name === 'home') {
+          } else if (
+            order === 'recent' &&
+            !followingPopularOverride &&
+            !catchUpStoodDown &&
+            parseRoute(location.pathname).name === 'home'
+          ) {
             rememberFollowingCursors(cursors, 'recent');
             // Promoted posts can carry old creation timestamps; never let an ad trigger the mark.
             const ads = new Set(tweets.filter((t) => t.promoted).map((t) => t.id));
@@ -407,10 +423,10 @@ export function installHooks(client: XClient) {
     return cursor ? followingCursors.get(cursor) : undefined;
   }
 
-  /** Whether a HomeLatestTimeline request is for the first page (no Bottom/Top cursor). */
+  /** Whether a HomeLatestTimeline request is a known first-page shape (parsed variables, no cursor). */
   function isFirstPageFollowing(url: string, body: unknown): boolean {
     const variables = variablesOf(url, body);
-    return !variables || typeof variables.cursor !== 'string' || variables.cursor === '';
+    return variables !== undefined && !('cursor' in variables && variables.cursor);
   }
 
   function notify(name: string, detail?: unknown) {
@@ -469,6 +485,8 @@ export function installHooks(client: XClient) {
       if (
         isOldFollowing(url, operation) &&
         followingOrder === 'recent' &&
+        !followingPopularOverride &&
+        !catchUpStoodDown &&
         route.name === 'home' &&
         catchUpReading &&
         catchUp.shouldHold() &&
@@ -598,6 +616,7 @@ export function installHooks(client: XClient) {
     pacer.reset();
     catchUp.reset();
     catchUpReading = false;
+    catchUpStoodDown = followingPopularOverride;
     replyView = false;
     const items = [...held];
     held.clear();
@@ -903,12 +922,19 @@ export function installHooks(client: XClient) {
     const order =
       url && isOldFollowing(url, operation) ? followingOrderOf(url, adjusted) : undefined;
     if (order) followingOrders.set(this, order);
+    const firstPage =
+      Boolean(url) &&
+      isOldFollowing(url as string, operation) &&
+      isFirstPageFollowing(url as string, adjusted);
+    if (firstPage && order === 'recent' && !followingPopularOverride) {
+      catchUpStoodDown = false;
+    }
     const decision = url ? holdDecision(url, adjusted, order) : undefined;
     if (decision) {
       holdXhr(this, decision, () => xhrSend.call(this, adjusted));
       return;
     }
-    if (url && isOldFollowing(url, operation) && isFirstPageFollowing(url, adjusted)) {
+    if (firstPage) {
       notify(events.followingFirstPage, order);
     }
     return xhrSend.call(this, adjusted);

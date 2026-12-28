@@ -38,6 +38,12 @@ export interface PageConfig {
   markdown: boolean;
 }
 
+/**
+ * Payload sent on `events.config`. `cached: true` marks the startup fallback sent before
+ * storage has loaded, so a missing cache cannot erase a tab-scoped override.
+ */
+export type PageConfigMessage = PageConfig & { cached?: true };
+
 export const defaultPageConfig: PageConfig = {
   followingRecent: false,
   repliesRanking: '',

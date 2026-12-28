@@ -283,7 +283,7 @@ describe.each([
     expect(running.size).toBe(0);
     const { cachedPageConfig, defaultPageConfig } = await import('../src/core/bridge.ts');
     expect(cachedPageConfig('new')).toEqual(defaultPageConfig);
-    expect(configs).toEqual([defaultPageConfig]);
+    expect(configs).toEqual([{ ...defaultPageConfig, cached: true }]);
   });
 
   it('runs what supports it, and says so for the popup', async () => {
