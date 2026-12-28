@@ -120,6 +120,8 @@ export default defineFeature({
   page: () => ({
     pace: hasPostRules() ? ['timeline', 'replies', 'search'] : [],
   }),
+  // Never a profile: a quieted account's own page shows its posts.
+  reads: () => (hasPostRules() ? ['home', 'list', 'search', 'status'] : []),
   note: filteredNote('people', ['post', 'posts']),
   run(ctx) {
     setPeopleOn(true);

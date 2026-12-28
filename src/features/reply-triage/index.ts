@@ -159,6 +159,9 @@ export default defineFeature({
         ? ['replies']
         : [],
   }),
+  // Only a post's own page, and only while something there is highlighted, labelled or folded.
+  reads: ({ highlight, unverified, newAccounts, fast, ratio, bot }) =>
+    highlight || unverified || newAccounts !== 'off' || fast || ratio || bot ? ['status'] : [],
   note: filteredNote('reply-triage', ['reply', 'replies']),
   run(ctx) {
     const page = xPage();

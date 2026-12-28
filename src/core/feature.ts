@@ -1,6 +1,6 @@
 import type { XClient } from '../x/client.ts';
 import type { PageConfig } from './bridge.ts';
-import type { Route } from './route.ts';
+import type { Route, RouteName } from './route.ts';
 import type { ResolvedFeature, Settings } from './settings.ts';
 
 interface BaseOption {
@@ -90,6 +90,12 @@ export interface Feature<O extends OptionSchema = OptionSchema> {
   note?(): Promise<string | undefined>;
   /** Settings for the page script (request tweaks, feature switches) while enabled. */
   page?(options: OptionValues<O>): Partial<PageConfig>;
+  /**
+   * The routes where this feature judges posts while enabled, so that on X's new client the posts
+   * X put in the page's HTML are looked up there and nowhere else (content/streamed.ts). Missing:
+   * wherever its `pace` says it can shorten a page.
+   */
+  reads?(options: OptionValues<O>): readonly RouteName[];
   /** Runs in the content script while enabled. Restarted when options change. */
   run?(ctx: FeatureContext<O>): void | (() => void);
 }

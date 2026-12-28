@@ -142,9 +142,10 @@ afterEach(async () => {
 });
 
 describe('Rules for one person — posts filtering', () => {
-  it('registers right after bots and before reposts and post-menus', () => {
+  it('registers right after bots and words, and before reposts and post-menus', () => {
     const ids = features.map((f) => f.id);
-    expect(ids.indexOf('people')).toBe(ids.indexOf('bots') + 1);
+    expect(ids.indexOf('words')).toBe(ids.indexOf('bots') + 1);
+    expect(ids.indexOf('people')).toBe(ids.indexOf('words') + 1);
     expect(ids.indexOf('people')).toBeLessThan(ids.indexOf('reposts'));
     expect(ids.indexOf('people')).toBeLessThan(ids.indexOf('post-menus'));
   });

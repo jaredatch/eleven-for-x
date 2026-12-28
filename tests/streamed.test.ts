@@ -411,7 +411,6 @@ describe('on a post’s page of the new client', () => {
     (chrome.storage.local as unknown as { clear(): void }).clear();
   });
 
-
   it('asks nothing about a post a response had', async () => {
     mountReact(fake.router);
     await open('new', `/op/status/${OP}`);
