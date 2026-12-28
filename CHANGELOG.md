@@ -13,6 +13,7 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ### Feed
 
+- **Following order**: with Recent chosen, picking Popular in X's own sort menu now wins in that tab until you pick Recent again or close it. Before, the pick did nothing and X's menu showed Popular while the feed was newest first. The check in X's menu now sits on the order you are getting. Not on X's new version yet.
 - **Catch up with people you follow**: one button at the top of the Home feed page that turns on Open Home on Following, Recent order and Catch-up together. For you stays a click away.
 - **Catch-up** can stop X from loading on past where you left off. Once the posts X has loaded reach your mark, older ones wait behind a "You're caught up · show older posts" button. X loads about a hundred posts at a time, so the button comes at the end of that batch. On with Catch-up unless you switch it off.
 
