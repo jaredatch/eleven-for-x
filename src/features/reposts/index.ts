@@ -50,6 +50,9 @@ export default defineFeature({
   page: ({ reposts, quotes }) => ({
     pace: reposts !== 'show' || quotes !== 'show' || hasRules() ? ['timeline'] : [],
   }),
+  // Home and lists only: a profile's Reposts tab is left as X shows it.
+  reads: ({ reposts, quotes }) =>
+    reposts !== 'show' || quotes !== 'show' || hasRules() ? ['home', 'list'] : [],
   note: filteredNote('reposts', ['repost or quote post', 'reposts and quote posts']),
   run(ctx) {
     setRepostsOn(true);

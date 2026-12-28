@@ -93,6 +93,8 @@ export default defineFeature({
   page: ({ filtered }) => ({
     pace: filtered === 'label' ? [] : ['replies', 'timeline', 'search'],
   }),
+  // Flagged accounts are judged wherever posts may be filtered, labelled or folded.
+  reads: () => ['home', 'list', 'profile', 'search', 'status'],
   async note() {
     const data = await chrome.storage.local.get(LISTS_KEY);
     if (!data[LISTS_KEY]) return 'The list hasn’t downloaded yet.';

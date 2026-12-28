@@ -85,6 +85,8 @@ export default defineFeature({
   page: ({ filtered }) => ({
     pace: filtered !== 'label' && hasActiveWords() ? ['timeline', 'replies'] : [],
   }),
+  // Also when set to Label, which declares no pacing.
+  reads: () => (hasActiveWords() ? ['home', 'list', 'status'] : []),
   note: filteredNote('words', ['post', 'posts']),
   run(ctx) {
     const page = xPage();

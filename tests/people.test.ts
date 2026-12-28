@@ -84,7 +84,10 @@ describe('validPeople', () => {
         quotes: 'show' as const,
       },
     };
-    const text = exportSettings({ settings: {}, people, archives: [], menus: {} }, '1.2.0');
+    const text = exportSettings(
+      { settings: {}, people, archives: [], menus: {}, words: [] },
+      '1.2.0',
+    );
     expect(parseImport(text, []).people).toEqual(people);
   });
 });

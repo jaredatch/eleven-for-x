@@ -3,6 +3,7 @@ import {
   cachedPageConfig,
   defaultPageConfig,
   events,
+  type PacedSurface,
   type PageConfig,
   pageConfigKey,
   receive,
@@ -33,7 +34,7 @@ import {
   type TweetMeta,
 } from '../core/tweets.ts';
 import { addUsers, type UserMeta } from '../core/users.ts';
-import { hasActiveWords, loadWords, onWordsChanged } from '../core/words.ts';
+import { loadWords, onWordsChanged } from '../core/words.ts';
 import { features } from '../features/index.ts';
 import { followClient, saveClient, type XClient } from '../x/client.ts';
 import { setXPage } from '../x/page.ts';
@@ -180,6 +181,13 @@ function stop(id: string) {
 let streamed: AbortController | undefined;
 let streamedKey = '';
 
+/** Where each paced surface's posts are: the routes a feature that only declares `pace` reads. */
+const pacedRoutes: Record<PacedSurface, readonly RouteName[]> = {
+  replies: ['status'],
+  search: ['search'],
+  timeline: ['home', 'list', 'profile'],
+};
+
 /** Routes whose streamed posts on X's new client a running feature will inspect. */
 function streamedRoutes(settings: Settings): RouteName[] {
   if (!settings.enabled) return [];
@@ -187,34 +195,11 @@ function streamedRoutes(settings: Settings): RouteName[] {
   for (const feature of features) {
     const state = settings.features[feature.id];
     if (!state?.on) continue;
-    if (feature.id === 'bots') {
-      for (const name of ['home', 'list', 'profile', 'search', 'status'] as const) routes.add(name);
-      continue;
-    }
-    if (feature.id === 'reply-triage') {
-      const { highlight, unverified, newAccounts, fast, ratio, bot } = state.options;
-      if (highlight || unverified || newAccounts !== 'off' || fast || ratio || bot) {
-        routes.add('status');
-      }
-      continue;
-    }
-    if (feature.id === 'reposts') {
-      const pace = feature.page?.(state.options as FeatureContext['options']).pace ?? [];
-      if (pace.length) {
-        routes.add('home');
-        routes.add('list');
-      }
-      continue;
-    }
-    for (const surface of feature.page?.(state.options as FeatureContext['options']).pace ?? []) {
-      if (surface === 'replies') routes.add('status');
-      else if (surface === 'search') routes.add('search');
-      else {
-        routes.add('home');
-        routes.add('list');
-        routes.add('profile');
-      }
-    }
+    const options = state.options as FeatureContext['options'];
+    const reads =
+      feature.reads?.(options) ??
+      (feature.page?.(options).pace ?? []).flatMap((surface) => pacedRoutes[surface]);
+    for (const name of reads) routes.add(name);
   }
   return [...routes].sort();
 }
