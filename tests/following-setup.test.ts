@@ -266,9 +266,10 @@ describe('Catch up with people you follow setup block', () => {
     expect($('.pending')).toBeNull();
   });
 
-  it('is drawn at rest and disabled on X’s new client, with "Not on X’s new version yet" said once for the page', async () => {
+  it('is drawn at rest and disabled on X’s new client, with "Not on X’s new version yet" said once when nothing on the page works', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
+    newClientOverrides = { following: undefined };
     // Even with all three set on the old client, it is drawn at rest on the new one.
     await openHome({
       features: {
@@ -285,6 +286,35 @@ describe('Catch up with people you follow setup block', () => {
     expect(notHereCount()).toBe(1);
     expect($('.dhead')?.textContent).toContain(NOT_HERE);
     expect(control('page|home')?.textContent).toContain(NOT_HERE);
+  });
+
+  it('stays disabled on X’s new client while Following works and Catch-up does not', async () => {
+    client = 'new';
+    root.dataset.elevenClient = 'new';
+    await openHome({
+      features: {
+        following: { opts: { open: true, sort: 'recent' } },
+        'catch-up': { on: true },
+      },
+    });
+
+    const block = firstBlock();
+    const button = control<HTMLButtonElement>('following-setup');
+    expect(block.querySelector('.row')?.classList.contains('na')).toBe(true);
+    expect(button?.disabled).toBe(true);
+    expect(notHereCount(block.textContent ?? '')).toBe(1);
+    expect($('.dhead')?.textContent).not.toContain(NOT_HERE);
+    expect(control('page|home')?.textContent).not.toContain(NOT_HERE);
+    expect(control('page|home')?.textContent).toContain('Following first · Recent order');
+    expect(control('page|home')?.textContent).not.toContain('Catch-up on');
+
+    // Following's three controls themselves work on the new client.
+    expect(control<HTMLInputElement>('following.open')?.disabled).toBe(false);
+    expect(control<HTMLInputElement>('following.open')?.checked).toBe(true);
+    expect(control<HTMLButtonElement>('following.sort|recent')?.disabled).toBe(false);
+    expect(control('following.sort|recent')?.getAttribute('aria-checked')).toBe('true');
+    expect(control<HTMLInputElement>('following.hideForYou')?.disabled).toBe(false);
+    expect(control<HTMLInputElement>('catch-up')?.disabled).toBe(true);
   });
 
   it('says "Not on X’s new version yet" on the row when another Home feature works on the new client', async () => {

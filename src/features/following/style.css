@@ -5,3 +5,15 @@ html.eleven-following--hide-for-you[data-eleven-route="home"]
   > div:first-child {
   display: none !important;
 }
+
+/* X's new client: hide the For you tab (and its wrapper, if it sits alone in one) without
+   touching Following or pinned lists beside it. */
+html[data-eleven-client="new"].eleven-following--hide-for-you[data-eleven-route="home"]
+  [role="tablist"]
+  > :has(> [role="tab"][data-pinned-timeline="for-you"]):not(
+    :has([role="tab"]:not([data-pinned-timeline="for-you"]))
+  ),
+html[data-eleven-client="new"].eleven-following--hide-for-you[data-eleven-route="home"]
+  [role="tab"][data-pinned-timeline="for-you"] {
+  display: none !important;
+}

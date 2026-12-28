@@ -4,9 +4,10 @@
 import type { FeatureContext } from '../core/feature.ts';
 import type { Route } from '../core/route.ts';
 import { xPage } from './page.ts';
+import { newHomeTab } from './selectors.ts';
 
 /** Home's own tabs on the new client. Pinned lists sit beside them, under names of their own. */
-const homeTab = '[role="tab"][data-pinned-timeline]';
+const homeTab = newHomeTab();
 const homeTimelines = ['for-you', 'following'];
 
 /**
