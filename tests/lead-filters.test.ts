@@ -771,6 +771,14 @@ describe.each<XClient>(['old', 'new'])('Reposts and quotes on the %s client', (w
     if (which === 'new') expect(click(600, 305)).toEqual([true, false]); // Above it.
     expect(click(600, 320, box.querySelector('a') as Element)).toEqual([true, false]);
     expect(click(600, 320)).toEqual([false, true]);
+    // With larger top padding on an unlabelled post, the 16px link still responds past 28px.
+    if (which === 'new') {
+      box.style.padding = '20px 16px';
+      expect(click(600, 332)).toEqual([false, true]);
+      expect(click(600, 340)).toEqual([true, false]);
+      box.style.padding = `${above}px 16px`;
+      expect(click(600, 320)).toEqual([false, true]);
+    }
     const menu = document
       .getElementById('eleven-menu-host')
       ?.shadowRoot?.querySelector<HTMLElement>('.menu');
@@ -990,19 +998,21 @@ describe('the styles of the lead filters', () => {
       'attr(data-eleven-label) " · " attr(data-eleven-reposts)',
     ]);
 
-    // Clicking the combined 28px strip at the top opens the reposts menu; below it does not.
+    // Clicking anywhere across the full-width 28px strip (including outer 16px) opens the menu.
     box.style.padding = '40px 16px 12px';
     box.getBoundingClientRect = () => ({ left: 100, right: 698, top: 300 }) as DOMRect;
     document.getElementById('eleven-menu-host')?.remove();
-    const hit = (clientY: number) => {
+    const hit = (clientX: number, clientY: number) => {
       document.getElementById('eleven-menu-host')?.remove();
       box.dispatchEvent(
-        new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 600, clientY }),
+        new MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY }),
       );
       return document.getElementById('eleven-menu-host') !== null;
     };
-    expect(hit(314)).toBe(true); // Inside the 28px strip at the top.
-    expect(hit(348)).toBe(false); // Below the strip.
+    expect(hit(104, 314)).toBe(true); // Outer left 16px of the 28px strip.
+    expect(hit(600, 314)).toBe(true); // Middle of the 28px strip.
+    expect(hit(694, 314)).toBe(true); // Outer right 16px of the 28px strip.
+    expect(hit(600, 348)).toBe(false); // Below the strip.
     document.getElementById('eleven-menu-host')?.remove();
   });
 
