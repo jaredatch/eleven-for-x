@@ -28,14 +28,6 @@ export function surfaceOf(operation: string | undefined): PacedSurface | undefin
 }
 
 /**
- * The Following timeline operation that Catch-up stops at the mark on. Old client only for now;
- * the new client's Following timeline isn't handled by Catch-up yet.
- */
-export function isFollowingTimeline(operation: string | undefined): boolean {
-  return operation === 'HomeLatestTimeline';
-}
-
-/**
  * The post-page replies operation that reply triage's "People you follow" view holds on. Old
  * client only for now, like the view itself.
  */
@@ -117,69 +109,5 @@ export class Pacer {
   /** Starts a fresh window: the reader asked for more, or moved to another page. */
   reset() {
     this.loads = [];
-  }
-}
-
-/**
- * Holds Following's next-page request once the loaded posts reach the reader's Catch-up mark
- * (`boundary`), at most once per visit to Home. Pure state; hooks.ts feeds it Following responses
- * and messages from the Catch-up feature.
- */
-export class CatchUpGate {
-  /** Timestamp of the mark for this visit to Home, or 0 when inactive. */
-  private boundary = 0;
-  /** Oldest entry time seen in Recent-order Following responses during this visit. */
-  private oldest = Number.POSITIVE_INFINITY;
-  /** Whether loaded Following posts have reached `boundary`. */
-  private reached = false;
-  /** The reader already asked for older posts during this visit: don't hold again. */
-  private passed = false;
-
-  /** Sets this visit's mark. `0` turns the stop off without forgetting loaded posts or `passed`. */
-  setMark(boundary: number) {
-    if (boundary <= 0) {
-      this.boundary = 0;
-      this.reached = false;
-      return;
-    }
-    this.boundary = boundary;
-    this.reached = !this.passed && this.oldest <= boundary;
-  }
-
-  /** Notes the entry times from a Recent-order Following response on Home. */
-  noteEntries(times: readonly number[]) {
-    for (const time of times) {
-      if (time < this.oldest) this.oldest = time;
-    }
-    if (this.boundary > 0 && !this.passed && this.oldest <= this.boundary) {
-      this.reached = true;
-    }
-  }
-
-  /**
-   * The content script saw a Following post at or older than the mark already on the page
-   * (e.g. X restored cached posts when returning to Home without re-fetching page 1).
-   */
-  markReached() {
-    if (this.boundary > 0 && !this.passed) this.reached = true;
-  }
-
-  /** Whether a Recent-order Following next-page request should wait at the mark right now. */
-  shouldHold(): boolean {
-    return this.boundary > 0 && this.reached && !this.passed;
-  }
-
-  /** The reader asked for older posts: let the rest of this Home visit load freely. */
-  pass() {
-    if (this.boundary > 0) this.passed = true;
-    this.reached = false;
-  }
-
-  /** Left the page: drop visit state so the next arrival on Home starts fresh. */
-  reset() {
-    this.boundary = 0;
-    this.oldest = Number.POSITIVE_INFINITY;
-    this.reached = false;
-    this.passed = false;
   }
 }

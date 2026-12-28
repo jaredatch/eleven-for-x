@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultServices } from '../src/core/archives.ts';
-import { defineFeature, type Feature } from '../src/core/feature.ts';
+import { present } from '../src/core/classes.ts';
+import { defineFeature, type Feature, settingsOn } from '../src/core/feature.ts';
 import {
   exportSettings,
   parseImport,
@@ -9,6 +10,7 @@ import {
   withFeatureOn,
   withOption,
 } from '../src/core/settings.ts';
+import catchUp from '../src/features/catch-up/index.ts';
 
 const demo = defineFeature({
   id: 'demo',
@@ -48,6 +50,24 @@ describe('resolve', () => {
       on: true,
       options: { flag: true, mode: 'a', width: 1000 },
     });
+  });
+
+  it('ignores a saved catch-up stop option without error and drops it on import', () => {
+    const baseline = resolve({ features: { 'catch-up': { on: true } } }, [catchUp]);
+    for (const stop of [true, false]) {
+      const stored = { features: { 'catch-up': { on: true, opts: { stop } } } };
+      const resolved = resolve(stored, [catchUp]);
+      expect(resolved).toEqual(baseline);
+      expect(settingsOn(resolved, [catchUp], 'old')).toEqual(baseline);
+      expect(settingsOn(resolved, [catchUp], 'new')).toEqual(baseline);
+      expect(present(resolved, [catchUp])).toEqual(present(baseline, [catchUp]));
+
+      const imported = parseImport(
+        JSON.stringify({ app: 'eleven', version: '1.2.0', settings: stored }),
+        [catchUp],
+      );
+      expect(imported.settings).toEqual({ features: { 'catch-up': { on: true } } });
+    }
   });
 });
 

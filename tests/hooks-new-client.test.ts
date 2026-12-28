@@ -106,24 +106,6 @@ it('reads a post that comes on its own', async () => {
   expect(tweets).toEqual(['3']);
 });
 
-it('leaves new-client Following untouched when a Catch-up mark is sent', async () => {
-  history.pushState(null, '', '/home');
-  send(events.catchUp, { boundary: Number.MAX_SAFE_INTEGER });
-  send(events.catchUp, { reading: true });
-  try {
-    await load('HomeLatestTimelineQuery', [tweet('4'), cursor]);
-    network.mockClear();
-    await window.fetch('https://api.x.com/graphql/qid/HomeLatestTimelineQuery', {
-      method: 'POST',
-      body: JSON.stringify({ variables: { cursor: 'next' }, queryId: 'qid' }),
-    });
-    expect(network).toHaveBeenCalledTimes(1);
-  } finally {
-    send(events.catchUp, { boundary: 0 });
-    history.replaceState(null, '', '/');
-  }
-});
-
 it('leaves new-client replies untouched when replyView is sent', async () => {
   history.pushState(null, '', '/alice/status/42');
   send(events.replyView, true);

@@ -9,14 +9,8 @@ import type { XClient } from '../x/client.ts';
 /** Feeds whose infinite scroll Eleven paces (see page/pace.ts). */
 export type PacedSurface = 'replies' | 'timeline' | 'search';
 
-/** What the pause pill shows: a paced surface or Catch-up's mark on Following. */
-export type HoldKind = PacedSurface | 'catch-up';
-
 /** Independent reasons a single next-page request can be held at the same time. */
-export type HoldReason = 'pace' | 'catch-up' | 'reply-view';
-
-/** Catch-up's updates to the page script (see features/catch-up and page/pace.ts). */
-export type CatchUpMessage = { boundary: number } | { reached: true } | { reading: boolean };
+export type HoldReason = 'pace' | 'reply-view';
 
 /** Settings the page script needs, mirrored to localStorage so it can read them synchronously. */
 export interface PageConfig {
@@ -115,7 +109,7 @@ export const events = {
   followingReloadNeeded: 'eleven:following-reload-needed',
   /** page → content: no detail; fired after pushState/replaceState */
   navigate: 'eleven:navigate',
-  /** page → content: HoldKind; X's next page is held until the reader asks for it */
+  /** page → content: PacedSurface; X's next page is held until the reader asks for it */
   paceHeld: 'eleven:pace-held',
   /**
    * content → page: string[], ids of posts on the page that no response had. What X's own store
@@ -126,8 +120,6 @@ export const events = {
   paceRelease: 'eleven:pace-release',
   /** page → content: no detail; nothing is held any more (released, or the reader moved on) */
   paceCleared: 'eleven:pace-cleared',
-  /** content → page: CatchUpMessage; the Catch-up mark for this visit to Home, or 0 when off */
-  catchUp: 'eleven:catch-up',
   /** content → page: boolean; whether reply triage’s “People you follow” view is on for this post */
   replyView: 'eleven:reply-view',
   /** content → page: MarkdownAsk; answered at once with `markdownAnswer` */
