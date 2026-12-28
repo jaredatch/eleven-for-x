@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type CatchUpMessage, events, receive } from '../src/core/bridge.ts';
 import type { FeatureContext } from '../src/core/feature.ts';
 import type { Route } from '../src/core/route.ts';
-import { addEntries, setFollowingOrder } from '../src/core/tweets.ts';
+import { addEntries, addTweets, setFollowingOrder } from '../src/core/tweets.ts';
 import catchUp from '../src/features/catch-up/index.ts';
 
 const settled = () => new Promise((resolve) => setTimeout(resolve));
@@ -103,12 +103,20 @@ describe('catch-up stop option', () => {
     start(true);
     await settled();
 
-    // Mark sent once on Home arrival, and DOM reach reported at most once (even with two seen posts).
-    expect(messages).toEqual([{ boundary: 1_700_000_000_000 }, { reached: true }]);
+    // Mark sent once on Home arrival, reading state reported, and DOM reach reported at most once.
+    expect(messages).toEqual([
+      { boundary: 1_700_000_000_000 },
+      { reading: true },
+      { reached: true },
+    ]);
 
-    // Additional data checks during the same visit do not re-send reached.
+    // Additional data checks during the same visit do not re-send reached or reading.
     dataCb?.();
-    expect(messages).toEqual([{ boundary: 1_700_000_000_000 }, { reached: true }]);
+    expect(messages).toEqual([
+      { boundary: 1_700_000_000_000 },
+      { reading: true },
+      { reached: true },
+    ]);
 
     // Leaving Home clears the mark.
     routeCb?.({ name: 'explore', path: '/explore' });
@@ -117,8 +125,11 @@ describe('catch-up stop option', () => {
     // Stopping also clears.
     routeCb?.({ name: 'home', path: '/home' });
     await settled();
-    expect(messages.at(-2)).toEqual({ boundary: 1_700_000_000_000 });
-    expect(messages.at(-1)).toEqual({ reached: true });
+    expect(messages.slice(-3)).toEqual([
+      { boundary: 1_700_000_000_000 },
+      { reading: true },
+      { reached: true },
+    ]);
 
     cleanup?.();
     cleanup = undefined;
@@ -143,5 +154,80 @@ describe('catch-up stop option', () => {
     start(false);
     await settled();
     expect(messages).toEqual([]);
+  });
+
+  it('reports reading changes when switching Home tabs or Following sort order', async () => {
+    await chrome.storage.local.set({
+      catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
+    });
+    mountFollowingPage(['701']);
+
+    start(true);
+    await settled();
+    expect(messages).toEqual([{ boundary: 1_700_000_000_000 }, { reading: true }]);
+
+    const tabs = document.querySelectorAll<HTMLElement>('[role="tab"]');
+    const [forYou, following] = [tabs[0], tabs[1]];
+    // Switch to For you tab.
+    forYou?.setAttribute('aria-selected', 'true');
+    following?.setAttribute('aria-selected', 'false');
+    await settled();
+    expect(messages.at(-1)).toEqual({ reading: false });
+
+    // Switch back to Following tab.
+    forYou?.setAttribute('aria-selected', 'false');
+    following?.setAttribute('aria-selected', 'true');
+    await settled();
+    expect(messages.at(-1)).toEqual({ reading: true });
+
+    // Switch Following to Popular order and back to Recent.
+    setFollowingOrder('popular');
+    dataCb?.();
+    expect(messages.at(-1)).toEqual({ reading: false });
+
+    setFollowingOrder('recent');
+    dataCb?.();
+    expect(messages.at(-1)).toEqual({ reading: true });
+  });
+
+  it('ignores promoted posts for reached, seen dimming, and the Catch-up divider', async () => {
+    await chrome.storage.local.set({
+      catchUp: { seenUntil: 1_700_000_000_000, lastRead: 1_700_000_000_000 },
+    });
+    // Real post 801 is new; promoted post 802 carries an old timestamp; real post 803 is old.
+    addTweets([
+      { id: '801', authorId: '1', handle: 'ada', text: 'new post' },
+      { id: '802', authorId: '2', handle: 'promo', text: 'ad', promoted: true },
+      { id: '803', authorId: '3', handle: 'bob', text: 'old post' },
+    ]);
+    addEntries([
+      { time: 1_700_000_060_000, ids: ['801'] },
+      { time: 1_699_999_000_000, ids: ['802'] },
+      { time: 1_699_999_800_000, ids: ['803'] },
+    ]);
+
+    // First mount only the new post and the old promoted post: must NOT trigger reached or divider.
+    mountFollowingPage(['801', '802']);
+    start(true);
+    await settled();
+
+    const cells1 = document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]');
+    expect(messages.some((m) => 'reached' in m)).toBe(false);
+    expect(cells1[1]?.dataset.elevenTime).toBeUndefined();
+    expect(cells1[1]?.dataset.elevenSeen).toBeUndefined();
+    expect(cells1[1]?.dataset.elevenMarker).toBeUndefined();
+
+    // Now mount a real seen post after the ad: divider walks past the ad and sits on 803, not 802.
+    cleanup?.();
+    cleanup = undefined;
+    messages = [];
+    mountFollowingPage(['801', '802', '803']);
+    start(true);
+    await settled();
+
+    const cells2 = document.querySelectorAll<HTMLElement>('[data-testid="cellInnerDiv"]');
+    expect(cells2[1]?.dataset.elevenMarker).toBeUndefined();
+    expect(cells2[2]?.dataset.elevenMarker).toMatch(/^You’re caught up/);
+    expect(messages.filter((m) => 'reached' in m)).toHaveLength(1);
   });
 });
