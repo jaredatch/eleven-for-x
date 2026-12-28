@@ -619,7 +619,7 @@ export function treat(
     return true;
   }
   release(el, owner);
-  if (restored.has(tweetId)) return false;
+  if (restored.has(tweetId) || (treatment === 'hide' && expanded.has(tweetId))) return false;
   if (under !== undefined) {
     if (restored.has(under) || expanded.has(under)) return false;
     strip(el); // Replaces any label from another feature.
