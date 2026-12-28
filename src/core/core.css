@@ -19,6 +19,12 @@
   initial-value: rgba(128, 128, 128, 0.06);
 }
 
+@property --eleven-label-bg {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(128, 128, 128, 0.06);
+}
+
 @property --eleven-secondary {
   syntax: "<color>";
   inherits: true;
@@ -51,8 +57,11 @@ html {
 html.eleven {
   /* A folded post's line on the new client: 10px, a 20px line of text, 10px, a 1px border. */
   --eleven-line-height: 41px;
+  /* A label strip above a post: 4px, a 19px line of text, 4px, a 1px border. */
+  --eleven-tag-height: 28px;
   --eleven-border: rgba(128, 128, 128, 0.25);
   --eleven-post-hover: rgba(128, 128, 128, 0.06);
+  --eleven-label-bg: rgba(128, 128, 128, 0.06);
   --eleven-secondary: rgb(113, 118, 123);
 }
 
@@ -65,6 +74,7 @@ html.eleven {
   html.eleven {
     --eleven-border: light-dark(rgb(239, 243, 244), rgb(47, 51, 54));
     --eleven-post-hover: light-dark(rgba(0, 0, 0, 0.03), rgba(255, 255, 255, 0.03));
+    --eleven-label-bg: light-dark(rgba(15, 20, 25, 0.04), rgba(231, 233, 234, 0.06));
     --eleven-secondary: light-dark(rgb(83, 100, 113), rgb(113, 118, 123));
   }
 }
@@ -164,6 +174,59 @@ html.eleven
    be out of sight before it has any of Eleven's attributes (early.ts). */
 html.eleven li[data-index]:has([role="article"]) {
   min-height: 1px;
+}
+
+/* Labelling (core/collapse.ts): the post stays whole, with a quiet strip above it naming the
+   filter's reason. On the old client it is the cell's ::before (yielding to Catch-up's marker
+   when both land on the same post). On the new client ::before is X's, so the post adds room in
+   padding-top (matched by early.ts before X measures a returning row) and ::after sits there and
+   yields to Reposts' hover link while the pointer is over a reposted post. */
+html.eleven [data-eleven-labelled]:not([role="article"], [data-eleven-marker])::before,
+html.eleven [role="article"][data-eleven-labelled]:not([data-eleven-reposts]:hover)::after {
+  content: attr(data-eleven-label);
+  display: block;
+  box-sizing: border-box;
+  height: var(--eleven-tag-height);
+  padding-block: 4px;
+  padding-inline: 72px 16px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--eleven-border);
+  box-shadow: inset 3px 0 0 var(--eleven-secondary);
+  background: var(--eleven-label-bg);
+  color: var(--eleven-secondary);
+  font:
+    13px / 19px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.eleven [role="article"][data-eleven-labelled] {
+  padding-top: calc(var(--spacing-vertical, 12px) + var(--eleven-tag-height));
+}
+
+html.eleven [role="article"][data-eleven-labelled]:not([data-eleven-reposts]:hover)::after {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  padding-inline: calc(var(--spacing-horizontal, 16px) + 48px) var(--spacing-horizontal, 16px);
+  border-bottom-color: var(--x-border-divider, var(--eleven-border));
+  box-shadow: inset 3px 0 0 var(--x-fg-secondary, var(--eleven-secondary));
+  color: var(--x-fg-secondary, var(--eleven-secondary));
+  font-family: var(
+    --font-chirp,
+    TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif
+  );
+  pointer-events: none;
 }
 
 /* "Eleven" in X's left menu, after X's own items: the way into the settings (content/nav.ts

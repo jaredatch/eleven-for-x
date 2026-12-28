@@ -72,6 +72,11 @@ div[data-eleven-reposts]:is(:not([data-eleven-collapsed]), [data-eleven-open]):h
   cursor: pointer;
 }
 
+/* A labelled post adds room above X's "reposted" line, so the hover link moves down with it. */
+html.eleven-reposts div[data-eleven-reposts][data-eleven-labelled]:hover::after {
+  top: calc(var(--spacing-vertical, 12px) + var(--eleven-tag-height));
+}
+
 /* X's line gives way to it here too, by an ellipsis Eleven has to add. */
 html.eleven-reposts div[data-eleven-reposts]:hover > article > [id$="-social"] {
   max-width: calc(100% - 232px);
