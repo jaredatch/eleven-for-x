@@ -1,4 +1,4 @@
-import { events, send } from '../core/bridge.ts';
+import { events, type PacedSurface, send } from '../core/bridge.ts';
 import type { FeatureContext } from '../core/feature.ts';
 import type { Route } from '../core/route.ts';
 import { getTweet } from '../core/tweets.ts';
@@ -17,8 +17,18 @@ import { filterable } from '../x/surface.ts';
 const ROUNDS = 16;
 const pause = (round: number) => Math.min(50 * 2 ** round, 1000);
 
+const surfaceOf = (route: Route | undefined): PacedSurface | undefined => {
+  if (!route) return undefined;
+  if (route.name === 'status') return 'replies';
+  if (route.name === 'search') return 'search';
+  return 'timeline';
+};
+
 /** Start this before the features, so that they find a post's facts there when it is added. */
-export function readStreamedPosts(ctx: Pick<FeatureContext, 'signal' | 'watch' | 'onRoute'>) {
+export function readStreamedPosts(
+  ctx: Pick<FeatureContext, 'signal' | 'watch' | 'onRoute'>,
+  surfaces: ReadonlySet<PacedSurface>,
+) {
   const page = xPage();
   let route: Route | undefined;
   /** Posts asked for since the reader came to this page: once their rounds are up, that's it. */
@@ -37,9 +47,9 @@ export function readStreamedPosts(ctx: Pick<FeatureContext, 'signal' | 'watch' |
     return id && !getTweet(id) && !asked.has(id) ? id : undefined;
   };
   const look = () => {
-    // Only where posts are filtered. X's requests for more are held there (page/pace.ts), and the
-    // page script holds them by their cursor too once it has supplied posts from the store.
-    if (ctx.signal.aborted || !allowed(route)) return;
+    // Only on surfaces a running feature inspects, and where posts are filterable.
+    const surface = surfaceOf(route);
+    if (ctx.signal.aborted || !surface || !surfaces.has(surface) || !allowed(route)) return;
     const focused = page.focused();
     const posts = [...document.querySelectorAll(page.post), ...(focused ? [focused] : [])];
     const ids = [...new Set(posts.map(unknown).filter((id) => id !== undefined))];

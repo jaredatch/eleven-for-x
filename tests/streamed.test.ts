@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { events } from '../src/core/bridge.ts';
 import { h } from '../src/core/dom.ts';
+import { LISTS_KEY } from '../src/core/lists.ts';
 import type { StoredSettings } from '../src/core/settings.ts';
 import { focusedPost, post, row, timeline } from './helpers/x-new.ts';
 import {
@@ -115,6 +116,7 @@ afterEach(() => {
   document.body.replaceChildren();
   for (const { name } of [...root.attributes]) root.removeAttribute(name);
   (chrome.storage.sync as unknown as { clear(): void }).clear();
+  (chrome.storage.local as unknown as { clear(): void }).clear();
   localStorage.clear();
 });
 
@@ -217,6 +219,132 @@ describe('on a post’s page of the new client', () => {
     expect(
       document.querySelector<HTMLElement>(`[data-href$="/status/${AD}"]`)?.dataset.elevenLabelled,
     ).toBeUndefined();
+  });
+
+  it('asks nothing when Reply triage has every rule and Highlight switched off', async () => {
+    mountReact(fake.router);
+    await open('new', `/op/status/${OP}`, {
+      features: {
+        bots: { on: false },
+        'reply-triage': {
+          on: true,
+          opts: {
+            highlight: false,
+            unverified: false,
+            newAccounts: 'off',
+            fast: false,
+            ratio: false,
+            bot: false,
+          },
+        },
+      },
+    });
+    show(PLAIN);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(questions).toEqual([]);
+  });
+
+  it('highlights a followed streamed reply on a post page when only Highlight is on', async () => {
+    const friend = at(8);
+    fake.add('detail', [
+      entry(storeTweet(OP, { author: 'op' })),
+      entry(
+        answer(friend, {
+          person: {
+            is_following: true,
+            relationship_perspectives: { following: true, followed_by: false },
+          },
+        }),
+      ),
+    ]);
+    mountReact(fake.router);
+    await open('new', `/op/status/${OP}`, {
+      features: {
+        bots: { on: false },
+        'reply-triage': {
+          on: true,
+          opts: {
+            highlight: true,
+            unverified: false,
+            newAccounts: 'off',
+            fast: false,
+            ratio: false,
+            bot: false,
+          },
+        },
+      },
+    });
+    questions = [];
+    show(friend);
+    await beforePaint();
+    expect(
+      document.querySelector<HTMLElement>(`[data-href$="/status/${friend}"]`)?.dataset
+        .elevenHighlight,
+    ).toBe('');
+  });
+
+  it.each([
+    ['/search', 'label'],
+    ['/home', 'label'],
+    ['/op/with_replies', 'label'],
+    ['/search', 'highlight-only'],
+    ['/home', 'highlight-only'],
+  ] as const)('asks nothing on %s when only Reply triage (%s) is on', async (path, mode) => {
+    mountReact(fake.router);
+    list.replaceChildren();
+    if (path === '/home') {
+      document.body.prepend(
+        h('button', {
+          role: 'tab',
+          'data-pinned-timeline': 'following',
+          'aria-selected': 'true',
+        }),
+      );
+    }
+    const opts: Record<string, boolean | string> =
+      mode === 'label'
+        ? { filtered: 'label' }
+        : {
+            highlight: true,
+            unverified: false,
+            newAccounts: 'off',
+            fast: false,
+            ratio: false,
+            bot: false,
+          };
+    await open('new', path, {
+      features: { bots: { on: false }, 'reply-triage': { on: true, opts } },
+    });
+    show(PLAIN);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(questions).toEqual([]);
+  });
+
+  it('reads streamed posts on search when Bots is set to Label', async () => {
+    const flagged = storeTweet(PLAIN, { author: 'bot1', person: { rest_id: '777' } });
+    fake.add('search', [entry(flagged)]);
+    await chrome.storage.local.set({
+      [LISTS_KEY]: {
+        version: 1,
+        updated: 'now',
+        lists: [{ source: 'https://example.com', reason: 'spam', strict: '777', rest: '' }],
+      },
+    });
+    mountReact(fake.router);
+    list.replaceChildren();
+    await open('new', '/search', {
+      features: {
+        bots: { on: true, opts: { filtered: 'label' } },
+        'reply-triage': { on: false },
+      },
+    });
+    questions = [];
+    show(PLAIN);
+    await beforePaint();
+    await vi.advanceTimersByTimeAsync(50);
+    const el = document.querySelector<HTMLElement>(`[data-href$="/status/${PLAIN}"]`);
+    expect(el?.dataset.elevenLabelled).toBe('bots');
+    expect(el?.dataset.elevenLabel).toBe('flagged as spam');
   });
 
   it('asks nothing about a post a response had', async () => {
