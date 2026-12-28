@@ -6,9 +6,12 @@
 // here can't break x.com.
 
 import {
+  type CatchUpMessage,
   cachedPageConfig,
   defaultPageConfig,
   events,
+  type HoldKind,
+  type HoldReason,
   type MarkdownAsk,
   type PacedSurface,
   type PageConfig,
@@ -20,7 +23,13 @@ import { parseRoute } from '../core/route.ts';
 import type { XClient } from '../x/client.ts';
 import { expandPosts } from './expand.ts';
 import { extractEntries, extractTweets, extractUsers, operationOf } from './extract.ts';
-import { extractBottomCursors, Pacer, surfaceOf } from './pace.ts';
+import {
+  CatchUpGate,
+  extractBottomCursors,
+  isFollowingTimeline,
+  Pacer,
+  surfaceOf,
+} from './pace.ts';
 import { extractPosts, PostStore } from './posts.ts';
 import { XStore } from './store.ts';
 
@@ -33,8 +42,9 @@ export function installHooks(client: XClient) {
   let config: PageConfig = cachedPageConfig(client);
   receive<PageConfig>(events.config, (next) => {
     config = { ...defaultPageConfig, ...next };
-    // Settings changed (perhaps pacing turned off): don't leave anything waiting on a pill.
-    releaseHeld();
+    // Pacing may have turned off for a surface: release only pace holds that no longer apply,
+    // leaving any Catch-up hold intact.
+    releaseUnpacedSurfaces();
   });
 
   // Posts in full, for "Copy as Markdown": kept here and written out when the reader asks.
@@ -52,7 +62,11 @@ export function installHooks(client: XClient) {
   // And these are timelines, whose entries say when and why a post is there.
   const TIMELINES = /Timeline(?:Query)?$|^SearchByRawQuery$/;
 
-  function report(url: string, read: () => unknown) {
+  /** Old client only for now: Catch-up doesn't run on X's new client yet. */
+  const isOldFollowing = (url: string, operation: string | undefined) =>
+    client === 'old' && !url.startsWith('https://api.x.com/') && isFollowingTimeline(operation);
+
+  function report(url: string, read: () => unknown, xhr?: XMLHttpRequest) {
     const operation = operationOf(url);
     if (!operation) return;
     try {
@@ -62,7 +76,7 @@ export function installHooks(client: XClient) {
       if (users.length) send(events.users, users);
       if (!TWEET_OPERATIONS.test(operation)) return;
       const cursors = extractBottomCursors(response);
-      if (surfaceOf(operation)) rememberCursors(cursors);
+      if (surfaceOf(operation)) remember(bottomCursors, cursors);
       // On the new client posts are only filtered where X's requests are paced (x/surface.ts), by
       // the page they are on. Should X rename one of those requests, its next pages couldn't be
       // held: its posts then go unread here (see `supplied` for the one other way in).
@@ -74,6 +88,20 @@ export function installHooks(client: XClient) {
       if (TIMELINES.test(operation)) {
         const entries = extractEntries(response);
         if (entries.length) send(events.entries, entries);
+        if (
+          isOldFollowing(url, operation) &&
+          xhr &&
+          followingOrders.get(xhr) === 'recent' &&
+          parseRoute(location.pathname).name === 'home'
+        ) {
+          remember(followingCursors, cursors);
+          // Promoted posts can carry old creation timestamps; never let an ad trigger the mark.
+          const ads = new Set(tweets.filter((t) => t.promoted).map((t) => t.id));
+          const times = entries
+            .filter((entry) => entry.ids.some((id) => !ads.has(id)))
+            .map((entry) => entry.time);
+          if (times.length) catchUp.noteEntries(times);
+        }
       }
     } catch (error) {
       console.warn('[eleven] could not read', operation, error);
@@ -162,36 +190,67 @@ export function installHooks(client: XClient) {
     }
   }
 
-  // Pacing X's infinite scroll (see pace.ts). Only requests for a page X itself pointed to as
-  // "next page down" are paced; held ones go out unchanged when the reader asks for more.
+  // Holding X's next-page requests (see pace.ts). Two independent reasons can hold a request:
+  // burst pacing (`pace`) and Catch-up's mark on Following (`catch-up`). Only requests for a page
+  // X itself pointed to as "next page down" are held; a request wanted by both reasons is held
+  // once with both recorded on it, and goes out unchanged once every reason holding it clears.
   const NAVIGATE_GRACE_MS = 100;
+  interface HoldDecision {
+    reasons: Set<HoldReason>;
+    surface?: PacedSurface;
+  }
   interface HeldRequest {
+    reasons: Set<HoldReason>;
+    surface?: PacedSurface;
     release: () => void;
     /** Gives X a short turn after navigation to abort the request before we send it anyway. */
     onNavigate?: () => void;
   }
   const pacer = new Pacer();
+  const catchUp = new CatchUpGate();
   const bottomCursors = new Set<string>();
+  /** Bottom cursors returned by Recent-order Following responses on Home (old client). */
+  const followingCursors = new Set<string>();
+  let lastFollowingOrder: 'recent' | 'popular' | undefined;
+  const followingOrders = new WeakMap<XMLHttpRequest, 'recent' | 'popular'>();
   const held = new Set<HeldRequest>();
+  const heldXhrs = new WeakMap<XMLHttpRequest, () => void>();
 
-  function rememberCursors(cursors: string[]) {
-    for (const cursor of cursors) bottomCursors.add(cursor);
-    for (const old of bottomCursors) {
-      if (bottomCursors.size <= 200) break;
-      bottomCursors.delete(old);
+  function remember(target: Set<string>, cursors: string[]) {
+    for (const cursor of cursors) target.add(cursor);
+    for (const old of target) {
+      if (target.size <= 200) break;
+      target.delete(old);
+    }
+  }
+
+  function variablesOf(url: string, body: unknown): Variables | undefined {
+    try {
+      const raw = new URL(url, location.href).searchParams.get('variables');
+      const variables = raw
+        ? JSON.parse(raw)
+        : typeof body === 'string'
+          ? JSON.parse(body)?.variables
+          : undefined;
+      return variables && typeof variables === 'object' ? (variables as Variables) : undefined;
+    } catch {
+      return undefined;
     }
   }
 
   function cursorOf(url: string, body: unknown): string | undefined {
-    try {
-      const raw = new URL(url, location.href).searchParams.get('variables');
-      const variables = (
-        raw ? JSON.parse(raw) : typeof body === 'string' ? JSON.parse(body)?.variables : undefined
-      ) as Variables | undefined;
-      return typeof variables?.cursor === 'string' ? variables.cursor : undefined;
-    } catch {
-      return undefined;
+    const cursor = variablesOf(url, body)?.cursor;
+    return typeof cursor === 'string' ? cursor : undefined;
+  }
+
+  /** Order a HomeLatestTimeline request asks for (after adjustUrl/adjustBody). */
+  function followingOrderOf(url: string, body: unknown): 'recent' | 'popular' | undefined {
+    const ranking = variablesOf(url, body)?.enableRanking;
+    if (typeof ranking === 'boolean') {
+      lastFollowingOrder = ranking ? 'popular' : 'recent';
+      return lastFollowingOrder;
     }
+    return lastFollowingOrder;
   }
 
   function notify(name: string, detail?: unknown) {
@@ -202,23 +261,75 @@ export function installHooks(client: XClient) {
     }
   }
 
+  function hasReason(reason: HoldReason): boolean {
+    for (const item of held) if (item.reasons.has(reason)) return true;
+    return false;
+  }
+
+  function currentHold(): HoldKind | undefined {
+    let paceSurface: PacedSurface | undefined;
+    for (const item of held) {
+      if (item.reasons.has('catch-up')) return 'catch-up';
+      if (!paceSurface && item.reasons.has('pace') && item.surface) paceSurface = item.surface;
+    }
+    return paceSurface;
+  }
+
+  let shownNotice: HoldKind | undefined;
+
+  function syncNotice() {
+    const next = currentHold();
+    if (next === shownNotice) return;
+    shownNotice = next;
+    if (next) notify(events.paceHeld, next);
+    else notify(events.paceCleared);
+  }
+
   /**
-   * Which surface to hold this request under, if X is scrolling itself to a new page faster than
-   * a reader would. Runs inside X's own `send` and `fetch`, so a failure here holds nothing.
+   * Whether this request should wait on the reader, and for which reason(s). Runs inside X's own
+   * `send` and `fetch`, so a failure here holds nothing.
    */
-  function holdSurface(url: string, body: unknown): PacedSurface | undefined {
+  function holdDecision(
+    url: string,
+    body: unknown,
+    followingOrder?: 'recent' | 'popular',
+  ): HoldDecision | undefined {
     try {
-      const fromStore = suppliedSurface();
-      const surface = surfaceOf(operationOf(url)) ?? fromStore;
-      if (!surface || !config.pace.includes(surface)) return undefined;
+      const operation = operationOf(url);
       const cursor = cursorOf(url, body);
       if (!cursor) return undefined;
-      // A first page that came with the HTML had its cursor there too. Only then is the store
-      // asked: looking there takes long enough to notice, and X polls with new cursors all day.
-      if (!bottomCursors.has(cursor) && !(fromStore && store?.isBottom(cursor))) return undefined;
-      if (held.size) return surface; // Already waiting on the reader; queue behind it.
-      if (pacer.allow(Date.now())) return undefined;
-      return surface;
+
+      const reasons = new Set<HoldReason>();
+
+      if (
+        isOldFollowing(url, operation) &&
+        followingOrder === 'recent' &&
+        parseRoute(location.pathname).name === 'home' &&
+        catchUp.shouldHold() &&
+        followingCursors.has(cursor)
+      ) {
+        reasons.add('catch-up');
+      }
+
+      const fromStore = suppliedSurface();
+      const surface = surfaceOf(operation) ?? fromStore;
+      if (
+        surface &&
+        config.pace.includes(surface) &&
+        (bottomCursors.has(cursor) || Boolean(fromStore && store?.isBottom(cursor)))
+      ) {
+        const paceActive = hasReason('pace');
+        if (reasons.has('catch-up')) {
+          // Already waiting on Catch-up: check whether pacing also wants it without charging an
+          // unsent request against the burst window.
+          if (paceActive || pacer.wouldHold(Date.now())) reasons.add('pace');
+        } else if (paceActive || !pacer.allow(Date.now())) {
+          reasons.add('pace');
+        }
+      }
+
+      if (!reasons.size) return undefined;
+      return { reasons, surface: reasons.has('pace') ? surface : undefined };
     } catch (error) {
       console.warn('[eleven] could not pace', url, error);
       return undefined;
@@ -231,34 +342,82 @@ export function installHooks(client: XClient) {
       : new DOMException('The operation was aborted.', 'AbortError');
   }
 
-  function enqueueHeld(surface: PacedSurface, item: HeldRequest) {
-    const first = held.size === 0;
-    held.add(item);
-    if (first) {
-      debug('Pace: holding', surface, 'until the reader asks for more');
-      notify(events.paceHeld, surface);
+  function enqueueHeld(
+    decision: HoldDecision,
+    item: Omit<HeldRequest, 'reasons' | 'surface'>,
+  ): HeldRequest {
+    const entry: HeldRequest = {
+      ...item,
+      reasons: new Set(decision.reasons),
+      surface: decision.surface,
+    };
+    held.add(entry);
+    const next = currentHold();
+    if (next && next !== shownNotice) {
+      debug('Pace: holding', next, 'until the reader asks for more');
     }
+    syncNotice();
+    return entry;
   }
 
-  function releaseHeld() {
-    pacer.reset();
-    const items = [...held];
-    held.clear();
-    for (const item of items) {
+  /**
+   * Releases `reason` (or all reasons when omitted) from held requests, sending any that no longer
+   * have a reason to wait. When the reader asks for older posts (`consume: true`), Catch-up stands
+   * down for the rest of this Home visit.
+   */
+  function releaseHeld(reason?: HoldReason, { consume = true } = {}) {
+    if (!reason || reason === 'pace') pacer.reset();
+    if ((!reason || reason === 'catch-up') && consume && hasReason('catch-up')) {
+      catchUp.pass();
+    }
+    const ready: HeldRequest[] = [];
+    for (const item of held) {
+      if (reason) item.reasons.delete(reason);
+      else item.reasons.clear();
+      if (item.reasons.size === 0) {
+        held.delete(item);
+        ready.push(item);
+      }
+    }
+    for (const item of ready) {
       try {
         item.release();
       } catch (error) {
         console.warn('[eleven] could not send held request', error);
       }
     }
-    if (items.length) notify(events.paceCleared);
+    syncNotice();
+  }
+
+  function releaseUnpacedSurfaces() {
+    pacer.reset();
+    const ready: HeldRequest[] = [];
+    for (const item of held) {
+      if (!item.reasons.has('pace')) continue;
+      if (item.surface && config.pace.includes(item.surface)) continue;
+      item.reasons.delete('pace');
+      if (item.reasons.size === 0) {
+        held.delete(item);
+        ready.push(item);
+      }
+    }
+    for (const item of ready) {
+      try {
+        item.release();
+      } catch (error) {
+        console.warn('[eleven] could not send held request', error);
+      }
+    }
+    syncNotice();
   }
 
   function releaseOnNavigate() {
     pacer.reset();
+    catchUp.reset();
     const items = [...held];
     held.clear();
     for (const item of items) {
+      item.reasons.clear();
       try {
         if (item.onNavigate) item.onNavigate();
         else item.release();
@@ -266,13 +425,51 @@ export function installHooks(client: XClient) {
         console.warn('[eleven] could not send held request', error);
       }
     }
-    if (items.length) notify(events.paceCleared);
+    syncNotice();
   }
 
-  function waitHeld(surface: PacedSurface, signal: AbortSignal | undefined): Promise<void> {
+  function holdXhr(xhr: XMLHttpRequest, decision: HoldDecision, sendFn: () => void) {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let entry: HeldRequest;
+
+    const cleanup = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (heldXhrs.get(xhr) === onAbort) heldXhrs.delete(xhr);
+    };
+
+    const release = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      sendFn();
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (held.delete(entry)) syncNotice();
+    };
+
+    entry = enqueueHeld(decision, {
+      release,
+      onNavigate: () => {
+        if (settled) return;
+        timer = setTimeout(release, NAVIGATE_GRACE_MS);
+      },
+    });
+    heldXhrs.set(xhr, onAbort);
+  }
+
+  function waitHeld(decision: HoldDecision, signal: AbortSignal | undefined): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let entry: HeldRequest;
 
       const cleanup = () => {
         if (timer !== undefined) {
@@ -295,22 +492,8 @@ export function installHooks(client: XClient) {
         if (settled) return;
         settled = true;
         cleanup();
-        if (held.delete(item) && held.size === 0) notify(events.paceCleared);
+        if (held.delete(entry)) syncNotice();
         reject(abortReason(signal as AbortSignal));
-      };
-
-      const item: HeldRequest = {
-        release,
-        onNavigate: signal
-          ? () => {
-              if (settled) return;
-              if (signal.aborted) {
-                onAbort();
-                return;
-              }
-              timer = setTimeout(release, NAVIGATE_GRACE_MS);
-            }
-          : undefined,
       };
 
       if (signal) {
@@ -322,11 +505,34 @@ export function installHooks(client: XClient) {
           return;
         }
       }
-      enqueueHeld(surface, item);
+      entry = enqueueHeld(decision, {
+        release,
+        onNavigate: signal
+          ? () => {
+              if (settled) return;
+              if (signal.aborted) {
+                onAbort();
+                return;
+              }
+              timer = setTimeout(release, NAVIGATE_GRACE_MS);
+            }
+          : undefined,
+      });
     });
   }
 
-  receive(events.paceRelease, releaseHeld);
+  receive<HoldReason | undefined>(events.paceRelease, (reason) => {
+    if (reason === 'pace' || reason === 'catch-up') releaseHeld(reason);
+    else releaseHeld();
+  });
+  receive<CatchUpMessage>(events.catchUp, (message) => {
+    if ('reached' in message) {
+      catchUp.markReached();
+      return;
+    }
+    catchUp.setMark(message.boundary);
+    if (message.boundary <= 0) releaseHeld('catch-up', { consume: false });
+  });
   for (const type of ['pointerdown', 'keydown'] as const) {
     document.addEventListener(
       type,
@@ -424,6 +630,7 @@ export function installHooks(client: XClient) {
   }
   const xhrOpen = XMLHttpRequest.prototype.open;
   const xhrSend = XMLHttpRequest.prototype.send;
+  const xhrAbort = XMLHttpRequest.prototype.abort;
 
   XMLHttpRequest.prototype.open = function (
     this: XMLHttpRequest,
@@ -431,6 +638,7 @@ export function installHooks(client: XClient) {
     url: string | URL,
     ...rest: unknown[]
   ) {
+    heldXhrs.get(this)?.();
     let target = String(url);
     if (target.includes('/graphql/')) {
       // Request rewriting is for the old client only; never rewrite api.x.com calls.
@@ -439,8 +647,10 @@ export function installHooks(client: XClient) {
       this.addEventListener('load', () => {
         // An error (a 429 when X rate-limits its own polling) isn't a response to read.
         if (this.status < 200 || this.status >= 300) return;
-        report(target, () =>
-          this.responseType === 'json' ? rawResponse(this) : JSON.parse(rawText(this)),
+        report(
+          target,
+          () => (this.responseType === 'json' ? rawResponse(this) : JSON.parse(rawText(this))),
+          this,
         );
       });
     }
@@ -455,12 +665,21 @@ export function installHooks(client: XClient) {
     const url = requestUrls.get(this);
     const adjusted =
       url && !url.startsWith('https://api.x.com/') ? (adjustBody(url, body) as typeof body) : body;
-    const surface = url ? holdSurface(url, adjusted) : undefined;
-    if (surface) {
-      enqueueHeld(surface, { release: () => xhrSend.call(this, adjusted) });
+    const operation = url ? operationOf(url) : undefined;
+    const order =
+      url && isOldFollowing(url, operation) ? followingOrderOf(url, adjusted) : undefined;
+    if (order) followingOrders.set(this, order);
+    const decision = url ? holdDecision(url, adjusted, order) : undefined;
+    if (decision) {
+      holdXhr(this, decision, () => xhrSend.call(this, adjusted));
       return;
     }
     return xhrSend.call(this, adjusted);
+  };
+
+  XMLHttpRequest.prototype.abort = function (this: XMLHttpRequest) {
+    heldXhrs.get(this)?.();
+    return xhrAbort.call(this);
   };
 
   // fetch: used by X's new client (https://api.x.com/graphql/<id>/<op>). Requests and init
@@ -469,7 +688,7 @@ export function installHooks(client: XClient) {
   window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
     let url = '';
     let signal: AbortSignal | undefined;
-    let surface: PacedSurface | undefined;
+    let decision: HoldDecision | undefined;
     try {
       url = String(input instanceof Request ? input.url : input);
       if (url.includes('/graphql/')) {
@@ -479,13 +698,13 @@ export function installHooks(client: XClient) {
             : input instanceof Request
               ? input.signal
               : undefined;
-        if (!signal?.aborted) surface = holdSurface(url, init?.body);
+        if (!signal?.aborted) decision = holdDecision(url, init?.body);
       }
     } catch (error) {
       console.warn('[eleven] could not inspect fetch', error);
     }
-    if (surface) {
-      await waitHeld(surface, signal);
+    if (decision) {
+      await waitHeld(decision, signal);
       if (signal?.aborted) throw abortReason(signal);
     }
     const response = await originalFetch.call(this, input, init);
@@ -510,8 +729,9 @@ export function installHooks(client: XClient) {
     const original = history[method];
     history[method] = function (this: History, ...args: Parameters<History['pushState']>) {
       const result = original.apply(this, args);
-      send(events.navigate);
+      // Reset the old page's holds and visit state before the content script reacts to the new one.
       maybeNavigated();
+      send(events.navigate);
       return result;
     };
   }

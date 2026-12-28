@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { startPacePill } from '../src/content/pace.ts';
 import { events, receive, send } from '../src/core/bridge.ts';
-import { extractBottomCursors, Pacer, surfaceOf } from '../src/page/pace.ts';
+import {
+  CatchUpGate,
+  extractBottomCursors,
+  isFollowingTimeline,
+  Pacer,
+  surfaceOf,
+} from '../src/page/pace.ts';
 
 const options = { limit: 3, windowMs: 10_000, graceMs: 1_000 };
 
@@ -31,6 +37,68 @@ describe('Pacer', () => {
     for (const t of [0, 100, 200]) pacer.allow(t);
     pacer.reset();
     expect(pacer.allow(300)).toBe(true);
+  });
+
+  it('checks whether a load would be held without counting it', () => {
+    const pacer = new Pacer(options);
+    for (const t of [0, 100]) pacer.allow(t);
+    expect(pacer.wouldHold(200)).toBe(false);
+    expect(pacer.wouldHold(250)).toBe(false);
+    // Still room for the third load, because wouldHold didn't count.
+    expect(pacer.allow(300)).toBe(true);
+    expect(pacer.wouldHold(400)).toBe(true);
+    pacer.action(450);
+    expect(pacer.wouldHold(500)).toBe(false);
+    expect(pacer.wouldHold(1_500)).toBe(true);
+  });
+});
+
+describe('isFollowingTimeline', () => {
+  it('matches only the old-client Following timeline operation', () => {
+    expect(isFollowingTimeline('HomeLatestTimeline')).toBe(true);
+    expect(isFollowingTimeline('HomeLatestTimelineQuery')).toBe(false);
+    expect(isFollowingTimeline('HomeTimeline')).toBe(false);
+    expect(isFollowingTimeline('ListLatestTweetsTimeline')).toBe(false);
+    expect(isFollowingTimeline(undefined)).toBe(false);
+  });
+});
+
+describe('CatchUpGate', () => {
+  it('holds only once loaded posts reach a non-zero mark, and stands down after pass', () => {
+    const gate = new CatchUpGate();
+    gate.noteEntries([900, 800]);
+    expect(gate.shouldHold()).toBe(false); // No mark yet (first visit).
+
+    gate.setMark(1000);
+    // Entries already loaded on this visit reached the mark before storage loaded.
+    expect(gate.shouldHold()).toBe(true);
+
+    gate.pass();
+    expect(gate.shouldHold()).toBe(false);
+    gate.noteEntries([700, 600]);
+    gate.markReached();
+    expect(gate.shouldHold()).toBe(false);
+
+    gate.reset();
+    gate.setMark(1000);
+    expect(gate.shouldHold()).toBe(false);
+    gate.noteEntries([1500, 1200]);
+    expect(gate.shouldHold()).toBe(false);
+    gate.noteEntries([1000]);
+    expect(gate.shouldHold()).toBe(true);
+  });
+
+  it('disarms on setMark(0) without forgetting posts loaded on this visit', () => {
+    const gate = new CatchUpGate();
+    gate.setMark(1000);
+    gate.noteEntries([800]);
+    expect(gate.shouldHold()).toBe(true);
+
+    gate.setMark(0);
+    expect(gate.shouldHold()).toBe(false);
+
+    gate.setMark(1000);
+    expect(gate.shouldHold()).toBe(true);
   });
 });
 
@@ -146,6 +214,28 @@ describe('startPacePill', () => {
       ?.shadowRoot?.querySelector('button') as HTMLButtonElement | null;
     expect(button?.textContent).toBe('Show more posts');
     button?.click();
+    expect(document.getElementById('eleven-pace-host')).toBeNull();
+    expect(released).toBe(1);
+  });
+
+  it('shows the Catch-up wording and updates cleanly when the hold reason changes', () => {
+    startPacePill(scope.signal);
+    let released = 0;
+    receive(events.paceRelease, () => released++, scope.signal);
+
+    send(events.paceHeld, 'catch-up');
+    const button = () =>
+      document
+        .getElementById('eleven-pace-host')
+        ?.shadowRoot?.querySelector('button') as HTMLButtonElement | null;
+    expect(button()?.textContent).toBe('You’re caught up · show older posts');
+
+    // Catch-up cleared while burst pacing still holds: pill updates in place.
+    send(events.paceHeld, 'timeline');
+    expect(button()?.textContent).toBe('Show more posts');
+
+    send(events.paceHeld, 'catch-up');
+    button()?.click();
     expect(document.getElementById('eleven-pace-host')).toBeNull();
     expect(released).toBe(1);
   });
