@@ -7,15 +7,24 @@ import {
   cachedPageConfig,
   defaultPageConfig,
   events,
+  FOLLOWING_POPULAR_KEY,
   PAGE_CONFIG_KEY,
   pageConfigKey,
+  receive,
+  send,
 } from '../src/core/bridge.ts';
 import { present } from '../src/core/classes.ts';
-import { h } from '../src/core/dom.ts';
+import { h, svg, watch } from '../src/core/dom.ts';
 import { type FeatureContext, settingsOn, supports } from '../src/core/feature.ts';
 import { parseRoute, type Route } from '../src/core/route.ts';
 import { resolve } from '../src/core/settings.ts';
+import { setFollowingOrder } from '../src/core/tweets.ts';
 import following from '../src/features/following/index.ts';
+import {
+  matchSortMenu,
+  POPULAR_TOAST_DELAY_MS,
+  watchSortMenu,
+} from '../src/features/following/sort-menu.ts';
 import { features } from '../src/features/index.ts';
 import { setXPage } from '../src/x/page.ts';
 
@@ -73,7 +82,7 @@ function startFeature(
   const ctx: FeatureContext<NonNullable<typeof following.options>> = {
     options,
     signal: controller.signal,
-    watch: () => {},
+    watch: (selector, cb) => watch(selector, cb, controller.signal),
     onRoute: (cb) => {
       routeListeners.add(cb);
       cb(current);
@@ -102,6 +111,8 @@ beforeEach(() => {
   document.body.replaceChildren();
   for (const { name } of [...root.attributes]) root.removeAttribute(name);
   localStorage.clear();
+  sessionStorage.clear();
+  setFollowingOrder('recent');
   setXPage('old');
   history.replaceState(null, '', '/');
 });
@@ -112,6 +123,7 @@ afterEach(() => {
   document.body.replaceChildren();
   for (const { name } of [...root.attributes]) root.removeAttribute(name);
   localStorage.clear();
+  sessionStorage.clear();
   history.replaceState(null, '', '/');
 });
 
@@ -449,7 +461,9 @@ describe('hide the For you tab CSS', () => {
     style.textContent = css;
     document.head.append(style);
     rules = [...(style.sheet?.cssRules ?? [])].filter(
-      (rule): rule is CSSStyleRule => rule.type === 1,
+      (rule): rule is CSSStyleRule =>
+        rule.type === 1 &&
+        (rule as CSSStyleRule).selectorText.includes('eleven-following--hide-for-you'),
     );
     expect(rules.length).toBeGreaterThanOrEqual(2);
     for (const rule of rules) {
@@ -547,6 +561,338 @@ describe('hide the For you tab CSS', () => {
 
     expect(isHidden(tabs[0]?.parentElement as Element)).toBe(true);
     expect(isHidden(tabs[1]?.parentElement as Element)).toBe(false);
+  });
+});
+
+describe('Following sort menu on X’s old client', () => {
+  const checkSvg = () =>
+    svg(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>',
+    );
+
+  function mountOldHomeWithSortMenu(
+    opts: {
+      selectedIndex?: number;
+      expanded?: boolean;
+      hasPopup?: boolean;
+      asLinks?: boolean;
+      checkedRow?: 0 | 1 | 'none' | 'both';
+      rowCount?: number;
+      insideLayers?: boolean;
+    } = {},
+  ) {
+    const {
+      selectedIndex = 1,
+      expanded = true,
+      hasPopup = true,
+      asLinks = false,
+      checkedRow = 0,
+      rowCount = 2,
+      insideLayers = true,
+    } = opts;
+    const { col, tabs } = oldClientTabs(selectedIndex, asLinks);
+    const followingTab = tabs[1];
+    if (followingTab && hasPopup) {
+      followingTab.setAttribute('aria-haspopup', 'menu');
+      followingTab.setAttribute('aria-expanded', String(expanded));
+      followingTab.append(checkSvg());
+    }
+    const rows = Array.from({ length: rowCount }, (_, i) => {
+      const label = h('span', {}, `Row ${i}`);
+      const hasCheck = checkedRow === 'both' || checkedRow === i;
+      return h('div', { role: 'menuitem', tabindex: '0' }, label, hasCheck ? checkSvg() : false);
+    });
+    const menu = h('div', { role: 'menu' }, h('div', {}, ...rows));
+    const layers = h('div', { id: 'layers' }, insideLayers ? menu : false);
+    document.body.append(col, layers);
+    if (!insideLayers) document.body.append(menu);
+    return { col, tabs, followingTab, layers, menu, rows };
+  }
+
+  function startSortWatcher(initialPath = '/home') {
+    history.replaceState(null, '', initialPath);
+    const controller = new AbortController();
+    const routeListeners = new Set<(route: Route) => void>();
+    let current = parseRoute(initialPath);
+    const trusted = new WeakSet<Event>();
+    const cleanup = watchSortMenu(
+      {
+        signal: controller.signal,
+        watch: (selector, cb) => watch(selector, cb, controller.signal),
+        onRoute: (cb) => {
+          routeListeners.add(cb);
+          cb(current);
+        },
+      },
+      (event) => trusted.has(event),
+    );
+    return {
+      trust<T extends Event>(event: T): T {
+        trusted.add(event);
+        return event;
+      },
+      navigate(path: string) {
+        history.replaceState(null, '', path);
+        current = parseRoute(path);
+        for (const cb of routeListeners) cb(current);
+      },
+      stop() {
+        controller.abort();
+        cleanup();
+      },
+    };
+  }
+
+  const toastText = () =>
+    document.getElementById('eleven-toast-host')?.shadowRoot?.querySelector('[role="status"]')
+      ?.textContent;
+
+  it('matches only the expanded Following sort menu under #layers with two rows and one check', () => {
+    history.replaceState(null, '', '/home');
+
+    // Valid menu with check on first row (Popular).
+    const valid = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    expect(matchSortMenu(valid.menu)).toEqual({
+      menu: valid.menu,
+      popular: valid.rows[0],
+      recent: valid.rows[1],
+      checked: 'popular',
+    });
+
+    // Valid menu with check on second row (Recent).
+    document.body.replaceChildren();
+    const validRecent = mountOldHomeWithSortMenu({ checkedRow: 1 });
+    expect(matchSortMenu(validRecent.menu)?.checked).toBe('recent');
+
+    // Rejected shapes and states.
+    const invalidCases: Parameters<typeof mountOldHomeWithSortMenu>[0][] = [
+      { expanded: false },
+      { hasPopup: false },
+      { selectedIndex: 0 },
+      { asLinks: true },
+      { insideLayers: false },
+      { rowCount: 1, checkedRow: 0 },
+      { rowCount: 3, checkedRow: 0 },
+      { checkedRow: 'none' },
+      { checkedRow: 'both' },
+    ];
+    for (const opts of invalidCases) {
+      document.body.replaceChildren();
+      const { menu } = mountOldHomeWithSortMenu(opts);
+      expect(matchSortMenu(menu), JSON.stringify(opts)).toBeUndefined();
+    }
+
+    // Rejected off Home and on X's new client.
+    document.body.replaceChildren();
+    const offHome = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    history.replaceState(null, '', '/notifications');
+    expect(matchSortMenu(offHome.menu)).toBeUndefined();
+
+    history.replaceState(null, '', '/home');
+    setXPage('new');
+    expect(matchSortMenu(offHome.menu)).toBeUndefined();
+  });
+
+  it('tags the open menu when sort is Recent and X checks Popular, and leaves X’s check alone when already on Recent', async () => {
+    const handle = startFeature({ open: false, sort: 'recent', hideForYou: false }, '/home');
+    const { followingTab, menu, rows } = mountOldHomeWithSortMenu({
+      checkedRow: 0,
+      expanded: false,
+    });
+    await tick();
+
+    // Not expanded yet: nothing tagged.
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+
+    // Tab expands after menu mounts: observer tags the menu and both rows.
+    followingTab?.setAttribute('aria-expanded', 'true');
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+    expect(rows[0]?.getAttribute('data-eleven-sort-check')).toBe('hide');
+    expect(rows[1]?.getAttribute('data-eleven-sort-check')).toBe('show');
+
+    // When X moves its own check to the second row (Recent), Eleven removes its tags.
+    const movedSvg = rows[0]?.querySelector('svg');
+    if (movedSvg) rows[1]?.append(movedSvg);
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+    expect(rows[0]?.getAttribute('data-eleven-sort-check')).toBeNull();
+    expect(rows[1]?.getAttribute('data-eleven-sort-check')).toBeNull();
+
+    handle.stop();
+  });
+
+  it('does not tag the menu when Popular override is active, and cleans up tags on stop', async () => {
+    sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+    const first = startFeature({ open: false, sort: 'recent', hideForYou: false }, '/home');
+    const { menu } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+    first.stop();
+
+    sessionStorage.clear();
+    const second = startFeature({ open: false, sort: 'recent', hideForYou: false }, '/home');
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+    second.stop();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+    expect(menu.querySelector('[data-eleven-sort-check]')).toBeNull();
+  });
+
+  it('ignores untrusted clicks and keydowns on the sort menu', async () => {
+    const overrides: boolean[] = [];
+    const sub = new AbortController();
+    receive<boolean>(events.followingOverride, (v) => overrides.push(v), sub.signal);
+
+    const handle = startFeature({ open: false, sort: 'recent', hideForYou: false }, '/home');
+    const { menu, rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    await tick();
+
+    rows[0]?.click();
+    rows[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    rows[0]?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([]);
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+
+    handle.stop();
+    sub.abort();
+  });
+
+  it('remembers a trusted Popular pick in sessionStorage, notifies hooks, untags the menu, and forgets it on Recent', async () => {
+    const overrides: boolean[] = [];
+    const sub = new AbortController();
+    receive<boolean>(events.followingOverride, (v) => overrides.push(v), sub.signal);
+
+    const watcher = startSortWatcher('/home');
+    const { menu, rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+
+    // Trusted click on row 1 (Popular): saved in sessionStorage, page notified, menu untagged.
+    rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    expect(overrides).toEqual([true]);
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+
+    // Trusted Enter on row 2 (Recent): forgotten, page notified, menu re-tagged while X checks row 1.
+    rows[1]?.dispatchEvent(
+      watcher.trust(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })),
+    );
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([true, false]);
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+
+    // Trusted Space on row 1 (Popular) also counts.
+    rows[0]?.dispatchEvent(
+      watcher.trust(new KeyboardEvent('keydown', { key: ' ', bubbles: true })),
+    );
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    expect(overrides).toEqual([true, false, true]);
+
+    watcher.stop();
+    sub.abort();
+  });
+
+  it('shows a toast after ~2s when X sends no Following first-page request, and skips it when X does', async () => {
+    vi.useFakeTimers();
+    document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    try {
+      const watcher = startSortWatcher('/home');
+      const { rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+
+      // Pick Popular; no Following request follows -> toast appears after delay.
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS - 1);
+      expect(toastText()).toBeUndefined();
+      vi.advanceTimersByTime(1);
+      expect(toastText()).toContain('Popular');
+      expect(toastText()).toContain('this tab');
+
+      // Clear toast and reset to Recent, then pick Popular again with a first-page request following.
+      document.getElementById('eleven-toast-host')?.remove();
+      rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(500);
+      send(events.followingFirstPage, 'popular');
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastText()).toBeUndefined();
+
+      // Picking Popular when the feed is already in Popular order shows no toast.
+      setFollowingOrder('popular');
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastText()).toBeUndefined();
+
+      // Picking Recent or leaving Home before the delay cancels the pending toast.
+      setFollowingOrder('recent');
+      rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      vi.advanceTimersByTime(500);
+      watcher.navigate('/explore');
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
+      expect(toastText()).toBeUndefined();
+
+      watcher.stop();
+    } finally {
+      document.body.style.backgroundColor = '';
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the override across restarts while sort stays Recent, and drops it when sort becomes Popular', () => {
+    sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+    const first = startFeature({ open: false, sort: 'recent', hideForYou: false }, '/home');
+    first.stop();
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+
+    // Restart with hideForYou toggled (sort still Recent): override preserved.
+    const second = startFeature({ open: false, sort: 'recent', hideForYou: true }, '/home');
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    second.stop();
+
+    // Restart with sort set to Popular: override cleared on old client.
+    const third = startFeature({ open: true, sort: 'popular', hideForYou: false }, '/home');
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    third.stop();
+  });
+
+  it('gates the sort-menu check CSS on the old client and recent order, with all numbers in one block', () => {
+    const style = document.createElement('style');
+    style.textContent = css;
+    document.head.append(style);
+    const sortRules = [...(style.sheet?.cssRules ?? [])].filter(
+      (rule): rule is CSSStyleRule =>
+        rule.type === 1 &&
+        (rule as CSSStyleRule).selectorText.includes('data-eleven-following-sort'),
+    );
+    expect(sortRules.length).toBe(4);
+    expect(css).toContain('--eleven-sort-check-size:');
+    expect(css).toContain('--eleven-sort-check-inset:');
+    expect(css).toContain('--eleven-sort-check-color:');
+    expect(css).toContain('--eleven-sort-check-icon:');
+
+    const hideRule = sortRules.find((rule) =>
+      rule.selectorText.includes('[data-eleven-sort-check="hide"]'),
+    );
+    expect(hideRule?.style.getPropertyValue('visibility')).toBe('hidden');
+    expect(hideRule?.style.getPropertyPriority('visibility')).toBe('important');
+
+    root.classList.add('eleven', 'eleven-following', 'eleven-following--sort-recent');
+    const { menu, rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    menu.setAttribute('data-eleven-following-sort', 'recent');
+    rows[0]?.setAttribute('data-eleven-sort-check', 'hide');
+    rows[1]?.setAttribute('data-eleven-sort-check', 'show');
+
+    const row0Svg = rows[0]?.querySelector('svg') as Element;
+    expect(hideRule && row0Svg.matches(hideRule.selectorText)).toBe(true);
+
+    // Gated off on the new client and when sort-recent is absent.
+    root.dataset.elevenClient = 'new';
+    expect(hideRule && row0Svg.matches(hideRule.selectorText)).toBe(false);
+    delete root.dataset.elevenClient;
+    root.classList.remove('eleven-following--sort-recent');
+    expect(hideRule && row0Svg.matches(hideRule.selectorText)).toBe(false);
   });
 });
 
