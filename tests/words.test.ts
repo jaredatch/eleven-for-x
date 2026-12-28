@@ -29,7 +29,6 @@ describe('plain word matching', () => {
   });
 
   it('requires boundaries beside letters and digits on letter/digit sides', () => {
-    // Plain letters: must not touch letters or digits on either side.
     expect(match('MRR', 'growing MRR fast')).toBe('MRR');
     expect(match('MRR', 'MRR.')).toBe('MRR');
     expect(match('MRR', '(MRR)!')).toBe('MRR');
@@ -40,12 +39,10 @@ describe('plain word matching', () => {
     expect(match('MRR', 'MRRs')).toBeUndefined();
     expect(match('MRR', 'MRR2026')).toBeUndefined();
 
-    // Short word inside longer words.
     expect(match('ai', 'train daily said openai airdrop')).toBeUndefined();
     expect(match('ai', 'new AI model')).toBe('ai');
     expect(match('ai', 'AI’s impact')).toBe('ai');
 
-    // Digits: must not touch digits or letters.
     expect(match('web3', 'building web3 apps')).toBe('web3');
     expect(match('web3', 'web3.0 launch')).toBe('web3');
     expect(match('web3', 'web30')).toBeUndefined();
@@ -57,7 +54,6 @@ describe('plain word matching', () => {
   });
 
   it('respects Unicode letter and combining mark boundaries', () => {
-    // Adjacent non-ASCII letters still block a match.
     expect(match('a', 'aé')).toBeUndefined();
     expect(match('a', 'éa')).toBeUndefined();
     expect(match('a', 'aБ')).toBeUndefined();
@@ -66,13 +62,47 @@ describe('plain word matching', () => {
     expect(match('café', 'café2')).toBeUndefined();
     expect(match('café', 'a café, please')).toBe('café');
 
-    // Combining marks (NFD) belong to the letter: `cafe` must not match `café`, while `café` does.
     expect(match('cafe', 'cafe\u0301')).toBeUndefined();
     expect(match('café', 'cafe\u0301')).toBe('café');
   });
 
+  it('never matches inside an @handle token unless the entry itself starts with @', () => {
+    // Plain word without @ must not match at the start or inside an @handle.
+    expect(match('grok', 'hi @grok')).toBeUndefined();
+    expect(match('grok', 'hi @grok_bot')).toBeUndefined();
+    expect(match('grok', 'hi @my_grok')).toBeUndefined();
+    expect(match('grok', 'hi @my_grok_bot')).toBeUndefined();
+    expect(match('bot', 'hi @grok_bot')).toBeUndefined();
+    expect(match('grok_bot', 'hi @grok_bot')).toBeUndefined();
+    expect(match('grok', '@grok hello')).toBeUndefined();
+    // Same word outside an @handle still matches (including hashtags/cashtags).
+    expect(match('grok', 'hi grok')).toBe('grok');
+    expect(match('grok', 'hi #grok')).toBe('grok');
+    expect(match('grok', 'hi $grok')).toBe('grok');
+    expect(match('grok', '@alice grok is wild')).toBe('grok');
+    // Spaceless script text immediately after a handle is not part of the ASCII handle.
+    expect(match('仮想通貨', '@alice仮想通貨')).toBe('仮想通貨');
+
+    // An entry starting with @ matches that exact handle and nothing longer.
+    expect(match('@grok', 'hi @grok')).toBe('@grok');
+    expect(match('@grok', 'hi @GROK!')).toBe('@grok');
+    expect(match('@grok', '@grok, explain')).toBe('@grok');
+    expect(match('@grok', '@grok教えて')).toBe('@grok');
+    expect(match('@grok', 'hi @grok_bot')).toBeUndefined();
+    expect(match('@grok', 'hi @groks')).toBeUndefined();
+    expect(match('@grok', 'hi @grok2')).toBeUndefined();
+    expect(match('@grok', 'foo@grok.com')).toBeUndefined();
+  });
+
+  it('treats straight and curly apostrophes as equivalent in plain entries', () => {
+    expect(match("don't", 'I don’t think so')).toBe("don't");
+    expect(match('don’t', "I don't think so")).toBe('don’t');
+    expect(match('don’t', 'I DON’T think so')).toBe('don’t');
+    // Custom regexes see exact characters without rewriting apostrophes.
+    expect(match("/don't/", 'I don’t think so')).toBeUndefined();
+  });
+
   it('needs no boundary on a side that is a symbol', () => {
-    // Leading symbol, trailing letter: no left boundary, right boundary required.
     expect(match('$BTC', 'buy $BTC now')).toBe('$BTC');
     expect(match('$BTC', 'buy$BTC now')).toBe('$BTC');
     expect(match('$BTC', '($BTC)!')).toBe('$BTC');
@@ -84,7 +114,6 @@ describe('plain word matching', () => {
     expect(match('#ad', '#ads')).toBeUndefined();
     expect(match('#ad', '#advertising')).toBeUndefined();
 
-    // Leading letter, trailing symbol: left boundary required, no right boundary.
     expect(match('C++', 'learning C++ today')).toBe('C++');
     expect(match('C++', 'C++20 features')).toBe('C++');
     expect(match('C++', 'ABC++')).toBeUndefined();
@@ -94,7 +123,6 @@ describe('plain word matching', () => {
     expect(match('100%', '100%real')).toBe('100%');
     expect(match('100%', '2100%')).toBeUndefined();
 
-    // Both sides symbols: matches anywhere.
     expect(match('🚀', 'to the moon🚀soon')).toBe('🚀');
     expect(match('!!!', 'wow!!!really')).toBe('!!!');
   });
@@ -106,7 +134,6 @@ describe('plain word matching', () => {
     expect(match('(free)', 'get it (free) now')).toBe('(free)');
     expect(match('foo|bar', 'foo')).toBeUndefined();
     expect(match('foo|bar', 'foo|bar')).toBe('foo|bar');
-    // Single slash is plain text, not an unclosed regex.
     expect(match('/s', 'great idea /s')).toBe('/s');
     expect(match('/s', 'great idea /s!')).toBe('/s');
     expect(match('/s', '/something')).toBeUndefined();
@@ -120,25 +147,20 @@ describe('plain word matching', () => {
   });
 
   it('matches anywhere in scripts without spaces between words', () => {
-    // Chinese (Han)
     expect(match('加密货币', '这是一个加密货币广告')).toBe('加密货币');
     expect(match('加密货币', 'abc加密货币xyz')).toBe('加密货币');
 
-    // Japanese (Kanji, Hiragana, Katakana including prolonged sound mark ー)
     expect(match('仮想通貨', '今日は仮想通貨が話題')).toBe('仮想通貨');
     expect(match('すごい', 'これはすごいですね')).toBe('すごい');
     expect(match('ビットコイン', '最新のビットコイン価格')).toBe('ビットコイン');
     expect(match('ユーザー', '新規ユーザー登録')).toBe('ユーザー');
 
-    // Thai (including combining vowel/tone marks)
     expect(match('คริปโต', 'ข่าวคริปโตวันนี้')).toBe('คริปโต');
     expect(match('ข่าว', 'อ่านข่าววันนี้')).toBe('ข่าว');
 
-    // Latin words embedded in spaceless text without spaces around them
     expect(match('AI', '最新のAIニュース')).toBe('AI');
     expect(match('BTC', '今天BTC涨了')).toBe('BTC');
     expect(match('AI', 'ข่าวAIวันนี้')).toBe('AI');
-    // Still blocked when touching another Latin letter or digit
     expect(match('AI', '最新AInews')).toBeUndefined();
     expect(match('AI', '最新xAIニュース')).toBeUndefined();
   });
@@ -176,15 +198,26 @@ describe('pattern matching (/pattern/flags)', () => {
       const entry = compileWord(raw);
       expect(entry.pattern, raw).toBe(true);
       expect(entry.regex, raw).toBeUndefined();
-      expect(entry.error, raw).toBeTruthy();
+      expect(entry.error, raw).toBe('Invalid pattern');
       expect(() => match(raw, 'foo bar everything')).not.toThrow();
       expect(match(raw, 'foo bar everything'), raw).toBeUndefined();
     }
     expect(compileWords(bad).active).toBe(false);
   });
 
+  it('rejects patterns that match the empty string with a clear reason', () => {
+    for (const raw of ['/x*/', '/a?/', '/foo|/', '/(?:)/', '/^/', '/$/', '/a{0,3}/i']) {
+      const entry = compileWord(raw);
+      expect(entry.pattern, raw).toBe(true);
+      expect(entry.regex, raw).toBeUndefined();
+      expect(entry.error, raw).toBe('Matches everything');
+      expect(match(raw, 'any post at all'), raw).toBeUndefined();
+    }
+    expect(compileWords(['/x*/']).active).toBe(false);
+  });
+
   it('returns the first matching entry in list order, skipping invalid patterns', () => {
-    const compiled = compileWords(['/[broken/i', 'first', 'second']);
+    const compiled = compileWords(['/[broken/i', '/x*/', 'first', 'second']);
     expect(compiled.active).toBe(true);
     expect(matchWords(compiled, 'second and first')).toBe('first');
     expect(matchWords(compiled, 'only second')).toBe('second');
@@ -192,51 +225,66 @@ describe('pattern matching (/pattern/flags)', () => {
 });
 
 describe('cleanPostText', () => {
-  it('strips link addresses, decodes HTML entities, and removes leading reply handles on replies', () => {
-    expect(cleanPostText('check https://t.co/mrr123 out')).toBe('check   out');
+  it('removes link addresses without swallowing stuck text, collapses spaces and trims', () => {
+    expect(cleanPostText('check https://t.co/mrr123 out')).toBe('check out');
+    expect(cleanPostText('https://t.co/abcdef1234—MRR')).toBe('—MRR');
+    expect(cleanPostText('https://t.co/abcdef1234-MRR')).toBe('-MRR');
+    expect(cleanPostText('https://example.com/path—MRR')).toBe('—MRR');
+    expect(cleanPostText('hello https://t.co/abc')).toBe('hello');
+    expect(cleanPostText('https://t.co/abc   hello   world  ')).toBe('hello world');
+    expect(cleanPostText('line 1 https://t.co/abc\nBreaking: news')).toBe('line 1\nBreaking: news');
     expect(cleanPostText('AT&amp;T &lt;news&gt;')).toBe('AT&T <news>');
-    expect(cleanPostText('@mrr_bot @other great point', true)).toBe('great point');
-    expect(cleanPostText('@mrr_bot', true)).toBe('');
-    expect(cleanPostText('@mrr_bot is here', false)).toBe('@mrr_bot is here');
   });
 
-  it('prevents link addresses and HTML entity names from falsely matching', () => {
+  it('lets anchors and stuck words match while ignoring link addresses and entity names', () => {
+    expect(match('MRR', cleanPostText('https://t.co/abcdef1234—MRR'))).toBe('MRR');
+    expect(match('/^hello$/', cleanPostText('hello https://t.co/abc'))).toBe('/^hello$/');
+    expect(match('/^breaking:/im', cleanPostText('line 1\nBreaking: news'))).toBe('/^breaking:/im');
     expect(match('co', cleanPostText('cute cat https://t.co/abc123'))).toBeUndefined();
     expect(match('mrr', cleanPostText('read this https://example.com/mrr'))).toBeUndefined();
     expect(match('amp', cleanPostText('cats &amp; dogs'))).toBeUndefined();
     expect(match('AT&T', cleanPostText('AT&amp;T deal'))).toBe('AT&T');
-    expect(match('mrr', cleanPostText('@mrr great point', true))).toBeUndefined();
   });
 });
 
 describe('formatWordEntry', () => {
-  it('wraps entries in Unicode isolates and cuts long entries cleanly', () => {
+  it('wraps entries in Unicode isolates, strips line/paragraph/control chars, and cuts cleanly', () => {
     expect(formatWordEntry('MRR')).toBe('\u2068MRR\u2069');
     expect(formatWordEntry('مرحبا')).toBe('\u2068مرحبا\u2069');
     expect(formatWordEntry('a'.repeat(30))).toBe(`\u2068${'a'.repeat(30)}\u2069`);
     expect(formatWordEntry('a'.repeat(31))).toBe(`\u2068${'a'.repeat(29)}…\u2069`);
-    // Keeps emoji code points intact when slicing.
-    const emojis = formatWordEntry('🚀'.repeat(35));
-    expect(emojis).toBe(`\u2068${'🚀'.repeat(29)}…\u2069`);
-    // Collapses newlines and strips bidi control chars that could escape isolation.
-    expect(formatWordEntry('line 1\nline 2')).toBe('\u2068line 1 line 2\u2069');
-    expect(formatWordEntry('a\u2069\u202Eb')).toBe('\u2068ab\u2069');
+    expect(formatWordEntry('🚀'.repeat(35))).toBe(`\u2068${'🚀'.repeat(29)}…\u2069`);
+    // Line/paragraph breaks (LF, CR, FF, VT, NEL, FS..US, LS, PS) collapse to single spaces.
+    expect(formatWordEntry('a\nb\fc\u0085d\u001Ce\u001Ff\vg')).toBe('\u2068a b c d e f g\u2069');
+    // Bidi overrides/marks/isolates and remaining C0/C1 controls are stripped.
+    expect(formatWordEntry('a\u2069\u202E\u200F\u061C\u0000\u0007\u009Fb')).toBe('\u2068ab\u2069');
   });
 });
 
 describe('validation and storage', () => {
-  afterEach(() => {
-    updateWords(() => []);
+  afterEach(async () => {
+    await updateWords(() => []);
     (chrome.storage.local as unknown as { clear(): void }).clear();
   });
 
-  it('trims, deduplicates, caps entry length at 100 and list size at 200', () => {
+  it('uses UTF-16 length consistently with maxlength, avoids broken surrogates, and trims after cut', () => {
     expect(validWord('  MRR  ')).toBe('MRR');
     expect(validWord('   ')).toBeUndefined();
     expect(validWord(42)).toBeUndefined();
-    expect(validWord('a\nb')).toBe('a b');
-    expect([...(validWord('x'.repeat(150)) ?? '')]).toHaveLength(MAX_WORD_LENGTH);
-    expect([...(validWord('🚀'.repeat(120)) ?? '')]).toHaveLength(MAX_WORD_LENGTH);
+    expect(validWord('a\nb\fc\u0085d')).toBe('a b c d');
+    expect(validWord('x'.repeat(150))?.length).toBe(MAX_WORD_LENGTH);
+    // 50 emoji = 100 UTF-16 units; 60 emoji cuts cleanly to 50 emoji (100 UTF-16 units).
+    const cutEmoji = validWord('🚀'.repeat(60)) ?? '';
+    expect(cutEmoji.length).toBe(MAX_WORD_LENGTH);
+    expect([...cutEmoji]).toHaveLength(50);
+    // High surrogate at index 99 is not orphaned.
+    const oddEmoji = validWord(`a${'🚀'.repeat(60)}`) ?? '';
+    expect(oddEmoji.length).toBe(MAX_WORD_LENGTH - 1);
+    expect(oddEmoji).toBe(`a${'🚀'.repeat(49)}`);
+    // Trailing space created at the cut edge is trimmed so validation is idempotent.
+    const spaced = validWord(`${'a'.repeat(99)}  extra`) ?? '';
+    expect(spaced).toBe('a'.repeat(99));
+    expect(validWord(spaced)).toBe(spaced);
 
     const many = Array.from({ length: 250 }, (_, i) => `word${i}`);
     expect(validWords(many)).toHaveLength(MAX_WORDS);
@@ -249,7 +297,7 @@ describe('validation and storage', () => {
     const off = onWordsChanged(heard);
     const v0 = getCompiledWords().version;
 
-    updateWords(() => ['MRR']);
+    await updateWords(() => ['MRR']);
     expect(getWords()).toEqual(['MRR']);
     expect(hasActiveWords()).toBe(true);
     const compiled1 = getCompiledWords();
@@ -258,12 +306,12 @@ describe('validation and storage', () => {
     expect(heard).toHaveBeenCalledTimes(1);
 
     // No-op update does not bump version or notify.
-    updateWords((list) => [...list]);
+    await updateWords((list) => [...list]);
     expect(getCompiledWords()).toBe(compiled1);
     expect(heard).toHaveBeenCalledTimes(1);
 
     // Invalid-only list is not active.
-    updateWords(() => ['/[bad/i']);
+    await updateWords(() => ['/[bad/i', '/x*/']);
     expect(hasActiveWords()).toBe(false);
     expect(getCompiledWords().version).toBe(v0 + 2);
 
@@ -273,5 +321,30 @@ describe('validation and storage', () => {
     expect(getWords()).toEqual(['alpha', '/beta/i']);
     expect(hasActiveWords()).toBe(true);
     off();
+  });
+
+  it('replays updates against storage so concurrent edits from two tabs keep both entries', async () => {
+    await updateWords(() => ['alpha']);
+    // Simulate another tab writing 'beta' to storage before this tab heard onChanged.
+    await chrome.storage.local.set({ words: ['alpha', 'beta'] });
+    expect(getWords()).toEqual(['alpha']);
+
+    // This tab appends 'gamma' — replaying against storage keeps 'beta' and 'gamma'.
+    await updateWords((list) => [...list, 'gamma']);
+    expect(getWords()).toEqual(['alpha', 'beta', 'gamma']);
+    expect((await chrome.storage.local.get('words')).words).toEqual(['alpha', 'beta', 'gamma']);
+
+    // Two rapid queued updates in the same tab both land without losing either.
+    const p1 = updateWords((list) => [...list, 'delta']);
+    const p2 = updateWords((list) => [...list, 'epsilon']);
+    await Promise.all([p1, p2]);
+    expect(getWords()).toEqual(['alpha', 'beta', 'gamma', 'delta', 'epsilon']);
+    expect((await chrome.storage.local.get('words')).words).toEqual([
+      'alpha',
+      'beta',
+      'gamma',
+      'delta',
+      'epsilon',
+    ]);
   });
 });
