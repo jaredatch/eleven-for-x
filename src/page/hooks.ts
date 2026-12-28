@@ -138,9 +138,35 @@ export function installHooks(client: XClient) {
 
   type Variables = Record<string, unknown>;
 
+  /**
+   * Adjusts Following's `enableRanking` variable on either client's operation, and reports the
+   * resulting order to the content script so `followingOrder()` tracks it.
+   */
+  function adjustFollowing(operation: string | undefined, variables: Variables): boolean {
+    if (
+      (operation !== 'HomeLatestTimeline' && operation !== 'HomeLatestTimelineQuery') ||
+      typeof variables.enableRanking !== 'boolean'
+    ) {
+      return false;
+    }
+    let changed = false;
+    if (config.followingRecent && variables.enableRanking) {
+      variables.enableRanking = false;
+      debug('Following: requested most recent first');
+      changed = true;
+    }
+    // Whoever chose it (Eleven or X's own sort menu), this is the order Following arrives in.
+    send(events.followingOrder, variables.enableRanking ? 'popular' : 'recent');
+    return changed;
+  }
+
   /** Adjusts GraphQL variables on requests X is already sending. */
-  function adjust(operation: string | undefined, variables: Variables): boolean {
-    if (operation === 'TweetDetail' && config.repliesRanking) {
+  function adjust(
+    operation: string | undefined,
+    variables: Variables,
+    includeReplies = true,
+  ): boolean {
+    if (includeReplies && operation === 'TweetDetail' && config.repliesRanking) {
       if (
         typeof variables.rankingMode === 'string' &&
         variables.rankingMode !== config.repliesRanking
@@ -150,27 +176,17 @@ export function installHooks(client: XClient) {
         return true;
       }
     }
-    if (operation === 'HomeLatestTimeline' && typeof variables.enableRanking === 'boolean') {
-      let changed = false;
-      if (config.followingRecent && variables.enableRanking) {
-        variables.enableRanking = false;
-        debug('Following: requested most recent first');
-        changed = true;
-      }
-      // Whoever chose it (Eleven or X's own sort menu), this is the order Following arrives in.
-      send(events.followingOrder, variables.enableRanking ? 'popular' : 'recent');
-      return changed;
-    }
-    return false;
+    return adjustFollowing(operation, variables);
   }
 
-  function adjustUrl(url: string): string {
+  function adjustUrl(url: string, includeReplies = true): string {
     try {
       const parsed = new URL(url, location.href);
       const raw = parsed.searchParams.get('variables');
       if (!raw) return url;
       const variables = JSON.parse(raw) as Variables;
-      if (!adjust(operationOf(url), variables)) return url;
+      if (!variables || typeof variables !== 'object' || Array.isArray(variables)) return url;
+      if (!adjust(operationOf(url), variables, includeReplies)) return url;
       parsed.searchParams.set('variables', JSON.stringify(variables));
       return parsed.toString();
     } catch {
@@ -178,11 +194,20 @@ export function installHooks(client: XClient) {
     }
   }
 
-  function adjustBody(url: string, body: unknown): unknown {
+  function adjustBody(url: string, body: unknown, includeReplies = true): unknown {
     if (typeof body !== 'string') return body;
     try {
-      const data = JSON.parse(body) as { variables?: Variables };
-      if (!data.variables || !adjust(operationOf(url), data.variables)) return body;
+      const data = JSON.parse(body) as { variables?: Variables } | null;
+      if (
+        !data ||
+        typeof data !== 'object' ||
+        !data.variables ||
+        typeof data.variables !== 'object' ||
+        Array.isArray(data.variables)
+      ) {
+        return body;
+      }
+      if (!adjust(operationOf(url), data.variables, includeReplies)) return body;
       return JSON.stringify(data);
     } catch {
       return body;
@@ -699,13 +724,16 @@ export function installHooks(client: XClient) {
     return xhrAbort.call(this);
   };
 
-  // fetch: used by X's new client (https://api.x.com/graphql/<id>/<op>). Requests and init
-  // pass through untouched: request rewriting is old-client XHR only for now.
+  // fetch: used by X's new client (https://api.x.com/graphql/<id>/<op>, or same-origin
+  // /i/api/graphql/). Only Following's `enableRanking` is adjusted here; reply order stays
+  // old-client XHR only, and untouched requests pass input and init straight through.
   const originalFetch = window.fetch;
   window.fetch = async function (input: RequestInfo | URL, init?: RequestInit) {
     let url = '';
     let signal: AbortSignal | undefined;
     let decision: HoldDecision | undefined;
+    let nextInput = input;
+    let nextInit = init;
     try {
       url = String(input instanceof Request ? input.url : input);
       if (url.includes('/graphql/')) {
@@ -715,7 +743,19 @@ export function installHooks(client: XClient) {
             : input instanceof Request
               ? input.signal
               : undefined;
-        if (!signal?.aborted) decision = holdDecision(url, init?.body);
+        if (!signal?.aborted) {
+          if (typeof init?.body === 'string') {
+            const adjusted = adjustBody(url, init.body, false);
+            if (adjusted !== init.body) nextInit = { ...init, body: adjusted as BodyInit };
+          } else if (!(input instanceof Request)) {
+            const adjusted = adjustUrl(url, false);
+            if (adjusted !== url) {
+              url = adjusted;
+              nextInput = input instanceof URL ? new URL(adjusted) : adjusted;
+            }
+          }
+          decision = holdDecision(url, nextInit?.body);
+        }
       }
     } catch (error) {
       console.warn('[eleven] could not inspect fetch', error);
@@ -724,7 +764,7 @@ export function installHooks(client: XClient) {
       await waitHeld(decision, signal);
       if (signal?.aborted) throw abortReason(signal);
     }
-    const response = await originalFetch.call(this, input, init);
+    const response = await originalFetch.call(this, nextInput, nextInit);
     if (url.includes('/graphql/')) {
       try {
         if (response.ok) {
