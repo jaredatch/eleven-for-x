@@ -285,6 +285,23 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(state(handleOnly)).toBe('');
   });
 
+  it('never throws into the feature when a pattern fails at match time, and marks it invalid', async () => {
+    const matchThrow = '/b((?:a?){10000}){10000}/';
+    await updateWords(() => [w(matchThrow), w('later')]);
+    const triggersThrow = tweet({ handle: 'alice', text: 'b' });
+    const laterMatch = tweet({ handle: 'bob', text: 'see you later' });
+    document.body.append(menuFor('viewer'), homeTabs('for-you'));
+    show(rowOf(triggersThrow), rowOf(laterMatch));
+
+    expect(() => start(words, '/home')).not.toThrow();
+    await settled();
+
+    expect(state(triggersThrow)).toBe('');
+    expect(state(laterMatch)).toBe('@bob · matches “\u2068later\u2069” · show');
+    expect(getCompiledWords().entries[0]?.error).toBe('Invalid pattern');
+    expect(getCompiledWords().entries[0]?.regex).toBeUndefined();
+  });
+
   it('waits until the reader is known so their own posts never fold, log, or judge true', async () => {
     await updateWords(() => [w('MRR')]);
     const mine = tweet({ handle: `Reader${which}`, text: 'my MRR update' });
@@ -703,6 +720,9 @@ describe('Word filters editor and Filters page status', () => {
     const form = el.querySelector('form') as HTMLFormElement;
     const input = el.querySelector<HTMLInputElement>('.word-input') as HTMLInputElement;
     expect(el.querySelector('.lbl')?.textContent).toBe('Words and phrases');
+    expect(el.querySelector('.desc')?.textContent).toBe(
+      'Each one matches whole words, in capitals or not. The list stays on this device.',
+    );
     expect(input.placeholder).toBe('Add a word or phrase');
     expect(el.textContent?.toLowerCase()).not.toMatch(/pattern|regex/);
     expect(el.querySelector('.word-table')).toBeNull();
@@ -728,12 +748,26 @@ describe('Word filters editor and Filters page status', () => {
 
     el = mount();
     expect(el.querySelector('.none')).toBeNull();
-    const heads = [...el.querySelectorAll('.word-head .th')].map((n) => n.textContent);
+    // Real table semantics: native <table> with exposed <th scope="col"> and <th scope="row">.
+    const table = el.querySelector('table.word-table') as HTMLTableElement;
+    expect(table).not.toBeNull();
+    expect(table.getAttribute('aria-label')).toBe('Words and phrases');
+    const thead = table.querySelector('thead') as HTMLTableSectionElement;
+    expect(thead.getAttribute('aria-hidden')).toBeNull();
+    expect(thead.querySelector('tr')?.getAttribute('aria-hidden')).toBeNull();
+    const colHeaders = [...thead.querySelectorAll('th[scope="col"]')];
+    expect(colHeaders.map((n) => n.textContent)).toEqual([
+      'Word or phrase',
+      'Match capitals',
+      'Inside longer words',
+      'Remove',
+    ]);
+    const heads = [...table.querySelectorAll('.word-head .th')].map((n) => n.textContent);
     expect(heads).toEqual(['Match capitals', 'Inside longer words']);
 
-    const rows = [...el.querySelectorAll<HTMLElement>('.word')];
+    const rows = [...table.querySelectorAll<HTMLTableRowElement>('tbody tr.word')];
     expect(rows).toHaveLength(4);
-    expect(rows.map((r) => r.querySelector('.word-text')?.textContent)).toEqual([
+    expect(rows.map((r) => r.querySelector('th[scope="row"] .word-text')?.textContent)).toEqual([
       '/x*/',
       '/[unclosed/i',
       '/airdrop/i',
@@ -749,7 +783,7 @@ describe('Word filters editor and Filters page status', () => {
       const r = rows[idx]!;
       expect(r.classList.contains('invalid')).toBe(expectedError !== null);
       expect(r.querySelector('.word-invalid')?.textContent ?? null).toBe(expectedError);
-      const boxes = [...r.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      const boxes = [...r.querySelectorAll<HTMLInputElement>('td input[type="checkbox"]')];
       expect(boxes).toHaveLength(2);
       for (const box of boxes) {
         expect(box.checked).toBe(false);
@@ -758,7 +792,9 @@ describe('Word filters editor and Filters page status', () => {
     }
 
     // Plain row has enabled checkboxes that save immediately when toggled.
-    const plainBoxes = [...rows[3]!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    const plainBoxes = [
+      ...rows[3]!.querySelectorAll<HTMLInputElement>('td input[type="checkbox"]'),
+    ];
     expect(plainBoxes).toHaveLength(2);
     expect(plainBoxes[0]?.disabled).toBe(false);
     expect(plainBoxes[0]?.checked).toBe(false);
@@ -783,7 +819,7 @@ describe('Word filters editor and Filters page status', () => {
     await updateWords(() => [w('alpha'), w('beta'), w('gamma')]);
     el = mount();
     await chrome.storage.local.set({ words: [w('beta'), w('gamma')] });
-    el.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
+    el.querySelector<HTMLButtonElement>('[data-key="words|remove|beta"]')?.click();
     await settled();
     expect(getWords()).toEqual([w('gamma')]);
 
@@ -795,7 +831,7 @@ describe('Word filters editor and Filters page status', () => {
     expect(el.textContent).toContain(`Limit of ${MAX_WORDS}`);
   });
 
-  it('highlights the existing row on duplicate submit, keeps draft and focus across add, tick, remove and search', async () => {
+  it('highlights the existing row on duplicate submit, keeps draft and focus across add, tick, remove, external edits and search', async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -850,45 +886,79 @@ describe('Word filters editor and Filters page status', () => {
       expect(focusedKey()).toBe('words|new');
 
       // Ticking Match capitals or Inside longer words saves at once and keeps focus on that checkbox.
-      const caseBox = shadow.querySelector<HTMLInputElement>('[data-key="words|case|1"]')!;
+      const caseBox = shadow.querySelector<HTMLInputElement>('[data-key="words|case|alpha"]')!;
       caseBox.focus();
       caseBox.checked = true;
       caseBox.dispatchEvent(new Event('change'));
       expect(getWords()[1]).toEqual({ text: 'alpha', case: true });
-      expect(focusedKey()).toBe('words|case|1');
-      expect(shadow.querySelector<HTMLInputElement>('[data-key="words|case|1"]')?.checked).toBe(
+      expect(focusedKey()).toBe('words|case|alpha');
+      expect(shadow.querySelector<HTMLInputElement>('[data-key="words|case|alpha"]')?.checked).toBe(
         true,
       );
 
-      const insideBox = shadow.querySelector<HTMLInputElement>('[data-key="words|inside|1"]')!;
+      const insideBox = shadow.querySelector<HTMLInputElement>('[data-key="words|inside|alpha"]')!;
       insideBox.focus();
       insideBox.checked = true;
       insideBox.dispatchEvent(new Event('change'));
       expect(getWords()[1]).toEqual({ text: 'alpha', case: true, inside: true });
-      expect(focusedKey()).toBe('words|inside|1');
-      expect(shadow.querySelector<HTMLInputElement>('[data-key="words|inside|1"]')?.checked).toBe(
-        true,
-      );
+      expect(focusedKey()).toBe('words|inside|alpha');
+      expect(
+        shadow.querySelector<HTMLInputElement>('[data-key="words|inside|alpha"]')?.checked,
+      ).toBe(true);
 
-      // Removing a middle row focuses the next neighbor (same index).
-      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
+      // An external edit (e.g. another tab prepending a word) keeps focus on the SAME entry's control.
+      const betaCase = shadow.querySelector<HTMLInputElement>('[data-key="words|case|beta"]')!;
+      betaCase.focus();
+      await updateWords((list) => [w('external'), ...list]);
+      expect(focusedKey()).toBe('words|case|beta');
+
+      // Special characters in entry text still match cleanly via CSS.escape across redraws.
+      await updateWords((list) => [w('a "b" [c]'), ...list]);
+      const specialBox = shadow.querySelector<HTMLInputElement>(
+        `[data-key="${CSS.escape('words|case|a "b" [c]')}"]`,
+      )!;
+      specialBox.focus();
+      await updateWords((list) => [w('another'), ...list]);
+      expect(focusedKey()).toBe('words|case|a "b" [c]');
+
+      // If another tab deletes the focused entry, focus moves sensibly to the add input
+      // (never onto another entry's control or outside the settings).
+      await updateWords((list) => list.filter((item) => item.text !== 'a "b" [c]'));
+      expect(focusedKey()).toBe('words|new');
+
+      // If the list stays at 200 (add input disabled) and another tab replaces the focused entry,
+      // focus falls back to the settings frame rather than another entry's control or body.
+      await updateWords(() => Array.from({ length: MAX_WORDS }, (_, i) => w(`item${i}`)));
+      const item5Case = shadow.querySelector<HTMLInputElement>('[data-key="words|case|item5"]')!;
+      item5Case.focus();
+      await updateWords((list) => [
+        w('replacement'),
+        ...list.filter((item) => item.text !== 'item5'),
+      ]);
+      expect(shadow.activeElement).toBe(shadow.querySelector('.frame'));
+
+      // Put the list back to [airdr, alpha, beta, gamma] for removal neighbor checks.
+      await updateWords(() => [w('airdr'), w('alpha'), w('beta'), w('gamma')]);
+
+      // Removing a middle row focuses the next neighbor explicitly (beta).
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|alpha"]')?.click();
       expect(getWords()).toEqual([w('airdr'), w('beta'), w('gamma')]);
-      expect(focusedKey()).toBe('words|remove|1');
+      expect(focusedKey()).toBe('words|remove|beta');
 
-      // Removing the last row focuses the previous neighbor.
-      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|2"]')?.click();
+      // Removing the last row focuses the previous neighbor explicitly (beta).
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|gamma"]')?.click();
       expect(getWords()).toEqual([w('airdr'), w('beta')]);
-      expect(focusedKey()).toBe('words|remove|1');
+      expect(focusedKey()).toBe('words|remove|beta');
 
       // Removing down to empty puts focus on the input field and shows "No words yet.".
-      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
-      expect(focusedKey()).toBe('words|remove|0');
-      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|0"]')?.click();
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|beta"]')?.click();
+      expect(focusedKey()).toBe('words|remove|airdr');
+      shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|airdr"]')?.click();
       expect(getWords()).toEqual([]);
       expect(focusedKey()).toBe('words|new');
       expect(shadow.querySelector('.none')?.textContent).toBe('No words yet.');
 
-      // Reaching the 200-entry limit disables the input and moves focus to the new top row (index 0).
+      // Reaching the 200-entry limit disables the input and moves focus to the new entry's remove button.
       await updateWords(() => Array.from({ length: MAX_WORDS - 1 }, (_, i) => w(`word${i}`)));
       const almostInput = shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')!;
       almostInput.focus();
@@ -897,7 +967,7 @@ describe('Word filters editor and Filters page status', () => {
         .querySelector<HTMLFormElement>('.word-add')
         ?.dispatchEvent(new Event('submit', { cancelable: true }));
       expect(getWords()[0]).toEqual(w('lastone'));
-      expect(focusedKey()).toBe('words|remove|0');
+      expect(focusedKey()).toBe('words|remove|lastone');
       await updateWords(() => []);
 
       // Searching "regex" in settings still finds Word filters and Words and phrases.

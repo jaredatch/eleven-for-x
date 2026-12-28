@@ -1319,21 +1319,40 @@ kbd {
   pointer-events: none;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
 .word-table {
-  --word-cols: minmax(0, 1fr) 88px 96px 32px;
-  display: flex;
-  flex-direction: column;
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border-spacing: 0;
 }
 
-.word-head,
-.word {
-  display: grid;
-  grid-template-columns: var(--word-cols);
-  align-items: center;
+.word-col-case {
+  width: 88px;
 }
 
-.word-head {
-  align-items: end;
+.word-col-inside {
+  width: 96px;
+}
+
+.word-col-remove {
+  width: 32px;
+}
+
+.word-head th {
+  padding: 0;
+  vertical-align: bottom;
 }
 
 .word-head .th {
@@ -1341,7 +1360,7 @@ kbd {
 }
 
 .word {
-  min-height: 40px;
+  height: 40px;
   border-top: 1px solid var(--border);
 }
 
@@ -1350,29 +1369,37 @@ kbd {
 }
 
 .word-name {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
   padding: 8px 8px 8px 0;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: middle;
 }
 
 .word-text {
+  display: block;
   overflow-wrap: anywhere;
 }
 
 .word-invalid {
+  display: block;
+  margin-top: 2px;
   color: var(--danger);
   font-size: 12px;
   line-height: 16px;
   font-weight: 600;
 }
 
+.word-cell {
+  padding: 0;
+  vertical-align: middle;
+}
+
 .word-check {
   display: flex;
-  align-self: stretch;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  min-height: 40px;
   cursor: pointer;
 }
 
@@ -1393,8 +1420,8 @@ kbd {
   cursor: default;
 }
 
-.word .remove {
-  justify-self: end;
+.word-act {
+  text-align: right;
 }
 
 /* A narrow window: one pane at a time, the list first. */

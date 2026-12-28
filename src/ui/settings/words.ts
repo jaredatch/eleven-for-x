@@ -28,6 +28,8 @@ function toggleOption(text: string, field: 'case' | 'inside', checked: boolean) 
   );
 }
 
+const keyOf = (part: 'case' | 'inside' | 'remove', text: string) => `words|${part}|${text}`;
+
 /**
  * The reader's word filters, under Word filters on the Filters page: add a word or phrase, toggle
  * Match capitals or Inside longer words, and remove entries. New entries land at the top. Kept on
@@ -59,13 +61,13 @@ export function wordFilters(): HTMLElement {
   );
   const add = h('form', { class: 'word-add' }, input, submit);
 
-  const rowEls: HTMLElement[] = entries.map((compiled, i) => {
+  const rowEls: HTMLTableRowElement[] = entries.map((compiled, i) => {
     const { entry, raw, pattern, error, detail } = compiled;
     const invalid = Boolean(error);
 
     const caseBox = h('input', {
       type: 'checkbox',
-      'data-key': `words|case|${i}`,
+      'data-key': keyOf('case', raw),
       'aria-label': `${raw}: Match capitals`,
       disabled: pattern,
       onchange: () => {
@@ -77,7 +79,7 @@ export function wordFilters(): HTMLElement {
 
     const insideBox = h('input', {
       type: 'checkbox',
-      'data-key': `words|inside|${i}`,
+      'data-key': keyOf('inside', raw),
       'aria-label': `${raw}: Inside longer words`,
       disabled: pattern,
       onchange: () => {
@@ -88,56 +90,81 @@ export function wordFilters(): HTMLElement {
     insideBox.checked = !pattern && entry.inside === true;
 
     return h(
-      'div',
+      'tr',
       { class: invalid ? 'word invalid' : 'word', 'data-word': raw },
       h(
-        'span',
-        { class: 'word-name' },
+        'th',
+        { scope: 'row', class: 'word-name' },
         h('span', { class: 'word-text', dir: 'auto' }, raw),
         invalid && h('span', { class: 'word-invalid', title: detail ?? error }, error),
       ),
-      h('label', { class: pattern ? 'word-check off' : 'word-check' }, caseBox),
-      h('label', { class: pattern ? 'word-check off' : 'word-check' }, insideBox),
       h(
-        'button',
-        {
-          type: 'button',
-          class: 'remove',
-          'data-key': `words|remove|${i}`,
-          'aria-label': `Remove ${raw}`,
-          title: `Remove ${raw}`,
-          onclick: (event) => {
-            // Pick the neighbor view.ts should focus after redrawing: next row, else previous,
-            // else the add field when removing the only entry.
-            if (i === entries.length - 1) {
-              if (i > 0) {
-                table.querySelector<HTMLElement>(`[data-key="words|remove|${i - 1}"]`)?.focus();
+        'td',
+        { class: 'word-cell' },
+        h('label', { class: pattern ? 'word-check off' : 'word-check' }, caseBox),
+      ),
+      h(
+        'td',
+        { class: 'word-cell' },
+        h('label', { class: pattern ? 'word-check off' : 'word-check' }, insideBox),
+      ),
+      h(
+        'td',
+        { class: 'word-cell word-act' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'remove',
+            'data-key': keyOf('remove', raw),
+            'aria-label': `Remove ${raw}`,
+            title: `Remove ${raw}`,
+            onclick: () => {
+              // Pick the neighbor view.ts should focus after redrawing: next row, else previous,
+              // else the add field when removing the only entry.
+              const neighbor = entries[i + 1] ?? entries[i - 1];
+              if (neighbor) {
+                table
+                  .querySelector<HTMLElement>(
+                    `[data-key="${CSS.escape(keyOf('remove', neighbor.raw))}"]`,
+                  )
+                  ?.focus();
               } else {
                 input.focus();
               }
-            } else {
-              (event.currentTarget as HTMLElement).focus();
-            }
-            updateWords((list) => list.filter((item) => item.text !== raw));
+              updateWords((list) => list.filter((item) => item.text !== raw));
+            },
           },
-        },
-        '✕',
+          '✕',
+        ),
       ),
     );
   });
 
   const table = h(
-    'div',
-    { class: 'word-table', role: 'group', 'aria-label': 'Words and phrases' },
+    'table',
+    { class: 'word-table', 'aria-label': 'Words and phrases' },
     h(
-      'div',
-      { class: 'word-head', 'aria-hidden': 'true' },
-      h('span'),
-      h('span', { class: 'th' }, 'Match capitals'),
-      h('span', { class: 'th' }, 'Inside longer words'),
-      h('span'),
+      'colgroup',
+      {},
+      h('col'),
+      h('col', { class: 'word-col-case' }),
+      h('col', { class: 'word-col-inside' }),
+      h('col', { class: 'word-col-remove' }),
     ),
-    ...rowEls,
+    h(
+      'thead',
+      {},
+      h(
+        'tr',
+        { class: 'word-head' },
+        h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Word or phrase')),
+        h('th', { scope: 'col', class: 'th' }, 'Match capitals'),
+        h('th', { scope: 'col', class: 'th' }, 'Inside longer words'),
+        h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Remove')),
+      ),
+    ),
+    h('tbody', {}, ...rowEls),
   );
 
   add.addEventListener('submit', (event) => {
@@ -170,7 +197,7 @@ export function wordFilters(): HTMLElement {
         : [{ text }, ...list],
     );
     if (willBeFull) {
-      root.querySelector<HTMLElement>('[data-key="words|remove|0"]')?.focus();
+      root.querySelector<HTMLElement>(`[data-key="${CSS.escape(keyOf('remove', text))}"]`)?.focus();
     }
   });
 
@@ -184,7 +211,7 @@ export function wordFilters(): HTMLElement {
       h(
         'div',
         { class: 'desc' },
-        'Matches whole words or phrases in any case by default. Kept on this device.',
+        'Each one matches whole words, in capitals or not. The list stays on this device.',
       ),
     ),
     add,
