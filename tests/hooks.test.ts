@@ -2751,8 +2751,157 @@ describe('Following sort-menu override (old client)', () => {
     );
     // Other operations do not.
     xhrRequest('GET', graphqlUrl('HomeTimeline', { count: 20 }));
+    // Unparseable body, missing variables, or POST with null body do not count as first page.
+    xhrRequest('POST', graphqlUrl('HomeLatestTimeline'), '{not json');
+    xhrRequest('POST', graphqlUrl('HomeLatestTimeline'), JSON.stringify({ queryId: 'qid' }));
+    xhrRequest('POST', graphqlUrl('HomeLatestTimeline'), null);
 
     expect(firstPages).toEqual(['popular', 'popular']);
+  });
+
+  it('stands Catch-up stop down immediately on a Popular pick until a fresh Recent first page arrives', () => {
+    history.replaceState(null, '', '/home');
+    setConfig({ followingRecent: true });
+    send(events.catchUp, { boundary: 1_700_000_000_000 });
+    send(events.catchUp, { reading: true });
+    const pace = trackPace();
+
+    const prefix = `override-mix-${++cursorRun}`;
+    const url = graphqlUrl('HomeLatestTimeline');
+    const makeResponse = (cursor: string) => ({
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                type: 'TimelineAddEntries',
+                entries: [
+                  {
+                    entryId: 'tweet-1',
+                    content: {
+                      __typename: 'TimelineTimelineItem',
+                      itemContent: {
+                        tweet_results: {
+                          result: {
+                            ...sampleTweet('1'),
+                            legacy: {
+                              full_text: 'older',
+                              created_at: 'Mon Jan 01 00:00:00 +0000 2023',
+                              conversation_id_str: '1',
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  { entryId: 'cursor-bottom', content: bottomCursor(cursor) },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    // Page 1 arrives in Recent order and crosses the Catch-up boundary.
+    deliver(
+      xhrRequest(
+        'POST',
+        url,
+        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+      ),
+      makeResponse(`${prefix}-b1`),
+    );
+
+    // Next page is held for Catch-up's stop.
+    xhrRequest(
+      'POST',
+      url,
+      JSON.stringify({ variables: { count: 20, cursor: `${prefix}-b1` }, queryId: 'qid' }),
+    );
+    expect(counts().send).toBe(1);
+    expect(pace.held).toEqual(['catch-up']);
+
+    // Reader picks Popular: the held Catch-up request releases immediately, and a further cursor
+    // request omitting enableRanking (cursor recorded as recent from page 1) is NOT held.
+    send(events.followingOverride, true);
+    expect(counts().send).toBe(2);
+    expect(pace.cleared()).toBe(1);
+
+    deliver(
+      xhrRequest(
+        'POST',
+        url,
+        JSON.stringify({ variables: { count: 20, cursor: `${prefix}-b1` }, queryId: 'qid' }),
+      ),
+      makeResponse(`${prefix}-b2`),
+    );
+    expect(counts().send).toBe(3);
+    expect(pace.held).toEqual(['catch-up']);
+
+    // Even if the reader clears the override (picks Recent) without a fresh first page arriving,
+    // Catch-up stays stood down on the mixed timeline.
+    send(events.followingOverride, false);
+    xhrRequest(
+      'POST',
+      url,
+      JSON.stringify({ variables: { count: 20, cursor: `${prefix}-b1` }, queryId: 'qid' }),
+    );
+    expect(counts().send).toBe(4);
+    expect(pace.held).toEqual(['catch-up']);
+
+    // Once a fresh first page in Recent order arrives, Catch-up stop works again.
+    deliver(
+      xhrRequest(
+        'POST',
+        url,
+        JSON.stringify({ variables: { count: 20, enableRanking: true }, queryId: 'qid' }),
+      ),
+      makeResponse(`${prefix}-b3`),
+    );
+    xhrRequest(
+      'POST',
+      url,
+      JSON.stringify({
+        variables: { count: 20, cursor: `${prefix}-b3`, enableRanking: true },
+        queryId: 'qid',
+      }),
+    );
+    expect(counts().send).toBe(5);
+    expect(pace.held).toEqual(['catch-up', 'catch-up']);
+    send(events.paceRelease);
+    history.replaceState(null, '', '/');
+  });
+
+  it('keeps the Popular override across a cached startup config with followingRecent: false and clears only on loaded settings', () => {
+    setConfig({ followingRecent: true });
+    send(events.followingOverride, true);
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+
+    // Startup cached config (e.g. cold localStorage cache) arrives with followingRecent: false.
+    send(events.config, { ...defaultPageConfig, followingRecent: false, cached: true });
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+
+    // Loaded settings arrive with followingRecent: true -> override still active.
+    send(events.config, { ...defaultPageConfig, followingRecent: true });
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[0]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(true);
+
+    // Startup cached config again, followed by loaded settings with followingRecent: false -> cleared.
+    send(events.config, { ...defaultPageConfig, followingRecent: false, cached: true });
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    send(events.config, { ...defaultPageConfig, followingRecent: false });
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+
+    send(events.config, { ...defaultPageConfig, followingRecent: true });
+    xhrRequest('GET', graphqlUrl('HomeLatestTimeline', { count: 20, enableRanking: true }));
+    expect(
+      JSON.parse(new URL(String(xhrOpen.mock.calls[1]?.[1])).searchParams.get('variables') ?? '{}')
+        .enableRanking,
+    ).toBe(false);
   });
 
   it('lets Catch-up stop stand down when Popular override leaves enableRanking true', () => {

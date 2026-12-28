@@ -331,7 +331,7 @@ function setClient(next: XClient) {
   saveClient(next).catch(() => {});
   if (ready) return refresh(stored);
   applyCached(next);
-  send(events.config, cachedPageConfig(next));
+  send(events.config, { ...cachedPageConfig(next), cached: true });
   // The settings may already be open (a deep link), drawn for the other client.
   emit(settingsListeners);
 }

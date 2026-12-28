@@ -17,8 +17,7 @@ export const POPULAR_TOAST_DELAY_MS = 2000;
 
 const MENU_ATTR = 'data-eleven-following-sort';
 const ROW_ATTR = 'data-eleven-sort-check';
-const LAYERS_MENU = '#layers [role="menu"]';
-const LAYERS_MENUITEM = '#layers [role="menuitem"]';
+const LAYERS = '#layers';
 
 export interface FollowingSortMenu {
   menu: HTMLElement;
@@ -28,6 +27,11 @@ export interface FollowingSortMenu {
   recent: HTMLElement;
   /** Which row currently holds X's own check SVG. */
   checked: FollowingOrder;
+}
+
+export interface WatchSortMenuOptions {
+  isTrusted?: (event: Event) => boolean;
+  reload?: () => void;
 }
 
 /**
@@ -52,27 +56,23 @@ function expandedFollowingTab(): HTMLElement | undefined {
   return following;
 }
 
-/**
- * Matches X's old-client Following sort menu under `#layers`, telling it apart from post menus,
- * Share menus and the account menu by the Following tab's expanded state and by its shape
- * (exactly two `[role="menuitem"]` rows, exactly one check `svg` between them). Rows are
- * identified by position (index 0 Popular, index 1 Recent), as the two mute rows are in
- * `post-menus`, never by visible text.
- */
-export function matchSortMenu(menu: Element | null | undefined): FollowingSortMenu | undefined {
-  if (xPage().client !== 'old') return undefined;
-  if (
-    !(menu instanceof HTMLElement) ||
-    !menu.matches('[role="menu"]') ||
-    !menu.closest('#layers')
-  ) {
-    return undefined;
+/** Whether `el` or any ancestor up to (excluding) `boundary` carries a `data-testid`. */
+function hasTestIdUpTo(el: Element, boundary: Element): boolean {
+  for (let cur: Element | null = el; cur && cur !== boundary; cur = cur.parentElement) {
+    if (cur.hasAttribute('data-testid')) return true;
   }
-  if (!expandedFollowingTab()) return undefined;
+  return false;
+}
+
+/** Checks a single `[role="menu"]` candidate's own structure, without checking uniqueness. */
+function matchCandidate(menu: Element, layers: Element): FollowingSortMenu | undefined {
+  if (!(menu instanceof HTMLElement) || !menu.matches('[role="menu"]')) return undefined;
+  if (hasTestIdUpTo(menu, layers)) return undefined;
   const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   if (items.length !== 2) return undefined;
   const [popular, recent] = items;
   if (!popular || !recent || popular.contains(recent) || recent.contains(popular)) return undefined;
+  if (hasTestIdUpTo(popular, menu) || hasTestIdUpTo(recent, menu)) return undefined;
   const popularSvgs = popular.querySelectorAll('svg').length;
   const recentSvgs = recent.querySelectorAll('svg').length;
   if (popularSvgs === 1 && recentSvgs === 0) {
@@ -84,41 +84,76 @@ export function matchSortMenu(menu: Element | null | undefined): FollowingSortMe
   return undefined;
 }
 
+/**
+ * Finds X's single open old-client Following sort menu under `#layers`, telling it apart from
+ * post menus, Share menus and the account menu by the Following tab's expanded state, absence of
+ * `data-testid` on the menu, its ancestors inside `#layers`, and its rows, and its shape (exactly
+ * two `[role="menuitem"]` rows, exactly one check `svg` between them). Rejects if more than one
+ * candidate menu is open at once. Rows go by position (index 0 Popular, index 1 Recent), as the
+ * two mute rows do in `post-menus`, never by visible text.
+ */
+function findActiveSortMenu(): FollowingSortMenu | undefined {
+  if (xPage().client !== 'old') return undefined;
+  if (!expandedFollowingTab()) return undefined;
+  const layers = document.getElementById('layers');
+  if (!layers) return undefined;
+  let found: FollowingSortMenu | undefined;
+  for (const menu of layers.querySelectorAll('[role="menu"]')) {
+    const candidate = matchCandidate(menu, layers);
+    if (!candidate) continue;
+    if (found) return undefined; // Ambiguous: more than one candidate is open.
+    found = candidate;
+  }
+  return found;
+}
+
+export function matchSortMenu(menu: Element | null | undefined): FollowingSortMenu | undefined {
+  if (!menu) return undefined;
+  const active = findActiveSortMenu();
+  return active?.menu === menu ? active : undefined;
+}
+
 function setAttr(el: Element, name: string, value: string) {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
-function tagSortMenu(matched: FollowingSortMenu) {
-  setAttr(matched.menu, MENU_ATTR, 'recent');
-  setAttr(matched.popular, ROW_ATTR, 'hide');
-  setAttr(matched.recent, ROW_ATTR, 'show');
+function isDisabled(item: HTMLElement): boolean {
+  return (
+    item.matches(':disabled') ||
+    item.closest('[aria-disabled="true"], [disabled], [inert]') !== null
+  );
 }
 
-function untagSortMenu(menu: Element) {
-  if (menu.hasAttribute(MENU_ATTR)) menu.removeAttribute(MENU_ATTR);
-  for (const row of menu.querySelectorAll(`[${ROW_ATTR}]`)) row.removeAttribute(ROW_ATTR);
-}
-
-function clearAllTags() {
-  for (const menu of document.querySelectorAll(`[${MENU_ATTR}]`)) menu.removeAttribute(MENU_ATTR);
-  for (const row of document.querySelectorAll(`[${ROW_ATTR}]`)) row.removeAttribute(ROW_ATTR);
+function hasModifier(event: MouseEvent | KeyboardEvent): boolean {
+  return event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
 }
 
 /**
  * Watches X's old-client Following sort menu while `following.sort` is `'recent'`:
  * - Keeps the menu's check truthful while Eleven is rewriting `enableRanking` to `false`.
- * - Listens for real (trusted) picks of Popular (row 1) or Recent (row 2), saving a tab-scoped
- *   override in `sessionStorage` and telling the page script immediately.
- * - Shows a toast if X does not issue its own first-page Following request shortly after a
- *   Popular pick.
+ * - Listens for real (trusted) picks of Popular (row 1) or Recent (row 2) on the single matched
+ *   menu element, saving a tab-scoped override in `sessionStorage` and telling the page script
+ *   immediately.
+ * - Shows a toast with a Reload action if X does not issue its own first-page Following request
+ *   shortly after a Popular pick.
  */
 export function watchSortMenu(
   ctx: Pick<FeatureContext, 'signal' | 'watch' | 'onRoute'>,
-  isTrusted: (event: Event) => boolean = (event) => event.isTrusted,
+  options: WatchSortMenuOptions = {},
 ): () => void {
+  const isTrusted = options.isTrusted ?? ((event: Event) => event.isTrusted);
+  const reload = options.reload ?? (() => location.reload());
+
   let popularOverride = readFollowingPopularOverride();
+  // Whether the currently displayed Following timeline's first page was loaded in Popular order.
+  // Only updated on first-page responses so a ranked cursor page never suppresses the reload toast.
+  let firstPagePopular = popularOverride && followingOrder() === 'popular';
   let onHome = false;
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The single matched Following sort menu element, shared by tagging and activation. */
+  let activeMenu: FollowingSortMenu | undefined;
+  /** References to the currently tagged menu and rows, cleared directly even if detached. */
+  let tagged: FollowingSortMenu | undefined;
 
   const cancelToast = () => {
     if (toastTimer === undefined) return;
@@ -126,28 +161,50 @@ export function watchSortMenu(
     toastTimer = undefined;
   };
 
+  const clearTagged = () => {
+    if (!tagged) return;
+    tagged.menu.removeAttribute(MENU_ATTR);
+    tagged.popular.removeAttribute(ROW_ATTR);
+    tagged.recent.removeAttribute(ROW_ATTR);
+    tagged = undefined;
+  };
+
+  const setTagged = (next: FollowingSortMenu | undefined) => {
+    if (
+      tagged &&
+      next &&
+      tagged.menu === next.menu &&
+      tagged.popular === next.popular &&
+      tagged.recent === next.recent
+    ) {
+      setAttr(next.menu, MENU_ATTR, 'recent');
+      setAttr(next.popular, ROW_ATTR, 'hide');
+      setAttr(next.recent, ROW_ATTR, 'show');
+      return;
+    }
+    clearTagged();
+    if (!next) return;
+    tagged = next;
+    setAttr(next.menu, MENU_ATTR, 'recent');
+    setAttr(next.popular, ROW_ATTR, 'hide');
+    setAttr(next.recent, ROW_ATTR, 'show');
+  };
+
   const syncOpenMenus = () => {
-    const candidates = new Set<Element>([
-      ...document.querySelectorAll(LAYERS_MENU),
-      ...document.querySelectorAll(`[${MENU_ATTR}]`),
-    ]);
-    for (const menu of candidates) {
-      if (onHome && !popularOverride) {
-        const matched = matchSortMenu(menu);
-        if (matched?.checked === 'popular') {
-          tagSortMenu(matched);
-          continue;
-        }
-      }
-      untagSortMenu(menu);
+    activeMenu = onHome ? findActiveSortMenu() : undefined;
+    if (activeMenu && !popularOverride && activeMenu.checked === 'popular') {
+      setTagged(activeMenu);
+    } else {
+      clearTagged();
     }
   };
 
   const observedTablists = new WeakSet<Element>();
   const tabObserver = new MutationObserver(syncOpenMenus);
-  const observedMenus = new WeakSet<Element>();
-  // Observe only childList/subtree on open menus so setting data-eleven-* attributes never loops.
-  const menuObserver = new MutationObserver(syncOpenMenus);
+  const observedLayers = new WeakSet<Element>();
+  // Observe childList/subtree and data-testid on #layers (never data-eleven-* attributes) so menu
+  // mounts, removals, check moves and ambiguity changes all re-sync without looping.
+  const layersObserver = new MutationObserver(syncOpenMenus);
 
   ctx.watch(sel.homeTabs, (tablist) => {
     if (!observedTablists.has(tablist)) {
@@ -162,15 +219,18 @@ export function watchSortMenu(
     syncOpenMenus();
   });
 
-  ctx.watch(LAYERS_MENU, (menu) => {
-    if (!observedMenus.has(menu)) {
-      observedMenus.add(menu);
-      menuObserver.observe(menu, { childList: true, subtree: true });
+  ctx.watch(LAYERS, (layers) => {
+    if (!observedLayers.has(layers)) {
+      observedLayers.add(layers);
+      layersObserver.observe(layers, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['data-testid'],
+      });
     }
     syncOpenMenus();
   });
-
-  ctx.watch(LAYERS_MENUITEM, () => syncOpenMenus());
 
   ctx.onRoute((route) => {
     onHome = route.name === 'home';
@@ -178,34 +238,46 @@ export function watchSortMenu(
     syncOpenMenus();
   });
 
-  // If X sends its own first-page Following request after a Popular pick, no toast is needed.
+  // Cancel the reload toast only when X itself sends a first-page Following request (never on a
+  // cursor page, where page 1 on screen is still newest first).
   receive<FollowingOrder | undefined>(
     events.followingFirstPage,
     (order) => {
-      if (order !== 'recent') cancelToast();
+      if (order === 'popular') {
+        firstPagePopular = true;
+        cancelToast();
+      } else if (order === 'recent') {
+        firstPagePopular = false;
+      } else {
+        cancelToast();
+      }
     },
     ctx.signal,
   );
 
   const pickFromEvent = (event: Event) => {
-    if (!onHome || !isTrusted(event)) return;
+    if (!onHome || event.defaultPrevented || !isTrusted(event)) return;
     const target = event.target instanceof Element ? event.target : null;
     const item = target?.closest<HTMLElement>('[role="menuitem"]');
-    if (!item || item.getAttribute('aria-disabled') === 'true') return;
-    const matched = matchSortMenu(item.closest('[role="menu"]'));
-    if (!matched) return;
+    if (!item || isDisabled(item)) return;
+    // Re-sync so a newly mounted or second open menu is accounted for before matching.
+    syncOpenMenus();
+    const matched = activeMenu;
+    if (!matched?.menu.contains(item)) return;
 
     if (item === matched.popular) {
       popularOverride = true;
       writeFollowingPopularOverride(true);
       send(events.followingOverride, true);
-      untagSortMenu(matched.menu);
-      if (followingOrder() !== 'popular' && toastTimer === undefined) {
+      clearTagged();
+      if (!firstPagePopular && toastTimer === undefined) {
         toastTimer = setTimeout(() => {
           toastTimer = undefined;
-          if (ctx.signal.aborted || !onHome || !popularOverride) return;
-          if (followingOrder() === 'popular') return;
-          toast('Following will be in Popular order in this tab from the next load.');
+          if (ctx.signal.aborted || !onHome || !popularOverride || firstPagePopular) return;
+          toast('Following switches to Popular when X next loads it.', {
+            label: 'Reload',
+            onClick: reload,
+          });
         }, POPULAR_TOAST_DELAY_MS);
       }
     } else if (item === matched.recent) {
@@ -217,27 +289,29 @@ export function watchSortMenu(
     }
   };
 
-  // Capture phase so the page script hears about the pick before X's own click/key handler can
-  // send a Following request or close the menu.
+  // Capture phase so the page script hears about the pick before X's own handler can send a
+  // Following request or close the menu. X's rows are React Native Web pressables: Enter activates
+  // on keydown and Space activates on keyup.
   document.addEventListener(
     'click',
     (event) => {
-      if (event.button === 0) pickFromEvent(event);
+      if (event.button !== 0 || hasModifier(event)) return;
+      pickFromEvent(event);
     },
     { capture: true, signal: ctx.signal },
   );
   document.addEventListener(
     'keydown',
     (event) => {
-      if (
-        (event.key !== 'Enter' && event.key !== ' ') ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        event.repeat
-      ) {
-        return;
-      }
+      if (event.key !== 'Enter' || event.repeat || hasModifier(event)) return;
+      pickFromEvent(event);
+    },
+    { capture: true, signal: ctx.signal },
+  );
+  document.addEventListener(
+    'keyup',
+    (event) => {
+      if (event.key !== ' ' || hasModifier(event)) return;
       pickFromEvent(event);
     },
     { capture: true, signal: ctx.signal },
@@ -246,7 +320,8 @@ export function watchSortMenu(
   return () => {
     cancelToast();
     tabObserver.disconnect();
-    menuObserver.disconnect();
-    clearAllTags();
+    layersObserver.disconnect();
+    activeMenu = undefined;
+    clearTagged();
   };
 }

@@ -26,6 +26,7 @@ import {
   watchSortMenu,
 } from '../src/features/following/sort-menu.ts';
 import { features } from '../src/features/index.ts';
+import { toast } from '../src/ui/toast.ts';
 import { setXPage } from '../src/x/page.ts';
 
 const css = readFileSync('src/features/following/style.css', 'utf8');
@@ -579,6 +580,11 @@ describe('Following sort menu on X’s old client', () => {
       checkedRow?: 0 | 1 | 'none' | 'both';
       rowCount?: number;
       insideLayers?: boolean;
+      heading?: boolean;
+      wrapperTestId?: string;
+      menuTestId?: string;
+      dropdownTestId?: string;
+      rowTestIds?: (string | undefined)[];
     } = {},
   ) {
     const {
@@ -589,6 +595,11 @@ describe('Following sort menu on X’s old client', () => {
       checkedRow = 0,
       rowCount = 2,
       insideLayers = true,
+      heading = true,
+      wrapperTestId,
+      menuTestId,
+      dropdownTestId,
+      rowTestIds = [],
     } = opts;
     const { col, tabs } = oldClientTabs(selectedIndex, asLinks);
     const followingTab = tabs[1];
@@ -600,16 +611,28 @@ describe('Following sort menu on X’s old client', () => {
     const rows = Array.from({ length: rowCount }, (_, i) => {
       const label = h('span', {}, `Row ${i}`);
       const hasCheck = checkedRow === 'both' || checkedRow === i;
-      return h('div', { role: 'menuitem', tabindex: '0' }, label, hasCheck ? checkSvg() : false);
+      return h(
+        'div',
+        { role: 'menuitem', tabindex: '0', 'data-testid': rowTestIds[i] },
+        label,
+        hasCheck ? checkSvg() : false,
+      );
     });
-    const menu = h('div', { role: 'menu' }, h('div', {}, ...rows));
-    const layers = h('div', { id: 'layers' }, insideLayers ? menu : false);
+    const inner = h(
+      'div',
+      { 'data-testid': dropdownTestId },
+      heading ? h('div', {}, h('span', {}, 'Sort posts by')) : false,
+      ...rows,
+    );
+    const menu = h('div', { role: 'menu', 'data-testid': menuTestId }, inner);
+    const wrappedMenu = wrapperTestId ? h('div', { 'data-testid': wrapperTestId }, menu) : menu;
+    const layers = h('div', { id: 'layers' }, insideLayers ? wrappedMenu : false);
     document.body.append(col, layers);
-    if (!insideLayers) document.body.append(menu);
+    if (!insideLayers) document.body.append(wrappedMenu);
     return { col, tabs, followingTab, layers, menu, rows };
   }
 
-  function startSortWatcher(initialPath = '/home') {
+  function startSortWatcher(initialPath = '/home', reload = vi.fn()) {
     history.replaceState(null, '', initialPath);
     const controller = new AbortController();
     const routeListeners = new Set<(route: Route) => void>();
@@ -624,9 +647,10 @@ describe('Following sort menu on X’s old client', () => {
           cb(current);
         },
       },
-      (event) => trusted.has(event),
+      { isTrusted: (event) => trusted.has(event), reload },
     );
     return {
+      reload,
       trust<T extends Event>(event: T): T {
         trusted.add(event);
         return event;
@@ -643,9 +667,10 @@ describe('Following sort menu on X’s old client', () => {
     };
   }
 
-  const toastText = () =>
-    document.getElementById('eleven-toast-host')?.shadowRoot?.querySelector('[role="status"]')
-      ?.textContent;
+  const toastStatus = () =>
+    document.getElementById('eleven-toast-host')?.shadowRoot?.querySelector('[role="status"]');
+  const toastText = () => toastStatus()?.textContent;
+  const toastButton = () => toastStatus()?.querySelector<HTMLButtonElement>('button');
 
   it('matches only the expanded Following sort menu under #layers with two rows and one check', () => {
     history.replaceState(null, '', '/home');
@@ -675,6 +700,11 @@ describe('Following sort menu on X’s old client', () => {
       { rowCount: 3, checkedRow: 0 },
       { checkedRow: 'none' },
       { checkedRow: 'both' },
+      { menuTestId: 'SomeMenu' },
+      { wrapperTestId: 'LayerWrap' },
+      { dropdownTestId: 'Dropdown' },
+      { rowTestIds: ['row-0', undefined] },
+      { rowTestIds: [undefined, 'row-1'] },
     ];
     for (const opts of invalidCases) {
       document.body.replaceChildren();
@@ -784,10 +814,14 @@ describe('Following sort menu on X’s old client', () => {
     expect(overrides).toEqual([true, false]);
     expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
 
-    // Trusted Space on row 1 (Popular) also counts.
+    // Trusted Space on row 1 (Popular) activates on keyup, not keydown.
     rows[0]?.dispatchEvent(
       watcher.trust(new KeyboardEvent('keydown', { key: ' ', bubbles: true })),
     );
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([true, false]);
+
+    rows[0]?.dispatchEvent(watcher.trust(new KeyboardEvent('keyup', { key: ' ', bubbles: true })));
     expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
     expect(overrides).toEqual([true, false, true]);
 
@@ -795,38 +829,202 @@ describe('Following sort menu on X’s old client', () => {
     sub.abort();
   });
 
-  it('shows a toast after ~2s when X sends no Following first-page request, and skips it when X does', async () => {
+  it('rejects ambiguous multiple open menus and unrelated menus while Following is expanded', async () => {
+    const overrides: boolean[] = [];
+    const sub = new AbortController();
+    receive<boolean>(events.followingOverride, (v) => overrides.push(v), sub.signal);
+
+    const watcher = startSortWatcher('/home');
+    const { layers, menu: first, rows: firstRows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    await tick();
+    expect(first.getAttribute('data-eleven-following-sort')).toBe('recent');
+
+    // A second matching two-row menu opens under #layers: ambiguous -> neither tagged, neither picks.
+    const secondRow0 = h(
+      'div',
+      { role: 'menuitem', tabindex: '0' },
+      h('span', {}, 'A'),
+      checkSvg(),
+    );
+    const secondRow1 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'B'));
+    const second = h('div', { role: 'menu' }, h('div', {}, secondRow0, secondRow1));
+    layers.append(second);
+    await tick();
+
+    expect(first.getAttribute('data-eleven-following-sort')).toBeNull();
+    expect(second.getAttribute('data-eleven-following-sort')).toBeNull();
+    expect(matchSortMenu(first)).toBeUndefined();
+    expect(matchSortMenu(second)).toBeUndefined();
+
+    firstRows[0]?.dispatchEvent(
+      watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })),
+    );
+    secondRow0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([]);
+
+    // Once the unrelated menu has a data-testid (like X's Dropdown), the real sort menu matches
+    // again, and clicking the unrelated menu still does nothing.
+    second.setAttribute('data-testid', 'OtherMenu');
+    await tick();
+    expect(first.getAttribute('data-eleven-following-sort')).toBe('recent');
+    secondRow0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([]);
+
+    watcher.stop();
+    sub.abort();
+  });
+
+  it('rejects modified, cancelled, and disabled menu activations', async () => {
+    const overrides: boolean[] = [];
+    const sub = new AbortController();
+    receive<boolean>(events.followingOverride, (v) => overrides.push(v), sub.signal);
+
+    const watcher = startSortWatcher('/home');
+    const { rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    await tick();
+    const row0 = rows[0] as HTMLElement;
+
+    // Modified clicks and non-primary clicks.
+    for (const init of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { button: 1 },
+    ]) {
+      row0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, ...init })));
+    }
+    // Modified Enter (including Shift+Enter), repeat Enter, and modified Space keyup.
+    for (const init of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { repeat: true },
+    ]) {
+      row0.dispatchEvent(
+        watcher.trust(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init })),
+      );
+    }
+    row0.dispatchEvent(
+      watcher.trust(new KeyboardEvent('keyup', { key: ' ', shiftKey: true, bubbles: true })),
+    );
+    // Already cancelled events (defaultPrevented).
+    const cancelledClick = watcher.trust(
+      new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+    );
+    cancelledClick.preventDefault();
+    row0.dispatchEvent(cancelledClick);
+
+    const cancelledEnter = watcher.trust(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    cancelledEnter.preventDefault();
+    row0.dispatchEvent(cancelledEnter);
+
+    // Disabled rows: disabled attribute, aria-disabled="true", inert ancestor.
+    row0.setAttribute('disabled', '');
+    row0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    row0.removeAttribute('disabled');
+
+    row0.setAttribute('aria-disabled', 'true');
+    row0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    row0.removeAttribute('aria-disabled');
+
+    row0.parentElement?.setAttribute('inert', '');
+    row0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+    row0.parentElement?.removeAttribute('inert');
+
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
+    expect(overrides).toEqual([]);
+
+    watcher.stop();
+    sub.abort();
+  });
+
+  it('clears tags directly on a detached menu when replaced or stopped', async () => {
+    const watcher = startSortWatcher('/home');
+    const { layers, menu, rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+    expect(rows[0]?.getAttribute('data-eleven-sort-check')).toBe('hide');
+    expect(rows[1]?.getAttribute('data-eleven-sort-check')).toBe('show');
+
+    // Detach the menu before stopping: cleanup must still strip tags on the detached nodes.
+    menu.remove();
+    expect(menu.isConnected).toBe(false);
+    watcher.stop();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+    expect(rows[0]?.getAttribute('data-eleven-sort-check')).toBeNull();
+    expect(rows[1]?.getAttribute('data-eleven-sort-check')).toBeNull();
+
+    // Also verify replacement clears tags on an earlier detached menu.
+    const watcher2 = startSortWatcher('/home');
+    layers.append(menu);
+    await tick();
+    expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
+    menu.remove();
+
+    const freshRow0 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'P'), checkSvg());
+    const freshRow1 = h('div', { role: 'menuitem', tabindex: '0' }, h('span', {}, 'R'));
+    const freshMenu = h('div', { role: 'menu' }, h('div', {}, freshRow0, freshRow1));
+    layers.append(freshMenu);
+    await tick();
+
+    expect(menu.getAttribute('data-eleven-following-sort')).toBeNull();
+    expect(rows[0]?.getAttribute('data-eleven-sort-check')).toBeNull();
+    expect(rows[1]?.getAttribute('data-eleven-sort-check')).toBeNull();
+    expect(freshMenu.getAttribute('data-eleven-following-sort')).toBe('recent');
+
+    watcher2.stop();
+  });
+
+  it('shows a Reload toast after ~2s unless a first-page request follows (never cancelled by a cursor page)', async () => {
     vi.useFakeTimers();
     document.body.style.backgroundColor = 'rgb(255, 255, 255)';
     try {
-      const watcher = startSortWatcher('/home');
+      const reload = vi.fn();
+      const watcher = startSortWatcher('/home', reload);
       const { rows } = mountOldHomeWithSortMenu({ checkedRow: 0 });
 
-      // Pick Popular; no Following request follows -> toast appears after delay.
+      // Pick Popular; a ranked cursor page flips followingOrder() within 2s (no followingFirstPage).
+      // Page 1 is still newest first, so the toast MUST still appear.
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
-      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS - 1);
+      vi.advanceTimersByTime(500);
+      setFollowingOrder('popular');
+      vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS - 501);
       expect(toastText()).toBeUndefined();
       vi.advanceTimersByTime(1);
-      expect(toastText()).toContain('Popular');
-      expect(toastText()).toContain('this tab');
+      expect(toastText()).toContain('Following switches to Popular when X next loads it.');
+      const button = toastButton();
+      expect(button?.textContent).toBe('Reload');
+      expect(button?.type).toBe('button');
 
-      // Clear toast and reset to Recent, then pick Popular again with a first-page request following.
-      document.getElementById('eleven-toast-host')?.remove();
+      // Pressing Reload invokes the callback and removes the toast immediately.
+      button?.click();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(toastStatus()).toBeUndefined();
+
+      // Reset to Recent, then pick Popular with a genuine first-page request following -> no toast.
+      setFollowingOrder('recent');
       rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      send(events.followingFirstPage, 'recent');
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
       vi.advanceTimersByTime(500);
       send(events.followingFirstPage, 'popular');
       vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
       expect(toastText()).toBeUndefined();
 
-      // Picking Popular when the feed is already in Popular order shows no toast.
-      setFollowingOrder('popular');
+      // Now that page 1 is Popular, picking Popular again shows no toast.
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
       vi.advanceTimersByTime(POPULAR_TOAST_DELAY_MS);
       expect(toastText()).toBeUndefined();
 
-      // Picking Recent or leaving Home before the delay cancels the pending toast.
-      setFollowingOrder('recent');
+      // Once a Recent first page arrives, picking Popular and leaving Home cancels the pending toast.
+      rows[1]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
+      send(events.followingFirstPage, 'recent');
       rows[0]?.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, button: 0 })));
       vi.advanceTimersByTime(500);
       watcher.navigate('/explore');
@@ -834,6 +1032,34 @@ describe('Following sort menu on X’s old client', () => {
       expect(toastText()).toBeUndefined();
 
       watcher.stop();
+    } finally {
+      document.body.style.backgroundColor = '';
+      vi.useRealTimers();
+    }
+  });
+
+  it('toast supports an optional action button with an 8s lifetime while keeping plain toast unchanged', () => {
+    vi.useFakeTimers();
+    document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    try {
+      // Plain toast: no button, starts leaving after 3000ms for short text.
+      toast('Copied');
+      expect(toastText()).toBe('Copied');
+      expect(toastButton()).toBeNull();
+      vi.advanceTimersByTime(3250);
+      expect(toastStatus()).toBeUndefined();
+
+      // Action toast: stays up through 7999ms, leaves after 8000ms.
+      const onClick = vi.fn();
+      toast('Saved', { label: 'Undo', onClick });
+      expect(toastButton()?.textContent).toBe('Undo');
+      vi.advanceTimersByTime(7999);
+      expect(toastStatus()?.classList.contains('leaving')).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(toastStatus()?.classList.contains('leaving')).toBe(true);
+      vi.advanceTimersByTime(200);
+      expect(toastStatus()).toBeUndefined();
+      expect(onClick).not.toHaveBeenCalled();
     } finally {
       document.body.style.backgroundColor = '';
       vi.useRealTimers();
@@ -1095,5 +1321,60 @@ describe('first-request timing and followingOrder() on X’s new client', () => 
     });
     const sent = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
     expect(sent.variables.enableRanking).toBe(false);
+  });
+
+  it('preserves a Popular pick across engine.boot() on a cold cache when sort is Recent, and clears it when neutral or disabled', async () => {
+    trackListeners();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    cleanups.push(() => vi.unstubAllGlobals());
+
+    // Case 1: cold localStorage cache, sessionStorage holds Popular pick, saved settings have sort: recent.
+    localStorage.clear();
+    sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+    document.body.append(h('div', { id: 'react-root' }));
+
+    vi.resetModules();
+    const { saveSettings: save1 } = await import('../src/core/settings.ts');
+    await save1({ features: { following: { opts: { sort: 'recent' } } } });
+    const { installHooks: install1 } = await import('../src/page/hooks.ts');
+    const { boot: boot1 } = await import('../src/content/engine.ts');
+    install1('old');
+    await boot1();
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+
+    // Case 2: cold cache, everything neutral (following feature does not run) -> loaded settings clear the pick.
+    for (const fn of cleanups.splice(0)) fn();
+    XMLHttpRequest.prototype.open = originals.open;
+    XMLHttpRequest.prototype.send = originals.send;
+    XMLHttpRequest.prototype.abort = originals.abort;
+    window.fetch = originals.fetch;
+    history.pushState = originals.pushState;
+    history.replaceState = originals.replaceState;
+    trackListeners();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    cleanups.push(() => vi.unstubAllGlobals());
+    localStorage.clear();
+    sessionStorage.setItem(FOLLOWING_POPULAR_KEY, '1');
+
+    vi.resetModules();
+    const { saveSettings: save2 } = await import('../src/core/settings.ts');
+    await save2({});
+    const { installHooks: install2 } = await import('../src/page/hooks.ts');
+    const { boot: boot2 } = await import('../src/content/engine.ts');
+    install2('old');
+    await boot2();
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
   });
 });
