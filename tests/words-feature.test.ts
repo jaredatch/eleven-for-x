@@ -2,7 +2,7 @@
 // streamed posts on the new client, and the settings editor.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { restore, skippedReplies, wouldFold } from '../src/core/collapse.ts';
+import { filtered, restore, skippedReplies, wouldFold } from '../src/core/collapse.ts';
 import { h, watch } from '../src/core/dom.ts';
 import {
   type Feature,
@@ -189,7 +189,7 @@ Object.assign(chrome.runtime, { sendMessage: vi.fn(async () => {}) });
 afterEach(async () => {
   for (const stop of stops) stop();
   stops = [];
-  updateWords(() => []);
+  await updateWords(() => []);
   document.body.replaceChildren();
   list.replaceChildren();
   await settled();
@@ -230,7 +230,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   beforeEach(() => setXPage(which));
 
   it('folds matching posts including followed accounts, and names the entry on the line', async () => {
-    updateWords(() => ['MRR']);
+    await updateWords(() => ['MRR']);
     const friend = tweet({ handle: 'alice', following: true, text: 'hit $10k MRR this month' });
     const mutual = tweet({
       handle: 'bob',
@@ -239,7 +239,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
       text: 'growing mrr!',
     });
     const clean = tweet({ handle: 'carol', text: 'quiet morning walk' });
-    document.body.append(homeTabs('for-you'));
+    document.body.append(menuFor('viewer'), homeTabs('for-you'));
     show(rowOf(friend), rowOf(mutual), rowOf(clean));
 
     start(words, '/home');
@@ -250,11 +250,40 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(state(clean)).toBe('');
   });
 
-  it('matches Home, lists, and status replies, and leaves other routes alone', async () => {
-    updateWords(() => ['MRR']);
-    const root = tweet({ text: 'unrelated topic' });
+  it('waits until the reader is known so their own posts never fold, log, or judge true', async () => {
+    await updateWords(() => ['MRR']);
+    const mine = tweet({ handle: `Reader${which}`, text: 'my MRR update' });
+    const other = tweet({ handle: 'stranger', text: 'their MRR update' });
+    document.body.append(homeTabs('for-you'));
+    show(rowOf(mine), rowOf(other));
+
+    start(words, '/home');
+    await settled();
+
+    // Before X draws its menu, viewer is unknown: nothing folds, nothing logs, judge says false.
+    expect(state(mine)).toBe('');
+    expect(state(other)).toBe('');
+    expect(wouldFold(mine.id)).toBe(false);
+    expect(wouldFold(other.id)).toBe(false);
+    expect(filtered().some((e) => e.id === mine.id || e.id === other.id)).toBe(false);
+
+    // Once the menu renders, other posts fold and the reader's own stays untouched and unlogged.
+    document.body.prepend(menuFor(`Reader${which}`));
+    await settled();
+
+    expect(state(mine)).toBe('');
+    expect(state(other)).toContain('matches “\u2068MRR\u2069”');
+    expect(wouldFold(mine.id)).toBe(false);
+    expect(wouldFold(other.id)).toBe(true);
+    expect(filtered().some((e) => e.id === mine.id)).toBe(false);
+    expect(filtered().some((e) => e.id === other.id)).toBe(true);
+  });
+
+  it('matches Home, lists, and status replies, and leaves other routes and sub-pages alone', async () => {
+    await updateWords(() => ['MRR']);
+    const root = tweet({ handle: 'op', text: 'unrelated topic' });
     const post = tweet({ replyToId: root.id, text: 'talking about MRR' });
-    document.body.append(homeTabs('following'));
+    document.body.append(menuFor('viewer'), homeTabs('following'));
     show(focusedRow(root), rowOf(post));
     const { go } = start(words, '/home');
     await settled();
@@ -265,7 +294,13 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
       return state(post) !== '';
     };
 
-    for (const path of ['/home', '/i/lists/5', '/i/lists/5/', pathOf(root)]) {
+    for (const path of [
+      '/home',
+      '/i/lists/5',
+      '/i/lists/5/',
+      pathOf(root),
+      `${pathOf(root)}/photo/1`,
+    ]) {
       expect(await matchedAt(path), path).toBe(true);
     }
     for (const path of [
@@ -276,13 +311,14 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
       '/i/bookmarks',
       '/notifications',
       '/explore',
+      '/i/lists/5/members',
+      `${pathOf(root)}/quotes`,
+      `${pathOf(root)}/retweets`,
     ]) {
       expect(await matchedAt(path), path).toBe(false);
     }
 
     if (which === 'new') {
-      expect(await matchedAt('/i/lists/5/members')).toBe(false);
-      expect(await matchedAt(`${pathOf(root)}/quotes`)).toBe(false);
       // Pinned list tab on Home is not filterable on the new client.
       go('/home');
       for (const tab of document.querySelectorAll('[role="tab"]')) {
@@ -296,44 +332,80 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     }
   });
 
-  it('spares the focused post, ancestor posts above it, ads, the reader, and restored posts', async () => {
-    updateWords(() => ['MRR']);
-    const ancestor = tweet({ text: 'ancestor mentions MRR' });
-    const root = tweet({ replyToId: ancestor.id, text: 'root mentions MRR' });
-    const reply = tweet({ replyToId: root.id, text: 'reply mentions MRR' });
+  it('on a post page only filters replies linked to the post, sparing author thread, unrelated posts and sub-pages', async () => {
+    await updateWords(() => ['MRR']);
+    const ancestor = tweet({ handle: 'earlier', text: 'ancestor mentions MRR' });
+    const root = tweet({ handle: 'op', replyToId: ancestor.id, text: 'root mentions MRR' });
+    const authorContinuation = tweet({
+      handle: 'op',
+      replyToId: root.id,
+      text: 'part 2 about MRR',
+    });
+    const replyToContinuation = tweet({
+      handle: 'stranger1',
+      replyToId: authorContinuation.id,
+      text: 'replying MRR',
+    });
+    const directReply = tweet({ handle: 'stranger2', replyToId: root.id, text: 'direct MRR' });
+    const unrelatedBelow = tweet({ handle: 'discover', text: 'standalone MRR post below' });
+    const otherConvParent = tweet({ handle: 'someone', text: 'other thread' });
+    const otherConvReply = tweet({
+      handle: 'stranger3',
+      replyToId: otherConvParent.id,
+      text: 'other conversation MRR',
+    });
     const mine = tweet({ replyToId: root.id, handle: `Me${which}`, text: 'my MRR post' });
     const dataAd = tweet({ replyToId: root.id, promoted: true, text: 'sponsored MRR' });
     const domAd = tweet({ replyToId: root.id, text: 'promoted MRR' });
     const toRestore = tweet({ replyToId: root.id, text: 'restorable MRR' });
 
+    document.body.prepend(menuFor(`Me${which}`));
     show(
       rowOf(ancestor),
       focusedRow(root),
-      rowOf(reply),
+      rowOf(authorContinuation),
+      rowOf(replyToContinuation),
+      rowOf(directReply),
+      rowOf(unrelatedBelow),
+      rowOf(otherConvReply),
       rowOf(mine),
       rowOf(dataAd),
       rowOf(domAd, { ad: which === 'new' }),
       rowOf(toRestore),
     );
-    start(words, pathOf(root));
-    await settled();
-    document.body.prepend(menuFor(`Me${which}`));
+    const { go } = start(words, pathOf(root));
     await settled();
 
     expect(state(ancestor)).toBe('');
     if (which === 'old') expect(state(root)).toBe('');
-    expect(state(reply)).toContain('matches “\u2068MRR\u2069”');
+    expect(state(authorContinuation)).toBe('');
+    expect(state(replyToContinuation)).toContain('matches “\u2068MRR\u2069”');
+    expect(state(directReply)).toContain('matches “\u2068MRR\u2069”');
+    expect(state(unrelatedBelow)).toBe('');
+    expect(state(otherConvReply)).toBe('');
     expect(state(mine)).toBe('');
     expect(state(dataAd)).toBe('');
     if (which === 'new') expect(state(domAd)).toBe('');
 
+    expect(wouldFold(authorContinuation.id)).toBe(false);
+    expect(wouldFold(unrelatedBelow.id)).toBe(false);
+    expect(wouldFold(otherConvReply.id)).toBe(false);
+    expect(wouldFold(replyToContinuation.id)).toBe(true);
+    expect(wouldFold(directReply.id)).toBe(true);
+
     restore(toRestore.id);
     await settled();
     expect(state(toRestore)).toBe('');
+
+    // Navigating to the post's quotes page releases replies too.
+    go(`${pathOf(root)}/quotes`);
+    await settled();
+    expect(state(directReply)).toBe('');
+    expect(wouldFold(directReply.id)).toBe(false);
   });
 
   it('matches long posts (note_tweet) and quoted posts, never handles or link cards', async () => {
-    updateWords(() => ['MRR']);
+    await updateWords(() => ['MRR']);
     // Extract a real long post whose match appears past the 280-char preview.
     const longId = newId();
     const extracted = extractTweets({
@@ -363,7 +435,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
       card: { tco: 'https://t.co/abc', url: 'https://mrr.example/post', domain: 'mrr.example' },
     });
 
-    document.body.append(homeTabs('for-you'));
+    document.body.append(menuFor('viewer'), homeTabs('for-you'));
     show(
       rowOf(longPost),
       rowOf(quoting, { quoting: quotedMatch.id }),
@@ -382,13 +454,14 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('supports Label, Collapse and Hide, and respects priority between bots and reply-triage', async () => {
-    updateWords(() => ['MRR']);
-    const root = tweet({ text: 'topic' });
+    await updateWords(() => ['MRR']);
+    const root = tweet({ handle: 'op', text: 'topic' });
     const botAndWord = tweet({ replyToId: root.id, text: 'bot talking MRR' });
     const wordAndUnverified = tweet({ replyToId: root.id, text: 'stranger talking MRR' });
     const onlyUnverified = tweet({ replyToId: root.id, text: 'stranger talking cats' });
     await flagBot(botAndWord);
 
+    document.body.prepend(menuFor('viewer'));
     start(bots, pathOf(root), { filtered: 'collapse' });
     // Let bots finish its initial async read of the feed from storage.local.
     await settled();
@@ -433,13 +506,14 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('registers a judge for Markdown replies (including unmounted), and skips it on Label', async () => {
-    updateWords(() => ['MRR']);
-    const root = tweet({ text: 'topic' });
+    await updateWords(() => ['MRR']);
+    const root = tweet({ handle: 'op', text: 'topic' });
     const matched = tweet({ replyToId: root.id, text: 'MRR growth' });
     const answer = tweet({ replyToId: matched.id, text: 'nice!' });
     const unmounted = tweet({ replyToId: root.id, text: 'unmounted MRR' });
     const clean = tweet({ replyToId: root.id, text: 'plain reply' });
 
+    document.body.prepend(menuFor('viewer'));
     show(focusedRow(root), rowOf(matched), rowOf(answer), rowOf(clean));
     const running = start(words, pathOf(root), { filtered: 'collapse' });
     await settled();
@@ -466,9 +540,9 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('judges each post once per list version and re-checks when the list changes', async () => {
-    updateWords(() => ['MRR']);
+    await updateWords(() => ['MRR']);
     const post = tweet({ text: 'growing MRR' });
-    document.body.append(homeTabs('for-you'));
+    document.body.append(menuFor('viewer'), homeTabs('for-you'));
     show(rowOf(post));
 
     const regex = getCompiledWords().entries[0]?.regex as RegExp;
@@ -486,7 +560,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(spy).toHaveBeenCalledTimes(1);
 
     // Changing the word list compiles a fresh regex, invalidates the cache, and releases posts.
-    updateWords(() => ['crypto']);
+    await updateWords(() => ['crypto']);
     const nextRegex = getCompiledWords().entries[0]?.regex as RegExp;
     const nextSpy = vi.spyOn(nextRegex, 'test');
     await settled();
@@ -499,6 +573,48 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(nextSpy).toHaveBeenCalledTimes(callsAfterChange);
     spy.mockRestore();
     nextSpy.mockRestore();
+  });
+
+  it('stays idle with an empty list and releases once when cleared', async () => {
+    await updateWords(() => []);
+    const post = tweet({ text: 'growing MRR' });
+    document.body.append(menuFor('viewer'), homeTabs('for-you'));
+    show(rowOf(post));
+
+    const qsa = vi.spyOn(document, 'querySelectorAll');
+    const ownQueries = () =>
+      qsa.mock.calls
+        .map(([selector]) => String(selector))
+        .filter((s) => s === xPage().post || s === 'nav a[href]' || s.includes('words'));
+
+    const { data, go } = start(words, '/home');
+    data();
+    go('/i/lists/5');
+    go('/home');
+    show(rowOf(post));
+    await settled();
+    // With an empty list, words neither scans posts/menu nor calls releaseAll().
+    expect(ownQueries()).toEqual([]);
+
+    // Adding a word activates watching and folds the post.
+    await updateWords(() => ['MRR']);
+    await settled();
+    expect(state(post)).toContain('MRR');
+
+    // Clearing the list calls releaseAll('words') once and returns to idle.
+    qsa.mockClear();
+    await updateWords(() => []);
+    await settled();
+    expect(state(post)).toBe('');
+    expect(ownQueries().filter((s) => s.includes('words'))).toHaveLength(1);
+
+    qsa.mockClear();
+    data();
+    go('/i/lists/5');
+    show(rowOf(post));
+    await settled();
+    expect(ownQueries()).toEqual([]);
+    qsa.mockRestore();
   });
 });
 
