@@ -684,3 +684,23 @@ export function releaseAll(owner: string) {
     release(el, owner);
   }
 }
+
+/**
+ * Hides a post element for an active view without logging, counting, or touching any filter's
+ * attributes underneath. An ad is never hidden.
+ */
+export function setAside(el: HTMLElement, owner: string, tweetId: string): boolean {
+  if (isAd(el, tweetId)) {
+    clearAside(el, owner);
+    return false;
+  }
+  const current = el.dataset.elevenAside;
+  if (current && current !== owner) return false;
+  el.dataset.elevenAside = owner;
+  return true;
+}
+
+/** Removes `owner`'s aside mark from a post element. */
+export function clearAside(el: HTMLElement, owner: string) {
+  if (el.dataset.elevenAside === owner) delete el.dataset.elevenAside;
+}

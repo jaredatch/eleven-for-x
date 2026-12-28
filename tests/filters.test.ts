@@ -271,7 +271,36 @@ describe('Reply triage', () => {
     const defaults = Object.fromEntries(
       Object.entries(replyTriage.options ?? {}).map(([key, o]) => [key, o.default]),
     );
-    expect(replyTriage.page?.({ ...defaults, filtered: 'label' } as never)?.pace).toEqual([]);
+    expect(
+      replyTriage.page?.({ ...defaults, filtered: 'label', followView: false } as never)?.pace,
+    ).toEqual([]);
+    // The "People you follow" view can hide replies, so it paces replies even on Label or with all
+    // filters switched off.
+    expect(replyTriage.page?.({ ...defaults, filtered: 'label' } as never)?.pace).toEqual([
+      'replies',
+    ]);
+    expect(
+      replyTriage.page?.({
+        ...defaults,
+        unverified: false,
+        newAccounts: 'off',
+        fast: false,
+        ratio: false,
+        bot: false,
+        followView: true,
+      } as never)?.pace,
+    ).toEqual(['replies']);
+    expect(
+      replyTriage.page?.({
+        ...defaults,
+        unverified: false,
+        newAccounts: 'off',
+        fast: false,
+        ratio: false,
+        bot: false,
+        followView: false,
+      } as never)?.pace,
+    ).toEqual([]);
     expect(replyTriage.page?.({ ...defaults, filtered: 'collapse' } as never)?.pace).toEqual([
       'replies',
     ]);

@@ -1,18 +1,23 @@
 import {
+  clearAside,
   isShown,
   onShown,
   registerJudge,
   release,
   releaseAll,
+  setAside,
   treat,
 } from '../../core/collapse.ts';
+import { h } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
 import type { Route } from '../../core/route.ts';
 import { filteredNote } from '../../core/stats.ts';
 import { answeredBy, getTweet, snowflakeTime, type TweetMeta } from '../../core/tweets.ts';
 import { accountAge, lopsidedFollows } from '../../core/users.ts';
+import { closeMenu, openMenu } from '../../ui/menu.ts';
 import { xPage } from '../../x/page.ts';
 import { filterable, followViewer } from '../../x/surface.ts';
+import { computeFollowView, EMPTY_FOLLOW_VIEW, type FollowView } from './follow-view.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 /** Links in the focused post to pages about itself. A post quoted in it has none. */
@@ -58,9 +63,11 @@ export function botRequest(
 
 /** Whether a post is a reply to `rootId`, directly or down its chain of loaded replies. */
 function repliesTo(reply: TweetMeta, rootId: string | undefined): boolean {
+  const seen = new Set<string>([reply.id]);
   let parent = reply.replyToId;
-  for (let depth = 0; parent && depth < 100; depth++) {
+  while (parent && !seen.has(parent)) {
     if (parent === rootId) return true;
+    seen.add(parent);
     parent = getTweet(parent)?.replyToId;
   }
   return false;
@@ -81,9 +88,12 @@ export default defineFeature({
   description:
     'Highlights people you follow, and filters replies from the accounts switched on below.',
   default: true,
-  newClient: true,
+  // The "People you follow" view ships on X's old client first; the other options work on both.
+  newClient: ['highlight', 'unverified', 'newAccounts', 'fast', 'ratio', 'bot', 'filtered'],
   keywords: [
     'replies',
+    'people you follow',
+    'following',
     'blue check',
     'verified',
     'unverified',
@@ -98,6 +108,12 @@ export default defineFeature({
       default: true,
       label: 'Highlight people you follow',
       description: 'And people who follow you.',
+    },
+    followView: {
+      type: 'toggle',
+      default: true,
+      label: '“People you follow” view',
+      description: 'A line under a post to show only replies from people you follow.',
     },
     unverified: {
       type: 'toggle',
@@ -151,11 +167,12 @@ export default defineFeature({
       ],
     },
   },
-  // Any filter that collapses or hides shortens the reply list, so X's infinite scroll there gets
-  // paced. Labelling leaves the list its full height and needs no pacing.
-  page: ({ unverified, newAccounts, fast, ratio, bot, filtered }) => ({
+  // Any filter that collapses or hides, or the "People you follow" view, can shorten the reply
+  // list, so X's infinite scroll there gets paced.
+  page: ({ followView, unverified, newAccounts, fast, ratio, bot, filtered }) => ({
     pace:
-      filtered !== 'label' && (unverified || newAccounts !== 'off' || fast || ratio || bot)
+      followView ||
+      (filtered !== 'label' && (unverified || newAccounts !== 'off' || fast || ratio || bot))
         ? ['replies']
         : [],
   }),
@@ -172,6 +189,18 @@ export default defineFeature({
     const below = new Set<string>();
     /** Posts where the reader asked to see what was hidden: collapse there instead. */
     const revealed = new Set<string>();
+    /** Whether the reader turned on the "People you follow" view for this post. */
+    let viewOn = false;
+    let view: FollowView = EMPTY_FOLLOW_VIEW;
+    /** The counts shown in the open combined menu, and one of its buttons to tell if it is open. */
+    let menuKey: string | undefined;
+    let menuEl: HTMLElement | undefined;
+    const closeOwnMenu = () => {
+      if (menuEl?.isConnected) closeMenu();
+      menuKey = undefined;
+      menuEl = undefined;
+    };
+    const isViewAside = (id: string) => viewOn && view.loaded.has(id) && !view.kept.has(id);
     const hiding = () => ctx.options.filtered === 'hide' && !revealed.has(route?.id ?? '');
 
     /**
@@ -189,15 +218,48 @@ export default defineFeature({
       return id && id !== route.id ? undefined : post;
     };
 
-    /** The "N replies hidden · show" line under the focused post. */
-    const summarize = () => {
-      const n = hiding() ? hidden.size : 0;
-      const post = n ? focused() : undefined;
-      for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
-        if (el !== post) delete el.dataset.elevenSummary;
+    const refreshView = () => {
+      if (!ctx.options.followView || route?.name !== 'status' || !route.id || !allowed(route)) {
+        if (viewOn) {
+          viewOn = false;
+          closeOwnMenu();
+        }
+        view = EMPTY_FOLLOW_VIEW;
+        return;
       }
-      if (post) {
-        post.dataset.elevenSummary = `${n} ${n === 1 ? 'reply' : 'replies'} hidden · show`;
+      const root = getTweet(route.id);
+      const author = root?.handle ?? route.user ?? '';
+      view = computeFollowView(route.id, author, root?.authorId, viewer(), below);
+    };
+
+    /** The one line under the focused post: follow view, hidden-replies count, or both. */
+    const summarize = () => {
+      const hiddenCount = hiding() ? hidden.size : 0;
+      const followed = ctx.options.followView ? view.followed : 0;
+      const nextKey =
+        !viewOn && followed > 0 && hiddenCount > 0 ? `${followed}:${hiddenCount}` : undefined;
+      if (menuKey !== undefined && menuKey !== nextKey) closeOwnMenu();
+      let text: string | undefined;
+      if (viewOn) {
+        text = `People you follow · ${count(view.followed)} of ${count(view.loaded.size)} loaded · show all`;
+      } else if (followed > 0 && hiddenCount > 0) {
+        text = `People you follow · ${count(followed)} · ${count(hiddenCount)} ${hiddenCount === 1 ? 'reply' : 'replies'} hidden ▾`;
+      } else if (followed > 0) {
+        text = `People you follow · ${count(followed)}`;
+      } else if (hiddenCount > 0) {
+        text = `${count(hiddenCount)} ${hiddenCount === 1 ? 'reply' : 'replies'} hidden · show`;
+      }
+      const post = text ? focused() : undefined;
+      for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
+        if (el !== post) {
+          delete el.dataset.elevenSummary;
+          delete el.dataset.elevenFollowView;
+        }
+      }
+      if (post && text) {
+        post.dataset.elevenSummary = text;
+        if (viewOn) post.dataset.elevenFollowView = '';
+        else delete post.dataset.elevenFollowView;
       }
     };
 
@@ -243,6 +305,9 @@ export default defineFeature({
         if (reply.following || reply.followedBy) return { highlight: true };
         if (reply.following === undefined || reply.followedBy === undefined) return {};
       }
+      // While the "People you follow" view is on, replies on the path between the post and a kept
+      // reply are exempt from reply triage's own filters, like replies the author answered.
+      if (viewOn && view.kept.has(reply.id)) return {};
       const reason = exchange
         ? exchange === 'request'
           ? { line: 'asked @bot', label: '@bot request' }
@@ -288,6 +353,21 @@ export default defineFeature({
       return { reply, ...judge(reply) };
     };
 
+    /** Records a reply mounted below the focused post so `computeFollowView` sees detached ones. */
+    const noteBelow = (el: HTMLElement): boolean => {
+      if (route?.name !== 'status' || !allowed(route)) return false;
+      const id = page.idOf(el);
+      if (!id || id === route.id || below.has(id)) return false;
+      const reply = getTweet(id);
+      if (!reply || reply.promoted) return false;
+      const post = focused();
+      const follows =
+        !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (!follows && !repliesTo(reply, route.id)) return false;
+      below.add(id);
+      return true;
+    };
+
     const check = (el: HTMLElement) => {
       const id = page.idOf(el);
       const clear = () => {
@@ -298,20 +378,35 @@ export default defineFeature({
       const result = evaluate(id, el);
       if (result === 'keep') return;
       clear();
-      if (!result || !id) return;
+      if (!result || !id) {
+        clearAside(el, 'reply-triage');
+        return;
+      }
       if (result.highlight && ctx.options.highlight) el.dataset.elevenHighlight = '';
-      if (!result.reason) return;
-      // A reply the reader already opened stays open, so it isn't one of the hidden ones.
-      const treatment =
-        ctx.options.filtered === 'label' ? 'label' : hiding() && !isShown(id) ? 'hide' : 'collapse';
-      const label =
-        treatment === 'label'
-          ? result.reason.label
-          : `@${result.reply.handle} · ${result.reason.line} · show`;
-      if (treat(el, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
+      if (result.reason) {
+        // A reply the reader already opened stays open, so it isn't one of the hidden ones.
+        const treatment =
+          ctx.options.filtered === 'label'
+            ? 'label'
+            : hiding() && !isShown(id)
+              ? 'hide'
+              : 'collapse';
+        const label =
+          treatment === 'label'
+            ? result.reason.label
+            : `@${result.reply.handle} · ${result.reason.line} · show`;
+        if (treat(el, 'reply-triage', treatment, label, id) && treatment === 'hide') hidden.add(id);
+      }
+      if (isViewAside(id)) setAside(el, 'reply-triage', id);
+      else clearAside(el, 'reply-triage');
     };
     const checkAll = () => {
-      for (const el of document.querySelectorAll<HTMLElement>(page.post)) check(el);
+      const posts = [...document.querySelectorAll<HTMLElement>(page.post)];
+      if (ctx.options.followView) {
+        for (const el of posts) noteBelow(el);
+        refreshView();
+      }
+      for (const el of posts) check(el);
       // Hidden replies that aren't on the page now go by the same facts.
       for (const id of hidden) {
         const reply = getTweet(id);
@@ -330,9 +425,30 @@ export default defineFeature({
           });
     ctx.signal.addEventListener('abort', stopJudging, { once: true });
 
-    // Clicking the summary line reveals this post's hidden replies as collapsed lines. The line
-    // is the ::after of the element with the count, so a click on it has that element as its
-    // target; so has one on the padding the element has on the new client, above the line.
+    const turnView = (on: boolean) => {
+      if (on) {
+        if (!ctx.options.followView) return;
+        for (const el of document.querySelectorAll<HTMLElement>(page.post)) noteBelow(el);
+        refreshView();
+        if (view.followed === 0) {
+          summarize();
+          return;
+        }
+      }
+      viewOn = on;
+      checkAll();
+    };
+    const revealHidden = () => {
+      if (!route?.id) return;
+      revealed.add(route.id);
+      hidden.clear();
+      checkAll();
+    };
+
+    // Clicking the summary line toggles the follow view or reveals hidden replies as collapsed
+    // lines; when both are offered together, a small menu offers both actions. The line is the
+    // ::after of the element with the text, so a click on it has that element as its target; so
+    // has one on the padding the element has on the new client, above the line.
     document.addEventListener(
       'click',
       (event) => {
@@ -343,9 +459,42 @@ export default defineFeature({
         if (event.clientY < Math.floor(content + padding)) return;
         event.preventDefault();
         event.stopPropagation();
-        revealed.add(route.id);
-        hidden.clear();
-        checkAll();
+        if (viewOn) {
+          turnView(false);
+          return;
+        }
+        const hiddenCount = hiding() ? hidden.size : 0;
+        const followed = ctx.options.followView ? view.followed : 0;
+        if (followed > 0 && hiddenCount > 0) {
+          const followBtn = h(
+            'button',
+            {
+              type: 'button',
+              onclick: () => {
+                closeOwnMenu();
+                turnView(true);
+              },
+            },
+            `People you follow · ${count(followed)}`,
+          );
+          const revealBtn = h(
+            'button',
+            {
+              type: 'button',
+              onclick: () => {
+                closeOwnMenu();
+                revealHidden();
+              },
+            },
+            `Show ${count(hiddenCount)} hidden ${hiddenCount === 1 ? 'reply' : 'replies'}`,
+          );
+          menuKey = `${followed}:${hiddenCount}`;
+          menuEl = followBtn;
+          openMenu('Replies', { x: event.clientX, y: event.clientY }, [followBtn, revealBtn], true);
+          return;
+        }
+        if (followed > 0) turnView(true);
+        else if (hiddenCount > 0) revealHidden();
       },
       { capture: true, signal: ctx.signal },
     );
@@ -358,22 +507,35 @@ export default defineFeature({
       if (!route || next.id !== route.id || next.name !== route.name) {
         hidden.clear();
         below.clear();
+        viewOn = false;
+        view = EMPTY_FOLLOW_VIEW;
+        closeOwnMenu();
       }
       route = next;
       checkAll();
     });
     ctx.onData(checkAll);
     ctx.watch(page.post, (el) => {
+      if (ctx.options.followView && noteBelow(el)) refreshView();
       check(el);
       summarize();
     });
     // It comes back as a new element, without the line, and says which posts are below it.
     ctx.watch(page.focusedPost, checkAll);
     return () => {
+      viewOn = false;
+      view = EMPTY_FOLLOW_VIEW;
       stopJudging();
       stopListening();
+      closeOwnMenu();
+      for (const el of document.querySelectorAll<HTMLElement>(
+        '[data-eleven-aside="reply-triage"]',
+      )) {
+        clearAside(el, 'reply-triage');
+      }
       for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
         delete el.dataset.elevenSummary;
+        delete el.dataset.elevenFollowView;
       }
       releaseAll('reply-triage');
       for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-highlight]')) {

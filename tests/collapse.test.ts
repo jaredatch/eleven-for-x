@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearAside,
   filtered,
   registerJudge,
   release,
   releaseAll,
   restore,
+  setAside,
   skippedInModule,
   treat,
   wouldFold,
@@ -483,5 +485,96 @@ describe('the label treatment', () => {
     restore(id);
     expect(el.dataset.elevenLabelled).toBeUndefined();
     expect(treat(el, 'bots', 'label', 'flagged as spam', id)).toBe(false);
+  });
+});
+
+describe('setting posts aside for a view', () => {
+  beforeEach(() => {
+    base += 1000;
+    releaseAll('bots');
+    releaseAll('test');
+    document.documentElement.dataset.elevenRoute = 'status';
+    history.replaceState(null, '', `/author/status/${base}0`);
+  });
+
+  const makeCells = (...posts: { handle: string; replyTo?: number; promoted?: true }[]) => {
+    const meta = posts.map(({ handle, replyTo, promoted }, i) => ({
+      id: `${base}${i}`,
+      authorId: `id-${handle}`,
+      handle,
+      blueVerified: false,
+      orgVerified: false,
+      following: false,
+      followedBy: false,
+      replyToId: replyTo === undefined ? undefined : `${base}${replyTo}`,
+      ...(promoted ? { promoted } : {}),
+      text: '',
+    }));
+    addTweets(meta);
+    const cells = meta.map((post) =>
+      h(
+        'div',
+        { 'data-testid': 'cellInnerDiv' },
+        h(
+          'div',
+          {},
+          h(
+            'article',
+            { 'data-testid': 'tweet' },
+            h('a', { href: `/${post.handle}/status/${post.id}` }, h('time')),
+          ),
+        ),
+      ),
+    );
+    document.body.replaceChildren(...cells);
+    return cells as HTMLElement[];
+  };
+
+  it('hides without logging or counting, refuses ads, and leaves filter runs and state untouched', async () => {
+    const sent = vi.fn(async () => {});
+    Object.assign(chrome.runtime, { sendMessage: sent });
+    window.dispatchEvent(new Event('pagehide'));
+    sent.mockClear();
+
+    const cells = makeCells(
+      { handle: 'author' },
+      { handle: 'a', replyTo: 0 },
+      { handle: 'b', replyTo: 0 },
+      { handle: 'c', replyTo: 0 },
+      { handle: 'ad', replyTo: 0, promoted: true },
+    );
+    const [, a, b, c, ad] = cells as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    treat(a, 'bots', 'collapse', '@a · flagged as spam · show', `${base}1`);
+    treat(b, 'bots', 'collapse', '@b · flagged as spam · show', `${base}2`);
+    treat(c, 'bots', 'collapse', '@c · flagged as spam · show', `${base}3`);
+    await settled();
+    expect(lines(cells)).toEqual(['', '3 replies collapsed · show', '-', '-', '']);
+    window.dispatchEvent(new Event('pagehide'));
+    sent.mockClear();
+
+    expect(setAside(a, 'view', `${base}1`)).toBe(true);
+    expect(setAside(b, 'view', `${base}2`)).toBe(true);
+    expect(setAside(ad, 'view', `${base}4`)).toBe(false);
+    await settled();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(sent).not.toHaveBeenCalled();
+    expect(a.dataset.elevenAside).toBe('view');
+    expect(a.dataset.elevenCollapsed).toBe('bots');
+    expect(ad.dataset.elevenAside).toBeUndefined();
+    expect(filtered().map((entry) => entry.owner)).toEqual(['bots', 'bots', 'bots']);
+    // Underlying runs are untouched by setting aside.
+    expect(lines(cells)).toEqual(['', '3 replies collapsed · show', '-', '-', '']);
+
+    clearAside(a, 'view');
+    clearAside(b, 'view');
+    await settled();
+    expect([a.dataset.elevenAside, b.dataset.elevenAside]).toEqual([undefined, undefined]);
+    expect(lines(cells)).toEqual(['', '3 replies collapsed · show', '-', '-', '']);
   });
 });

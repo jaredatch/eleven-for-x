@@ -161,6 +161,23 @@ export function answeredBy(id: string, handles: ReadonlySet<string>): boolean {
   return false;
 }
 
+/** All loaded replies under `id` (direct and nested, excluding `id` itself). */
+export function repliesUnder(id: string): TweetMeta[] {
+  const seen = new Set<string>([id]);
+  const found: TweetMeta[] = [];
+  const queue = [id];
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    for (const child of replies.get(next) ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      const tweet = tweets.get(child);
+      if (tweet) found.push(tweet);
+      queue.push(child);
+    }
+  }
+  return found;
+}
+
 /** Tweet ids are snowflakes: the top bits are milliseconds since Twitter's epoch. */
 export function snowflakeTime(id: string): number {
   return Number(BigInt(id) >> 22n) + 1288834974657;

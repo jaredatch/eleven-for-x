@@ -371,6 +371,7 @@ export const pages: readonly Page[] = [
             feature: 'reply-triage',
             children: [
               row('reply-triage', 'highlight'),
+              row('reply-triage', 'followView'),
               row('reply-triage', 'unverified'),
               row('reply-triage', 'newAccounts'),
               row('reply-triage', 'fast'),
