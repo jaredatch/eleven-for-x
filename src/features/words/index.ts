@@ -54,19 +54,10 @@ function releaseOwn(el: HTMLElement) {
 export default defineFeature({
   id: 'words',
   name: 'Word filters',
-  description: 'Posts and replies whose text matches a word, phrase or pattern you choose.',
+  description: 'Posts and replies whose text matches a word or phrase you choose.',
   default: true,
   newClient: true,
-  keywords: [
-    'mute',
-    'muted words',
-    'keyword',
-    'phrase',
-    'pattern',
-    'regex',
-    'regular expression',
-    'filter',
-  ],
+  keywords: ['mute', 'muted words', 'keyword', 'phrase', 'regex', 'filter'],
   options: {
     filtered: {
       type: 'choice',

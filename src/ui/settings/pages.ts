@@ -346,8 +346,8 @@ export const pages: readonly Page[] = [
               row('words', 'filtered'),
               {
                 custom: 'words',
-                label: 'Words and patterns',
-                keywords: 'mute filter regex pattern phrase',
+                label: 'Words and phrases',
+                keywords: 'mute filter regex phrase',
               },
             ],
           },

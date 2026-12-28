@@ -14,7 +14,13 @@ import { LISTS_KEY } from '../src/core/lists.ts';
 import { parseRoute, type Route } from '../src/core/route.ts';
 import { resolve } from '../src/core/settings.ts';
 import { addTweets, type TweetMeta } from '../src/core/tweets.ts';
-import { getCompiledWords, getWords, MAX_WORDS, updateWords } from '../src/core/words.ts';
+import {
+  getCompiledWords,
+  getWords,
+  MAX_WORDS,
+  updateWords,
+  type WordEntry,
+} from '../src/core/words.ts';
 import bots from '../src/features/bots/index.ts';
 import { features } from '../src/features/index.ts';
 import replyTriage from '../src/features/reply-triage/index.ts';
@@ -25,6 +31,8 @@ import { wordFilters } from '../src/ui/settings/words.ts';
 import type { XClient } from '../src/x/client.ts';
 import { setXPage, xPage } from '../src/x/page.ts';
 import { focusedPost, leftMenu, post as newPost, quote, row, timeline } from './helpers/x-new.ts';
+
+const w = (text: string, opts?: Omit<WordEntry, 'text'>): WordEntry => ({ text, ...opts });
 
 let next = BigInt(Date.now() - 1288834974657) << 22n;
 const newId = () => {
@@ -212,10 +220,10 @@ describe('feature registration and pacing', () => {
     expect(words.page?.({ filtered: 'label' })).toEqual({ pace: [] });
 
     // Only invalid patterns cannot shorten a page.
-    updateWords(() => ['/[unclosed/i', '/foo/g']);
+    updateWords(() => [w('/[unclosed/i'), w('/foo/g')]);
     expect(words.page?.({ filtered: 'collapse' })).toEqual({ pace: [] });
 
-    updateWords(() => ['MRR']);
+    updateWords(() => [w('MRR')]);
     expect(words.page?.({ filtered: 'collapse' })).toEqual({ pace: ['timeline', 'replies'] });
     expect(words.page?.({ filtered: 'hide' })).toEqual({ pace: ['timeline', 'replies'] });
     expect(words.page?.({ filtered: 'label' })).toEqual({ pace: [] });
@@ -230,7 +238,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   beforeEach(() => setXPage(which));
 
   it('folds matching posts including followed accounts, and names the entry on the line', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const friend = tweet({ handle: 'alice', following: true, text: 'hit $10k MRR this month' });
     const mutual = tweet({
       handle: 'bob',
@@ -250,8 +258,35 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(state(clean)).toBe('');
   });
 
+  it('applies case and inside options and re-checks mounted posts when toggled', async () => {
+    await updateWords(() => [w('US', { case: true }), w('coin', { inside: true })]);
+    const upper = tweet({ handle: 'alice', text: 'the US market' });
+    const lower = tweet({ handle: 'bob', text: 'join us soon' });
+    const inside = tweet({ handle: 'carol', text: 'talking about bitcoin and coins' });
+    const handleOnly = tweet({ handle: 'dave', text: 'ask @bitcoin_bro about it' });
+    document.body.append(menuFor('viewer'), homeTabs('for-you'));
+    show(rowOf(upper), rowOf(lower), rowOf(inside), rowOf(handleOnly));
+
+    start(words, '/home');
+    await settled();
+
+    expect(state(upper)).toBe('@alice · matches “\u2068US\u2069” · show');
+    expect(state(lower)).toBe('');
+    expect(state(inside)).toBe('@carol · matches “\u2068coin\u2069” · show');
+    expect(state(handleOnly)).toBe('');
+
+    // Turning case off folds "us"; turning inside off releases "bitcoin".
+    await updateWords(() => [w('US'), w('coin')]);
+    await settled();
+
+    expect(state(upper)).toBe('@alice · matches “\u2068US\u2069” · show');
+    expect(state(lower)).toBe('@bob · matches “\u2068US\u2069” · show');
+    expect(state(inside)).toBe('');
+    expect(state(handleOnly)).toBe('');
+  });
+
   it('waits until the reader is known so their own posts never fold, log, or judge true', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const mine = tweet({ handle: `Reader${which}`, text: 'my MRR update' });
     const other = tweet({ handle: 'stranger', text: 'their MRR update' });
     document.body.append(homeTabs('for-you'));
@@ -280,7 +315,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('matches Home, lists, and status replies, and leaves other routes and sub-pages alone', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const root = tweet({ handle: 'op', text: 'unrelated topic' });
     const post = tweet({ replyToId: root.id, text: 'talking about MRR' });
     document.body.append(menuFor('viewer'), homeTabs('following'));
@@ -333,7 +368,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('on a post page only filters replies linked to the post, sparing author thread, unrelated posts and sub-pages', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const ancestor = tweet({ handle: 'earlier', text: 'ancestor mentions MRR' });
     const root = tweet({ handle: 'op', replyToId: ancestor.id, text: 'root mentions MRR' });
     const authorContinuation = tweet({
@@ -405,7 +440,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('matches long posts (note_tweet) and quoted posts, never handles or link cards', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     // Extract a real long post whose match appears past the 280-char preview.
     const longId = newId();
     const extracted = extractTweets({
@@ -454,7 +489,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('supports Label, Collapse and Hide, and respects priority between bots and reply-triage', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const root = tweet({ handle: 'op', text: 'topic' });
     const botAndWord = tweet({ replyToId: root.id, text: 'bot talking MRR' });
     const wordAndUnverified = tweet({ replyToId: root.id, text: 'stranger talking MRR' });
@@ -506,7 +541,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('registers a judge for Markdown replies (including unmounted), and skips it on Label', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const root = tweet({ handle: 'op', text: 'topic' });
     const matched = tweet({ replyToId: root.id, text: 'MRR growth' });
     const answer = tweet({ replyToId: matched.id, text: 'nice!' });
@@ -540,7 +575,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
   });
 
   it('judges each post once per list version and re-checks when the list changes', async () => {
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const post = tweet({ text: 'growing MRR' });
     document.body.append(menuFor('viewer'), homeTabs('for-you'));
     show(rowOf(post));
@@ -560,7 +595,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(spy).toHaveBeenCalledTimes(1);
 
     // Changing the word list compiles a fresh regex, invalidates the cache, and releases posts.
-    await updateWords(() => ['crypto']);
+    await updateWords(() => [w('crypto')]);
     const nextRegex = getCompiledWords().entries[0]?.regex as RegExp;
     const nextSpy = vi.spyOn(nextRegex, 'test');
     await settled();
@@ -598,7 +633,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     expect(state(post)).toBe('');
 
     // Adding a word activates matching and folds the post.
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     await settled();
     expect(state(post)).toContain('MRR');
 
@@ -631,7 +666,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
 
     // Reader adds a word, then a matching unverified reply mounts (both appended and with focusedPost):
     // words must win and hide it rather than reply-triage collapsing it.
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const first = tweet({ replyToId: root.id, text: 'stranger talking MRR' });
     list.append(rowOf(first));
     await settled();
@@ -642,7 +677,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
     // the focused post and reply mount in the same batch.
     await updateWords(() => []);
     await settled();
-    await updateWords(() => ['MRR']);
+    await updateWords(() => [w('MRR')]);
     const second = tweet({ replyToId: root.id, text: 'another MRR reply' });
     show(focusedRow(root), rowOf(second));
     await settled();
@@ -652,7 +687,7 @@ describe.each<XClient>(['old', 'new'])('Word filters on the %s client', (which) 
 });
 
 describe('Word filters editor and Filters page status', () => {
-  it('adds entries on submit, marks invalid and empty-matching patterns, removes rows, and enforces the 200 limit', async () => {
+  it('uses plain wording with no pattern/regex jargon, shows empty state, prepends new entries, handles options and patterns, and enforces the 200 limit', async () => {
     await updateWords(() => []);
     const mount = () => {
       const el = wordFilters();
@@ -660,53 +695,107 @@ describe('Word filters editor and Filters page status', () => {
       return el;
     };
 
+    // Plain wording on the feature and editor: no visible "pattern" or "regex".
+    expect(words.description.toLowerCase()).not.toMatch(/pattern|regex/);
+    expect(words.keywords).toContain('regex');
+
     let el = mount();
     const form = el.querySelector('form') as HTMLFormElement;
     const input = el.querySelector<HTMLInputElement>('.word-input') as HTMLInputElement;
-    expect(el.querySelector('.words')?.hasAttribute('hidden')).toBe(true);
+    expect(el.querySelector('.lbl')?.textContent).toBe('Words and phrases');
+    expect(input.placeholder).toBe('Add a word or phrase');
+    expect(el.textContent?.toLowerCase()).not.toMatch(/pattern|regex/);
+    expect(el.querySelector('.word-table')).toBeNull();
+    expect(el.querySelector('.none')?.textContent).toBe('No words yet.');
 
     // Blank submission does nothing.
     input.value = '   ';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(getWords()).toEqual([]);
 
-    // Adding a valid word, an invalid pattern, and an empty-matching pattern keeps all three.
+    // Adding a plain word, a valid pattern, an invalid pattern, and an empty-matching pattern:
+    // each new entry lands at the top (newest first).
     input.value = 'MRR';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     expect(input.value).toBe('');
+    input.value = '/airdrop/i';
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
     input.value = '/[unclosed/i';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
     input.value = '/x*/';
     form.dispatchEvent(new Event('submit', { cancelable: true }));
-    expect(getWords()).toEqual(['MRR', '/[unclosed/i', '/x*/']);
+    expect(getWords()).toEqual([w('/x*/'), w('/[unclosed/i'), w('/airdrop/i'), w('MRR')]);
 
     el = mount();
-    const rows = [...el.querySelectorAll('.word')];
-    expect(rows).toHaveLength(3);
-    expect(rows[0]?.classList.contains('invalid')).toBe(false);
-    expect(rows[0]?.querySelector('.word-invalid')).toBeNull();
-    expect(rows[1]?.classList.contains('invalid')).toBe(true);
-    expect(rows[1]?.querySelector('.word-invalid')?.textContent).toBe('Invalid pattern');
-    expect(rows[2]?.classList.contains('invalid')).toBe(true);
-    expect(rows[2]?.querySelector('.word-invalid')?.textContent).toBe('Matches everything');
+    expect(el.querySelector('.none')).toBeNull();
+    const heads = [...el.querySelectorAll('.word-head .th')].map((n) => n.textContent);
+    expect(heads).toEqual(['Match capitals', 'Inside longer words']);
 
-    // Remove by value even if another tab already removed an earlier entry in storage.
-    await updateWords(() => ['alpha', 'beta', 'gamma']);
+    const rows = [...el.querySelectorAll<HTMLElement>('.word')];
+    expect(rows).toHaveLength(4);
+    expect(rows.map((r) => r.querySelector('.word-text')?.textContent)).toEqual([
+      '/x*/',
+      '/[unclosed/i',
+      '/airdrop/i',
+      'MRR',
+    ]);
+
+    // Pattern rows (valid and invalid) have both checkboxes empty and disabled.
+    for (const [idx, expectedError] of [
+      [0, 'Matches everything'],
+      [1, 'Invalid pattern'],
+      [2, null],
+    ] as const) {
+      const r = rows[idx]!;
+      expect(r.classList.contains('invalid')).toBe(expectedError !== null);
+      expect(r.querySelector('.word-invalid')?.textContent ?? null).toBe(expectedError);
+      const boxes = [...r.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+      expect(boxes).toHaveLength(2);
+      for (const box of boxes) {
+        expect(box.checked).toBe(false);
+        expect(box.disabled).toBe(true);
+      }
+    }
+
+    // Plain row has enabled checkboxes that save immediately when toggled.
+    const plainBoxes = [...rows[3]!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(plainBoxes).toHaveLength(2);
+    expect(plainBoxes[0]?.disabled).toBe(false);
+    expect(plainBoxes[0]?.checked).toBe(false);
+    expect(plainBoxes[0]?.getAttribute('aria-label')).toBe('MRR: Match capitals');
+    expect(plainBoxes[1]?.disabled).toBe(false);
+    expect(plainBoxes[1]?.checked).toBe(false);
+    expect(plainBoxes[1]?.getAttribute('aria-label')).toBe('MRR: Inside longer words');
+
+    plainBoxes[0]!.checked = true;
+    plainBoxes[0]!.dispatchEvent(new Event('change'));
+    expect(getWords()[3]).toEqual({ text: 'MRR', case: true });
+
+    plainBoxes[1]!.checked = true;
+    plainBoxes[1]!.dispatchEvent(new Event('change'));
+    expect(getWords()[3]).toEqual({ text: 'MRR', case: true, inside: true });
+
+    plainBoxes[0]!.checked = false;
+    plainBoxes[0]!.dispatchEvent(new Event('change'));
+    expect(getWords()[3]).toEqual({ text: 'MRR', inside: true });
+
+    // Remove by text even if another tab already removed an earlier entry in storage.
+    await updateWords(() => [w('alpha'), w('beta'), w('gamma')]);
     el = mount();
-    await chrome.storage.local.set({ words: ['beta', 'gamma'] });
+    await chrome.storage.local.set({ words: [w('beta'), w('gamma')] });
     el.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
     await settled();
-    expect(getWords()).toEqual(['gamma']);
+    expect(getWords()).toEqual([w('gamma')]);
 
     // At the 200-entry limit, input and Add button are disabled.
-    await updateWords(() => Array.from({ length: MAX_WORDS }, (_, i) => `word${i}`));
+    await updateWords(() => Array.from({ length: MAX_WORDS }, (_, i) => w(`word${i}`)));
     el = mount();
     expect(el.querySelector<HTMLInputElement>('.word-input')?.disabled).toBe(true);
     expect(el.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
     expect(el.textContent).toContain(`Limit of ${MAX_WORDS}`);
   });
 
-  it('keeps the draft across settings redraws and keeps focus inside the editor on add and remove', async () => {
+  it('highlights the existing row on duplicate submit, keeps draft and focus across add, tick, remove and search', async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -715,8 +804,11 @@ describe('Word filters editor and Filters page status', () => {
       },
     );
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {} }));
-    Element.prototype.scrollIntoView = () => {};
-    await updateWords(() => ['alpha', 'beta', 'gamma']);
+    const scrolled: HTMLElement[] = [];
+    Element.prototype.scrollIntoView = function () {
+      scrolled.push(this as HTMLElement);
+    };
+    await updateWords(() => [w('alpha'), w('beta'), w('gamma')]);
     const { openSettings, toggleSettings } = await import('../src/ui/settings/view.ts');
     const { updateSettings } = await import('../src/content/engine.ts');
     try {
@@ -734,30 +826,91 @@ describe('Word filters editor and Filters page status', () => {
       expect(redrawnInput.value).toBe('airdr');
       expect(focusedKey()).toBe('words|new');
 
-      // Submitting with the Add button clears the draft and keeps focus on the input.
+      // Submitting with the Add button clears the draft, prepends at the top, and keeps focus on the input.
       const addBtn = shadow.querySelector<HTMLButtonElement>('[data-key="words|add"]')!;
       addBtn.focus();
       addBtn.click();
-      expect(getWords()).toEqual(['alpha', 'beta', 'gamma', 'airdr']);
+      expect(getWords()).toEqual([w('airdr'), w('alpha'), w('beta'), w('gamma')]);
       expect(shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')?.value).toBe('');
       expect(focusedKey()).toBe('words|new');
 
+      // Submitting a duplicate (even with spaces) adds nothing, flashes and scrolls the existing row,
+      // and keeps focus on the add field.
+      scrolled.length = 0;
+      const dupInput = shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')!;
+      dupInput.value = '  beta  ';
+      shadow
+        .querySelector<HTMLFormElement>('.word-add')
+        ?.dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(getWords()).toEqual([w('airdr'), w('alpha'), w('beta'), w('gamma')]);
+      expect(dupInput.value).toBe('');
+      const betaRow = shadow.querySelector<HTMLElement>('.word[data-word="beta"]')!;
+      expect(betaRow.classList.contains('flash')).toBe(true);
+      expect(scrolled).toContain(betaRow);
+      expect(focusedKey()).toBe('words|new');
+
+      // Ticking Match capitals or Inside longer words saves at once and keeps focus on that checkbox.
+      const caseBox = shadow.querySelector<HTMLInputElement>('[data-key="words|case|1"]')!;
+      caseBox.focus();
+      caseBox.checked = true;
+      caseBox.dispatchEvent(new Event('change'));
+      expect(getWords()[1]).toEqual({ text: 'alpha', case: true });
+      expect(focusedKey()).toBe('words|case|1');
+      expect(shadow.querySelector<HTMLInputElement>('[data-key="words|case|1"]')?.checked).toBe(
+        true,
+      );
+
+      const insideBox = shadow.querySelector<HTMLInputElement>('[data-key="words|inside|1"]')!;
+      insideBox.focus();
+      insideBox.checked = true;
+      insideBox.dispatchEvent(new Event('change'));
+      expect(getWords()[1]).toEqual({ text: 'alpha', case: true, inside: true });
+      expect(focusedKey()).toBe('words|inside|1');
+      expect(shadow.querySelector<HTMLInputElement>('[data-key="words|inside|1"]')?.checked).toBe(
+        true,
+      );
+
       // Removing a middle row focuses the next neighbor (same index).
       shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
-      expect(getWords()).toEqual(['alpha', 'gamma', 'airdr']);
+      expect(getWords()).toEqual([w('airdr'), w('beta'), w('gamma')]);
       expect(focusedKey()).toBe('words|remove|1');
 
       // Removing the last row focuses the previous neighbor.
       shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|2"]')?.click();
-      expect(getWords()).toEqual(['alpha', 'gamma']);
+      expect(getWords()).toEqual([w('airdr'), w('beta')]);
       expect(focusedKey()).toBe('words|remove|1');
 
-      // Removing down to empty puts focus on the input field.
+      // Removing down to empty puts focus on the input field and shows "No words yet.".
       shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|1"]')?.click();
       expect(focusedKey()).toBe('words|remove|0');
       shadow.querySelector<HTMLButtonElement>('[data-key="words|remove|0"]')?.click();
       expect(getWords()).toEqual([]);
       expect(focusedKey()).toBe('words|new');
+      expect(shadow.querySelector('.none')?.textContent).toBe('No words yet.');
+
+      // Reaching the 200-entry limit disables the input and moves focus to the new top row (index 0).
+      await updateWords(() => Array.from({ length: MAX_WORDS - 1 }, (_, i) => w(`word${i}`)));
+      const almostInput = shadow.querySelector<HTMLInputElement>('[data-key="words|new"]')!;
+      almostInput.focus();
+      almostInput.value = 'lastone';
+      shadow
+        .querySelector<HTMLFormElement>('.word-add')
+        ?.dispatchEvent(new Event('submit', { cancelable: true }));
+      expect(getWords()[0]).toEqual(w('lastone'));
+      expect(focusedKey()).toBe('words|remove|0');
+      await updateWords(() => []);
+
+      // Searching "regex" in settings still finds Word filters and Words and phrases.
+      const search = shadow.querySelector<HTMLInputElement>('.search')!;
+      search.value = 'regex';
+      search.dispatchEvent(new Event('input'));
+      const foundLabels = [...shadow.querySelectorAll('.detail .lbl')].map(
+        (n) => n.firstChild?.textContent,
+      );
+      expect(foundLabels).toContain('Word filters');
+      expect(foundLabels).toContain('Words and phrases');
+      search.value = '';
+      search.dispatchEvent(new Event('input'));
 
       // Closing and reopening clears an unsubmitted draft.
       const typeDraft = (text: string) => {
@@ -836,7 +989,7 @@ describe('Word filters editor and Filters page status', () => {
       await boot();
       expect(configs.at(-1)?.pace).toEqual([]);
 
-      updateWords(() => ['MRR']);
+      updateWords(() => [w('MRR')]);
       expect(configs.at(-1)?.pace).toEqual(['timeline', 'replies']);
 
       updateWords(() => []);
@@ -847,7 +1000,7 @@ describe('Word filters editor and Filters page status', () => {
     }
   });
 
-  it('imports and resets word filters from the Eleven settings view', async () => {
+  it('imports both new objects and legacy strings and resets word filters from the Eleven settings view', async () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -865,12 +1018,17 @@ describe('Word filters editor and Filters page status', () => {
       const text = JSON.stringify({
         app: 'eleven',
         settings: {},
-        words: ['MRR', '/airdrop/i'],
+        words: ['MRR', { text: 'US', case: true }, { text: 'coin', inside: true }, '/airdrop/i'],
       });
       Object.defineProperty(file, 'files', { value: [{ text: async () => text }] });
       file?.dispatchEvent(new Event('change'));
       await settled();
-      expect(getWords()).toEqual(['MRR', '/airdrop/i']);
+      expect(getWords()).toEqual([
+        w('MRR'),
+        w('US', { case: true }),
+        w('coin', { inside: true }),
+        w('/airdrop/i'),
+      ]);
 
       // Clicking Reset twice clears word filters too.
       shadow.querySelector<HTMLButtonElement>('[data-key="reset"]')?.click();
