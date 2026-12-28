@@ -11,8 +11,8 @@
 /** What is there to see of a treated post: its line, nothing, or a label strip above it. */
 export type Early = 'line' | 'gone' | 'label';
 
-/** Combined early shape when Catch-up's divider also sits on the post. */
-type Shape = Early | 'marker' | `${Early}+marker`;
+/** Combined early shape when Catch-up's divider also sits on a visible or collapsed post. */
+type Shape = Early | 'marker' | 'line+marker' | 'label+marker';
 
 const declarations: Record<Shape, string> = {
   line: 'box-sizing:border-box;height:var(--eleven-line-height);min-height:0;padding:0;overflow:hidden',
@@ -21,8 +21,6 @@ const declarations: Record<Shape, string> = {
   marker: 'padding-top:calc(var(--spacing-vertical,12px) + var(--eleven-marker-height))',
   'line+marker':
     'box-sizing:border-box;height:calc(var(--eleven-line-height) + var(--eleven-marker-height));min-height:0;padding:0;padding-top:var(--eleven-marker-height);overflow:hidden',
-  'gone+marker':
-    'box-sizing:border-box;height:var(--eleven-marker-height);min-height:0;padding:0;overflow:hidden',
   'label+marker':
     'padding-top:calc(var(--spacing-vertical,12px) + var(--eleven-marker-height) + var(--eleven-tag-height))',
 };
@@ -66,7 +64,8 @@ function sheet(): CSSStyleSheet | null {
 function sync() {
   const combined = new Map<string, Shape>();
   for (const [href, shape] of folded) {
-    combined.set(href, href === marker ? `${shape}+marker` : shape);
+    // A hidden post ('gone') never carries Catch-up's divider on the new client.
+    combined.set(href, href === marker && shape !== 'gone' ? `${shape}+marker` : shape);
   }
   if (marker && !combined.has(marker)) combined.set(marker, 'marker');
 
