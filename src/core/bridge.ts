@@ -116,7 +116,7 @@ export const events = {
    * knows of them (page/store.ts) comes back at once as `users` and `tweets`.
    */
   postsWanted: 'eleven:posts-wanted',
-  /** content → page: optional HoldReason; send held request(s) for that reason, or all */
+  /** content → page: no detail; the reader pressed the pill, so send everything that is held */
   paceRelease: 'eleven:pace-release',
   /** page → content: no detail; nothing is held any more (released, or the reader moved on) */
   paceCleared: 'eleven:pace-cleared',

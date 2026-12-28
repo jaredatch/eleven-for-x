@@ -630,10 +630,8 @@ export function installHooks(client: XClient) {
     });
   }
 
-  receive<HoldReason | undefined>(events.paceRelease, (reason) => {
-    if (reason === 'pace' || reason === 'reply-view') releaseHeld(reason);
-    else releaseHeld();
-  });
+  // The pill: the reader asked for more, so everything held goes, whatever it was held for.
+  receive(events.paceRelease, () => releaseHeld());
   receive<boolean>(events.replyView, (active) => {
     // Handle any pending navigation first (e.g. popstate where the content script's listener ran
     // before ours) so a real departure uses navigation's abort grace instead of sending at once.
