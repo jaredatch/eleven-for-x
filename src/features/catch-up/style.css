@@ -1,6 +1,7 @@
 html.eleven-catch-up [data-eleven-marker]::before {
   content: attr(data-eleven-marker);
   display: block;
+  box-sizing: border-box;
   padding: 10px 16px;
   border-top: 2px solid rgb(29, 155, 240);
   background: rgba(29, 155, 240, 0.08);
@@ -13,6 +14,87 @@ html.eleven-catch-up [data-eleven-marker]::before {
     Roboto,
     sans-serif;
   text-align: center;
+}
+
+/* X's new client: X puts an opacity-0 highlight overlay on the post's ::before while Eleven uses
+   ::after for collapsed lines, label strips and the repost link. Catch-up marks at most one post
+   per visit, so it takes ::before there (clearing X's overlay rules) and reserves its height in
+   padding-top (matched by early.ts before X measures a remounted row), leaving ::after free. */
+html.eleven-catch-up [role="article"][data-eleven-marker] {
+  padding-top: calc(var(--spacing-vertical, 12px) + var(--eleven-marker-height));
+}
+
+html.eleven-catch-up [role="article"][data-eleven-marker]::before {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: var(--eleven-marker-height);
+  overflow: hidden;
+  border-radius: 0;
+  border-top-color: var(--x-fg-brand, rgb(29, 155, 240));
+  background: color-mix(
+    in srgb,
+    var(--x-fg-brand, rgb(29, 155, 240)) 8%,
+    var(--x-bg-primary, transparent)
+  );
+  color: var(--x-fg-brand, rgb(29, 155, 240));
+  font-family: var(
+    --font-chirp,
+    TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif
+  );
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 1;
+  pointer-events: none;
+  transition: none;
+}
+
+/* Labelled + marked: the divider sits above the 28px label strip (::after). */
+html.eleven-catch-up [role="article"][data-eleven-labelled][data-eleven-marker] {
+  padding-top: calc(
+    var(--spacing-vertical, 12px) +
+    var(--eleven-marker-height) +
+    var(--eleven-tag-height)
+  );
+}
+
+html.eleven-catch-up [role="article"][data-eleven-labelled][data-eleven-marker]::after {
+  top: var(--eleven-marker-height);
+}
+
+/* Collapsed + marked: the 42px divider sits above the 41px collapsed line (::after). */
+html.eleven-catch-up
+[role="article"][data-eleven-collapsed]:not([data-eleven-open])[data-eleven-marker] {
+  padding: 0;
+  padding-top: var(--eleven-marker-height);
+  border-bottom-width: 0;
+}
+
+/* Hidden + marked: keep the post's content hidden (> * is display: none in core.css), but keep
+   the post box at the divider's 42px height so the divider still shows where that post sat. */
+html.eleven.eleven-catch-up [role="article"][data-eleven-hidden][data-eleven-marker] {
+  display: block !important;
+  box-sizing: border-box;
+  height: var(--eleven-marker-height);
+  min-height: 0;
+  padding: 0;
+  border-bottom-width: 0;
+  cursor: default;
+  pointer-events: none;
+}
+
+/* Unlabelled repost + marked: shift the hover link (::after) down beside the reposted line. */
+html.eleven-catch-up.eleven-reposts
+div[role="article"][data-eleven-reposts][data-eleven-marker]:is(
+  :not([data-eleven-collapsed]),
+  [data-eleven-open]
+):not([data-eleven-labelled]):hover::after {
+  top: calc(var(--spacing-vertical, 12px) + var(--eleven-marker-height));
 }
 
 html.eleven-catch-up--dim-seen [data-eleven-seen]:not(:hover) > * {

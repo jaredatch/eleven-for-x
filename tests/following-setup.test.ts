@@ -269,7 +269,7 @@ describe('Catch up with people you follow setup block', () => {
   it('is drawn at rest and disabled on X’s new client, with "Not on X’s new version yet" said once when nothing on the page works', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
-    newClientOverrides = { following: undefined };
+    newClientOverrides = { following: undefined, 'catch-up': undefined };
     // Even with all three set on the old client, it is drawn at rest on the new one.
     await openHome({
       features: {
@@ -291,6 +291,7 @@ describe('Catch up with people you follow setup block', () => {
   it('stays disabled on X’s new client while Following works and Catch-up does not', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
+    newClientOverrides = { 'catch-up': undefined };
     await openHome({
       features: {
         following: { opts: { open: true, sort: 'recent' } },
@@ -320,7 +321,7 @@ describe('Catch up with people you follow setup block', () => {
   it('says "Not on X’s new version yet" on the row when another Home feature works on the new client', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
-    newClientOverrides = { why: true };
+    newClientOverrides = { following: undefined, 'catch-up': undefined, why: true };
     await openHome();
 
     const block = firstBlock();
@@ -334,7 +335,7 @@ describe('Catch up with people you follow setup block', () => {
   it('stays disabled on the new client when only some of the three settings work there', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
-    newClientOverrides = { following: ['open', 'sort'] };
+    newClientOverrides = { following: ['open', 'sort'], 'catch-up': undefined };
     await openHome({
       features: {
         following: { opts: { open: true, sort: 'recent' } },
@@ -347,17 +348,28 @@ describe('Catch up with people you follow setup block', () => {
     expect(control<HTMLButtonElement>('following-setup')?.disabled).toBe(true);
   });
 
-  it('works on the new client once all three settings are supported there', async () => {
+  it('works on the new client now that Following and Catch-up run there, while Catch-up stop stays disabled', async () => {
     client = 'new';
     root.dataset.elevenClient = 'new';
-    newClientOverrides = { following: ['open', 'sort'], 'catch-up': true };
     await openHome();
 
     const button = control<HTMLButtonElement>('following-setup');
     expect(button?.disabled).toBe(false);
+    expect(control<HTMLInputElement>('catch-up')?.disabled).toBe(false);
+    expect(control<HTMLInputElement>('catch-up.dimSeen')?.disabled).toBe(false);
+    expect(control<HTMLInputElement>('catch-up.stop')?.disabled).toBe(true);
+    expect(control<HTMLInputElement>('catch-up.stop')?.checked).toBe(false);
+    expect(control('catch-up.stop')?.closest('.row')?.textContent).toContain(NOT_HERE);
+
     button?.click();
     expect(firstBlock().querySelector('button')).toBeNull();
     expect(firstBlock().querySelector('.muted')?.textContent).toBe('All set');
+    expect(control<HTMLInputElement>('catch-up')?.checked).toBe(true);
+    expect(control<HTMLInputElement>('catch-up.stop')?.disabled).toBe(true);
+    expect(control<HTMLInputElement>('catch-up.stop')?.checked).toBe(false);
+    expect(control('page|home')?.textContent).toContain(
+      'Following first · Recent order · Catch-up on',
+    );
     expect($('.pending')).not.toBeNull();
   });
 

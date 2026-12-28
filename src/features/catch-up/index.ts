@@ -1,14 +1,21 @@
 import { type CatchUpMessage, events, send } from '../../core/bridge.ts';
-import { tweetIdOf } from '../../core/dom.ts';
+import { meet, setEarlyMarker } from '../../core/early.ts';
 import { defineFeature } from '../../core/feature.ts';
 import { entryTime, followingOrder, getTweet } from '../../core/tweets.ts';
-import { sel, selectedHomeTab } from '../../x/selectors.ts';
+import { xPage } from '../../x/page.ts';
+import { newHomeTab, sel, selectedHomeTab } from '../../x/selectors.ts';
 
 const STORAGE_KEY = 'catchUp';
 const FOLLOWING_TAB = 1;
 
+/** Whether Home's Following tab is currently selected on either client. */
+const onFollowingTab = () =>
+  xPage().client === 'new'
+    ? document.querySelector(newHomeTab('following'))?.getAttribute('aria-selected') === 'true'
+    : selectedHomeTab() === FOLLOWING_TAB;
+
 /** Reading Following newest-first: the only order where "everything below here" is meaningful. */
-const reading = () => selectedHomeTab() === FOLLOWING_TAB && followingOrder() === 'recent';
+const reading = () => onFollowingTab() && followingOrder() === 'recent';
 
 export function ago(time: number, now = Date.now()): string {
   const minutes = Math.round((now - time) / 60000);
@@ -29,6 +36,8 @@ export default defineFeature({
   name: 'Catch-up',
   description: 'Marks where you left off in Following, so you know when you’re caught up.',
   default: false,
+  // The stop option holds X's next-page request, which is old-client only for now.
+  newClient: ['dimSeen'],
   keywords: [
     'last read',
     'left off',
@@ -50,6 +59,8 @@ export default defineFeature({
     dimSeen: { type: 'toggle', default: false, label: 'Dim posts you’ve already seen' },
   },
   run(ctx) {
+    const page = xPage();
+    const isNew = page.client === 'new';
     /** Newest post seen, persisted. Grows as you read. */
     let seenUntil = 0;
     /** When you were last reading Following, persisted. */
@@ -57,11 +68,19 @@ export default defineFeature({
     /** seenUntil and lastRead as they were when you arrived; the divider and stop mark use these. */
     let boundary = 0;
     let boundaryRead = 0;
+    /**
+     * On the new client, rows mount and unmount one by one, so the new post above the first seen
+     * post can scroll away while the seen post stays (or mount after it when scrolling back up).
+     * Remembering the marked post for this visit keeps the divider from disappearing or jumping.
+     */
+    let markerId: string | undefined;
+    let markerHref: string | undefined;
     let onHome = false;
     let visit = 0;
     let notifiedReached = false;
     let lastReading: boolean | undefined;
     let saveTimer: ReturnType<typeof setTimeout> | undefined;
+    let checkQueued = false;
 
     const notifyPage = (message: CatchUpMessage) => {
       if (ctx.options.stop) send(events.catchUp, message);
@@ -82,15 +101,18 @@ export default defineFeature({
       }, 2000);
     };
 
+    const isAd = (el: HTMLElement, id: string) => !!getTweet(id)?.promoted || page.isAd(el);
+    const markerText = () => `You’re caught up · last visit ${ago(boundaryRead || boundary)}`;
+
     const seen = new IntersectionObserver(
       (entries) => {
-        if (!reading()) return;
+        if (!onHome || !reading()) return;
         for (const entry of entries) {
           // Mostly on screen, or filling half the window for posts taller than it.
           const looked =
             entry.intersectionRatio >= 0.6 || entry.intersectionRect.height >= innerHeight / 2;
           const time = Number((entry.target as HTMLElement).dataset.elevenTime);
-          if (!looked) continue;
+          if (!looked || !time) continue;
           lastRead = Date.now();
           if (time > seenUntil) seenUntil = time;
           save();
@@ -99,46 +121,127 @@ export default defineFeature({
       { threshold: [0, 0.25, 0.5, 0.6, 0.75, 1] },
     );
 
-    const clear = (cell: HTMLElement) => {
-      seen.unobserve(cell);
-      for (const name of ['elevenTime', 'elevenSeen', 'elevenMarker']) delete cell.dataset[name];
+    const clear = (el: HTMLElement) => {
+      seen.unobserve(el);
+      for (const name of ['elevenTime', 'elevenSeen', 'elevenMarker']) delete el.dataset[name];
     };
 
-    const check = (cell: HTMLElement) => {
-      const article = cell.querySelector(sel.tweet);
-      const id = article && tweetIdOf(article);
-      const time = id ? entryTime(id) : undefined;
-      // Leave promoted posts untouched: never dim them, mark them, or let an old ad trip the stop.
-      if (!onHome || !id || !time || getTweet(id)?.promoted || !reading()) return clear(cell);
-
-      cell.dataset.elevenTime = String(time);
-      seen.observe(cell);
-      if (!boundary || time > boundary) {
-        delete cell.dataset.elevenSeen;
-        delete cell.dataset.elevenMarker;
-        return;
-      }
-      // Also tell the page script from the DOM: returning to Home can show cached posts without a
-      // fresh page-1 response. Sent at most once per visit; ignored if the reader already moved on.
-      if (!notifiedReached) {
-        notifiedReached = true;
-        notifyPage({ reached: true });
-      }
-      cell.dataset.elevenSeen = '';
-      // The divider sits above the first seen post, and only when something new is above it.
-      let previous = cell.previousElementSibling as HTMLElement | null;
-      while (previous && !previous.dataset.elevenTime) {
-        previous = previous.previousElementSibling as HTMLElement | null;
-      }
-      if (previous && Number(previous.dataset.elevenTime) > boundary) {
-        cell.dataset.elevenMarker = `You’re caught up · last visit ${ago(boundaryRead || boundary)}`;
-      } else {
-        delete cell.dataset.elevenMarker;
-      }
-    };
     const checkAll = () => {
       syncReading();
-      for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) check(cell);
+      const active = onHome && reading();
+      if (!active) {
+        if (isNew) setEarlyMarker(undefined);
+        for (const el of document.querySelectorAll<HTMLElement>(
+          '[data-eleven-time], [data-eleven-seen], [data-eleven-marker]',
+        )) {
+          clear(el);
+        }
+        return;
+      }
+
+      let markedEl: HTMLElement | undefined;
+      let foundMarkerHref: string | undefined;
+
+      for (const parts of page.timelines()) {
+        let prevTime: number | undefined;
+        let markedInList = false;
+
+        for (const { el, kind } of parts) {
+          if (kind !== 'post') {
+            if (el.dataset.elevenTime !== undefined) clear(el);
+            continue;
+          }
+          const id = page.idOf(el);
+          const time = id ? entryTime(id) : undefined;
+          // Leave promoted posts untouched: never dim them, mark them, or let an old ad trip the stop.
+          if (!id || !time || isAd(el, id)) {
+            clear(el);
+            if (isNew && id && id === markerId) {
+              markerId = undefined;
+              markerHref = undefined;
+            }
+            continue;
+          }
+
+          el.dataset.elevenTime = String(time);
+          seen.observe(el);
+
+          if (!boundary || time > boundary) {
+            delete el.dataset.elevenSeen;
+            delete el.dataset.elevenMarker;
+            if (isNew && id === markerId) {
+              markerId = undefined;
+              markerHref = undefined;
+            }
+            prevTime = time;
+            continue;
+          }
+
+          // Also tell the page script from the DOM: returning to Home can show cached posts without a
+          // fresh page-1 response. Sent at most once per visit; ignored if the reader already moved on.
+          if (!notifiedReached) {
+            notifiedReached = true;
+            notifyPage({ reached: true });
+          }
+          el.dataset.elevenSeen = '';
+
+          // The divider sits above the first seen post, and only when something new is above it.
+          // On the new client, also honor this visit's remembered marker when the post above it
+          // has unmounted (prevTime === undefined), unless a seen post is now mounted above it.
+          const isTransition = prevTime !== undefined && prevTime > boundary;
+          const isRemembered = isNew && id === markerId && prevTime === undefined && !markedInList;
+
+          if (isTransition || isRemembered) {
+            el.dataset.elevenMarker = markerText();
+            markedInList = true;
+            if (isNew) {
+              markerId = id;
+              markerHref = el.dataset.href;
+              markedEl = el;
+              foundMarkerHref = markerHref;
+            }
+          } else {
+            delete el.dataset.elevenMarker;
+            if (isNew && id === markerId) {
+              markerId = undefined;
+              markerHref = undefined;
+            }
+          }
+          prevTime = time;
+        }
+      }
+
+      if (isNew) {
+        setEarlyMarker(foundMarkerHref ?? markerHref);
+        if (markedEl) meet(markedEl);
+      }
+    };
+
+    const scheduleCheck = () => {
+      if (checkQueued) return;
+      checkQueued = true;
+      queueMicrotask(() => {
+        checkQueued = false;
+        if (!ctx.signal.aborted) checkAll();
+      });
+    };
+
+    const onPost = (el: HTMLElement) => {
+      if (isNew && onHome && reading()) {
+        const id = page.idOf(el);
+        const time = id ? entryTime(id) : undefined;
+        if (id && time && !isAd(el, id)) {
+          el.dataset.elevenTime = String(time);
+          seen.observe(el);
+          if (boundary && time <= boundary) {
+            el.dataset.elevenSeen = '';
+            // Apply the remembered marker immediately in the watch microtask so it is already in
+            // place when filters and meet() run right behind it.
+            if (id === markerId) el.dataset.elevenMarker = markerText();
+          }
+        }
+      }
+      scheduleCheck();
     };
 
     // Home tabs switch without changing URL or necessarily making a request (cached tabs), so
@@ -156,6 +259,8 @@ export default defineFeature({
       onHome = route.name === 'home';
       notifiedReached = false;
       lastReading = undefined;
+      markerId = undefined;
+      markerHref = undefined;
       if (!onHome) {
         notifyPage({ boundary: 0 });
         checkAll();
@@ -170,22 +275,41 @@ export default defineFeature({
       checkAll();
     });
     ctx.onData(checkAll);
-    ctx.watch(sel.homeTabs, (tabs) => {
-      tabObserver.observe(tabs, {
-        attributes: true,
-        subtree: true,
-        attributeFilter: ['aria-selected'],
+    if (isNew) {
+      ctx.watch(newHomeTab(), (tab) => {
+        tabObserver.observe(tab, {
+          attributes: true,
+          attributeFilter: ['aria-selected'],
+        });
+        checkAll();
       });
-      checkAll();
-    });
-    ctx.watch(sel.cell, check);
+    } else {
+      ctx.watch(sel.homeTabs, (tabs) => {
+        tabObserver.observe(tabs, {
+          attributes: true,
+          subtree: true,
+          attributeFilter: ['aria-selected'],
+        });
+        checkAll();
+      });
+    }
+    ctx.watch(page.post, onPost);
 
     return () => {
       notifyPage({ boundary: 0 });
       tabObserver.disconnect();
       seen.disconnect();
-      if (saveTimer) chrome.storage.local.set({ [STORAGE_KEY]: { seenUntil, lastRead } });
-      for (const cell of document.querySelectorAll<HTMLElement>('[data-eleven-time]')) clear(cell);
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = undefined;
+        chrome.storage.local.set({ [STORAGE_KEY]: { seenUntil, lastRead } });
+      }
+      if (isNew) setEarlyMarker(undefined);
+      for (const el of document.querySelectorAll<HTMLElement>(
+        '[data-eleven-time], [data-eleven-seen], [data-eleven-marker]',
+      )) {
+        clear(el);
+      }
     };
   },
 });

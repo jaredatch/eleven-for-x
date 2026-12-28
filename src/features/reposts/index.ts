@@ -134,10 +134,15 @@ export default defineFeature({
         const style = getComputedStyle(box);
         const side = Number.parseFloat(style.paddingRight) || 0;
         const top = Number.parseFloat(style.paddingTop) || 0;
-        // On a labelled new-client post, the hover link fills the full-width 28px strip at the top.
+        // On a labelled new-client post, the hover link fills the full-width 28px strip at the top
+        // (below Catch-up's divider when both land on the same post).
         if (box.dataset.elevenLabelled !== undefined) {
+          const offset =
+            box.dataset.elevenMarker !== undefined
+              ? Number.parseFloat(style.getPropertyValue('--eleven-marker-height')) || 42
+              : 0;
           if (event.clientX < edges.left || event.clientX > edges.right) return;
-          if (event.clientY < edges.top || event.clientY > edges.top + 28) return;
+          if (event.clientY < edges.top + offset || event.clientY > edges.top + offset + 28) return;
         } else {
           if (event.clientX < edges.left + side || event.clientX > edges.right - side) return;
           if (
