@@ -811,14 +811,16 @@ describe('Following sort menu on X’s old client', () => {
     expect(overrides).toEqual([true, false]);
     expect(menu.getAttribute('data-eleven-following-sort')).toBe('recent');
 
-    // Trusted Space on row 1 (Popular) activates on keyup, not keydown.
+    // Trusted Space on row 1 (Popular) activates on keydown, as X's rows do: by keyup X has
+    // closed the menu and the key's target is no longer a row.
     rows[0]?.dispatchEvent(
       watcher.trust(new KeyboardEvent('keydown', { key: ' ', bubbles: true })),
     );
-    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBeNull();
-    expect(overrides).toEqual([true, false]);
+    expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
+    expect(overrides).toEqual([true, false, true]);
 
-    rows[0]?.dispatchEvent(watcher.trust(new KeyboardEvent('keyup', { key: ' ', bubbles: true })));
+    // The keyup that follows is nothing more: on row 2 it doesn't forget the pick.
+    rows[1]?.dispatchEvent(watcher.trust(new KeyboardEvent('keyup', { key: ' ', bubbles: true })));
     expect(sessionStorage.getItem(FOLLOWING_POPULAR_KEY)).toBe('1');
     expect(overrides).toEqual([true, false, true]);
 
@@ -908,7 +910,7 @@ describe('Following sort menu on X’s old client', () => {
     ]) {
       row0.dispatchEvent(watcher.trust(new MouseEvent('click', { bubbles: true, ...init })));
     }
-    // Modified Enter (including Shift+Enter), repeat Enter, and modified Space keyup.
+    // Modified Enter (including Shift+Enter), repeat Enter, and modified or repeated Space.
     for (const init of [
       { shiftKey: true },
       { ctrlKey: true },
@@ -920,9 +922,11 @@ describe('Following sort menu on X’s old client', () => {
         watcher.trust(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init })),
       );
     }
-    row0.dispatchEvent(
-      watcher.trust(new KeyboardEvent('keyup', { key: ' ', shiftKey: true, bubbles: true })),
-    );
+    for (const init of [{ shiftKey: true }, { repeat: true }]) {
+      row0.dispatchEvent(
+        watcher.trust(new KeyboardEvent('keydown', { key: ' ', bubbles: true, ...init })),
+      );
+    }
     // Already cancelled events (defaultPrevented).
     const cancelledClick = watcher.trust(
       new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
