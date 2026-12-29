@@ -25,6 +25,7 @@ What changed in each release of Eleven, written for people who use it. The forma
 ### Read and share
 
 - **Copy as Markdown**: on a post's own page, the Share menu now also offers "Copy with replies as Markdown" and "Save with replies as Markdown". They include every reply X has loaded so far in X's order, with answers under each reply, leaving out ads and anything Eleven's filters folded (unless you clicked "show" or Restore). Both rows can be hidden or reordered in Post menus.
+- **Account age on hover cards** now also shows where the account says it is, on a line of its own above the joined date, when it has filled that in. It is the location from the profile, in the account's own words. Each line has a small icon, like the ones on a profile. Not on X's new version yet, like the rest of the feature.
 
 ### Fixed
 

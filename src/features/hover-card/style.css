@@ -1,7 +1,18 @@
-/* A line under the hover card's Following / Followers counts. Their row wraps, so the line is
-   that row's ::after at full width: nothing is inserted into X's markup. */
+/* Up to two lines under the hover card's Following / Followers counts: where the account says it
+   is (::before), then when it joined (::after). Their row wraps, so each is a pseudo-element of
+   that row at full width, ordered after X's own children: nothing is inserted into X's markup.
+   Each has an icon set like the ones on a profile (1.25em, 4px before the text). The icons are
+   Eleven's own drawings to the measure of X's. One pseudo-element draws both icon and text: its
+   background is a square of the text color, and its mask shows that square through the icon and
+   leaves the text's part alone. */
+html.eleven-hover-card {
+  --eleven-icon-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E%3Cpath d='M12 21.5c-4.2-3.9-6.75-7.3-6.75-10.75a6.75 6.75 0 0 1 13.5 0c0 3.45-2.55 6.85-6.75 10.75z'/%3E%3Ccircle cx='12' cy='10.75' r='2.5'/%3E%3C/svg%3E");
+  --eleven-icon-calendar: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Crect x='3.5' y='5' width='17' height='15.5' rx='2.5'/%3E%3Cpath d='M7.5 2.75v3M16.5 2.75v3M3.5 9.75h17'/%3E%3Cg fill='%23000' stroke='none'%3E%3Ccircle cx='8' cy='13.5' r='1.1'/%3E%3Ccircle cx='12' cy='13.5' r='1.1'/%3E%3Ccircle cx='16' cy='13.5' r='1.1'/%3E%3Ccircle cx='8' cy='17' r='1.1'/%3E%3Ccircle cx='12' cy='17' r='1.1'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+html.eleven-hover-card [data-eleven-location]::before,
 html.eleven-hover-card [data-eleven-account]::after {
-  content: attr(data-eleven-account);
+  order: 1;
   flex-basis: 100%;
   margin-top: 4px;
   color: var(--eleven-secondary);
@@ -12,4 +23,28 @@ html.eleven-hover-card [data-eleven-account]::after {
     "Segoe UI",
     Roboto,
     sans-serif;
+}
+
+html.eleven-hover-card [data-eleven-location]::before {
+  content: attr(data-eleven-location);
+  --eleven-line-icon: var(--eleven-icon-pin);
+}
+
+html.eleven-hover-card [data-eleven-account]::after {
+  content: attr(data-eleven-account);
+  --eleven-line-icon: var(--eleven-icon-calendar);
+}
+
+html.eleven-hover-card [data-eleven-location][data-eleven-account]::after {
+  margin-top: 2px;
+}
+
+/* The follow ratio alone, for an account whose date X left out, is no date: no calendar. */
+html.eleven-hover-card [data-eleven-location]::before,
+html.eleven-hover-card [data-eleven-account^="Joined"]::after {
+  padding-inline-start: 21.5px;
+  background: linear-gradient(currentColor 0 0) 0 1.25px / 17.5px 17.5px no-repeat;
+  mask:
+    var(--eleven-line-icon) 0 1.25px / 17.5px 17.5px no-repeat,
+    linear-gradient(#000 0 0) 21.5px 0 / 100% 100% no-repeat;
 }

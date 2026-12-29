@@ -16,6 +16,8 @@ export interface UserMeta {
   followers?: number;
   /** They follow the logged-in user. Missing when the response didn't say. */
   followedBy?: boolean;
+  /** Where the account says it is, in its own words. Missing when it says nothing. */
+  location?: string;
 }
 
 /** Lowercase handle → what X has told us. */

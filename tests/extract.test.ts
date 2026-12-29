@@ -452,6 +452,14 @@ describe('extractUsers', () => {
     ]);
   });
 
+  it('reads where an account says it is, in either shape, and nothing from an empty one', () => {
+    const where = (extra: object) => extractUsers([tweet('1', user('10', extra))])[0]?.location;
+    expect(where({ location: { location: ' Austin, TX ' } })).toBe('Austin, TX');
+    expect(where({ legacy: { screen_name: 'user10', location: 'Hungary' } })).toBe('Hungary');
+    expect(where({ location: { location: '' } })).toBeUndefined();
+    expect(where({})).toBeUndefined();
+  });
+
   it('finds post authors, keeping what a thinner copy of the same account leaves out', () => {
     const full = user('10', { relationship_counts: { following: 5, followers: 9 } });
     const thin = { __typename: 'User', rest_id: '10', core: { screen_name: 'user10' } };

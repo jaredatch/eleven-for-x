@@ -51,6 +51,7 @@ const user: Shape = {
   is_followed_by: true,
   core: { screen_name: true, created_at_ms: true, created_at: true },
   relationship_counts: { following: true, followers: true },
+  location: { location: true },
   relationship_perspectives: { following: true, followed_by: true },
   verification: { is_blue_verified: true, verified_type: true, verified: true },
 };

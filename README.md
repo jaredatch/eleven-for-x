@@ -165,7 +165,7 @@ If your feed is noisy, my first suggestion is the Following tab, newest first. T
 
 | Setting | What it does | Fresh install |
 | --- | --- | --- |
-| Account age on hover cards | Point at a name to see when the account joined ("Joined Jun 2007 · 19 years old"). If it follows thousands of people and almost nobody follows back, it says that too. | On |
+| Account age on hover cards | Point at a name to see where the account says it is ("Austin, TX") and when it joined ("Joined Jun 2007 · 19 years old"). If it follows thousands of people and almost nobody follows back, it says that too. | On |
 | Clean copy link | Copy link gives the plain link to a post, without X's tracking codes. | On |
 | Counts | Replies, reposts, likes, bookmarks, views and followers can each be shown, shown on hover, or hidden. The buttons keep working. | Shown |
 | Fewer "Show more" links | On Home and on a post's page, shows a long post or reply in full when it's only a little over X's cut-off. You pick how much, from 1.5× to 4× the part X shows. | Off |

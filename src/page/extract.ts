@@ -103,6 +103,8 @@ function userFrom(user: Json): UserMeta {
           legacy?.followed_by ??
           user.is_followed_by,
       ),
+      // An account with nothing there sends an empty string.
+      location: (str(obj(user.location)?.location) ?? str(legacy?.location))?.trim() || undefined,
     },
   );
 }
