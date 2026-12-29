@@ -198,7 +198,8 @@ export const pages: readonly Page[] = [
       { items: [{ feature: 'post-page', option: 'order', next: true }] },
       {
         title: 'Counts',
-        description: 'Buttons keep working; only the numbers go.',
+        description:
+          'Buttons keep working; only the numbers go. X took views out of timelines: Show puts them back.',
         items: [{ table: 'metrics', options: COUNTS, all: 'All counts' }],
       },
     ],

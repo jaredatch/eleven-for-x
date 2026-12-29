@@ -64,6 +64,7 @@ const post: Shape = {
   rest_id: true,
   core: { user_results: { result: user } },
   details: { created_at_ms: true, display_text_range: true, full_text: true },
+  views: { count: true },
   legacy,
   mention_entities: mention,
   url_entities: link,

@@ -109,6 +109,13 @@ function userFrom(user: Json): UserMeta {
   );
 }
 
+/** X sends the view count as digits in a string, and nothing for a post with none counted. */
+function viewsOf(tweet: Json): number | undefined {
+  const count = obj(tweet.views)?.count;
+  const views = typeof count === 'string' && /^\d+$/.test(count) ? Number(count) : num(count);
+  return views !== undefined && Number.isSafeInteger(views) ? views : undefined;
+}
+
 /**
  * The author's checks. An ordinary account has no `verified_type`, so its absence means "no
  * organization check" as long as X said anything about verification, and nothing otherwise.
@@ -172,6 +179,7 @@ function tweetFrom(tweet: Json): TweetMeta | undefined {
         str(legacy.quoted_status_id_str),
       mentions: mentionsIn(tweet, legacy),
       card: cardFrom(tweet, legacy),
+      views: viewsOf(tweet),
     },
   );
 }

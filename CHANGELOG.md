@@ -15,6 +15,7 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 - **Following order**: with Recent chosen, picking Popular in X's own sort menu now wins in that tab until you pick Recent again or close it. Before, the pick did nothing and X's menu showed Popular while the feed was newest first. The check in X's menu now sits on the order you are getting. Not on X's new version yet.
 - **Catch up with people you follow**: one button at the top of the Home feed page that turns on Open Home on Following, Recent order and Catch-up together. For you stays a click away.
+- **View counts are back under posts.** X stopped showing them in timelines but still sends the number, so Eleven draws it where it was, after the like button, in Home, lists, search, profiles and replies. It is the Views row in Counts: Show (the default), On hover, or Hide, which is how X has it now. The number isn't a link to the post's analytics, and ads are left as X draws them. Not on X's new version yet.
 
 ### X's new client
 

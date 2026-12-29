@@ -8,6 +8,7 @@ import { articleAge, articleDate } from '../src/features/article-date/index.ts';
 import { ago } from '../src/features/catch-up/index.ts';
 import { cleanLink } from '../src/features/clean-links/index.ts';
 import { accountLine } from '../src/features/hover-card/index.ts';
+import { shortCount } from '../src/features/metrics/index.ts';
 import { botRequest, fastReply } from '../src/features/reply-triage/index.ts';
 import { strayReply } from '../src/features/stray-replies/index.ts';
 import { formatTimestamp } from '../src/features/timestamps/index.ts';
@@ -184,6 +185,21 @@ describe('accountLine', () => {
   it('has nothing to say about an account X told us nothing about', () => {
     expect(accountLine({}, now)).toBeUndefined();
     expect(accountLine({ following: 5000 }, now)).toBeUndefined();
+  });
+});
+
+describe('shortCount', () => {
+  // The pairs X itself drew, seen live 2026-12-29: it cuts a count short, never rounds it up.
+  it.each([
+    [5, '5'],
+    [949, '949'],
+    [1037, '1K'],
+    [1261, '1.2K'],
+    [1829, '1.8K'],
+    [58154, '58.1K'],
+    [1_250_000, '1.2M'],
+  ])('%s → %s', (n, text) => {
+    expect(shortCount(n)).toBe(text);
   });
 });
 

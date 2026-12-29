@@ -40,6 +40,8 @@ export interface TweetMeta {
    * so a copy without it doesn't make the post an ordinary one.
    */
   promoted?: true;
+  /** How many times X says the post was seen. X stopped drawing it in timelines but still sends it. */
+  views?: number;
   text: string;
 }
 

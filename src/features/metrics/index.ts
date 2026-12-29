@@ -1,4 +1,7 @@
+import { tweetIdOf } from '../../core/dom.ts';
 import { defineFeature } from '../../core/feature.ts';
+import { getTweet } from '../../core/tweets.ts';
+import { sel } from '../../x/selectors.ts';
 
 /** Our own line icons (not X's artwork), 24×24, drawn in currentColor. */
 const icon = (paths: string) =>
@@ -19,6 +22,24 @@ const icons = {
   ),
 };
 
+const compact = new Intl.NumberFormat('en', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+  roundingMode: 'trunc',
+} as Intl.NumberFormatOptions);
+
+/** A count written the way X writes the ones beside it: 949, 1K, 1.2K, 58.1K, 1.2M. Seen live:
+    X cuts the number short and never rounds it up (1,261 is "1.2K"). */
+export function shortCount(n: number): string {
+  return compact.format(n);
+}
+
+/** The row of buttons under a post. Its label lists the counts; the post's own media has a group
+    too, with no reply button in it. */
+const ACTIONS = '[role="group"]:has([data-testid="reply"])';
+/** The link X draws the view count in, where it still draws one: the post a page is about. */
+const ANALYTICS = 'a[href$="/analytics"]';
+
 const visibility = [
   { value: 'show', label: 'Show' },
   { value: 'hover', label: 'On hover' },
@@ -28,7 +49,8 @@ const visibility = [
 export default defineFeature({
   id: 'metrics',
   name: 'Counts',
-  description: 'Buttons keep working; only the numbers go.',
+  description:
+    'Buttons keep working; only the numbers go. Views are the other way round: X took them out of timelines, and Show puts them back.',
   default: 'options',
   keywords: ['demetricator', 'counts', 'numbers', 'views', 'likes', 'followers', 'vanity'],
   options: {
@@ -67,8 +89,10 @@ export default defineFeature({
     views: {
       type: 'choice',
       default: 'show',
-      neutral: 'show',
+      // X no longer draws views under posts in timelines, so hiding them is what leaves X alone.
+      neutral: 'hide',
       label: 'Views',
+      description: 'X stopped showing these in timelines. Show puts them back.',
       choices: visibility,
       icon: icons.views,
     },
@@ -81,5 +105,38 @@ export default defineFeature({
       choices: visibility,
       icon: icons.followers,
     },
+  },
+  run(ctx) {
+    if (ctx.options.views === 'hide') return;
+
+    // X still sends each post's view count and no longer draws it in timelines. It goes back
+    // where it was, after the like button, as the action row's ::after (style.css): the row is
+    // tagged with the number and nothing is inserted.
+    const check = (article: HTMLElement) => {
+      const row = article.querySelector<HTMLElement>(ACTIONS);
+      if (!row) return;
+      const id = tweetIdOf(article);
+      const post = id ? getTweet(id) : undefined;
+      // A repost is drawn with the original's counts.
+      const shown = post?.repostOf ? getTweet(post.repostOf) : post;
+      const views =
+        // An ad is left as X drew it, and so is a post X still draws the count on.
+        shown?.views && !post?.promoted && !shown.promoted && !article.querySelector(ANALYTICS)
+          ? shortCount(shown.views)
+          : undefined;
+      if (!views) delete row.dataset.elevenViews;
+      else if (row.dataset.elevenViews !== views) row.dataset.elevenViews = views;
+    };
+    const checkAll = () => {
+      for (const article of document.querySelectorAll<HTMLElement>(sel.tweet)) check(article);
+    };
+
+    ctx.watch(sel.tweet, check);
+    ctx.onData(checkAll);
+    return () => {
+      for (const row of document.querySelectorAll<HTMLElement>('[data-eleven-views]')) {
+        delete row.dataset.elevenViews;
+      }
+    };
   },
 });

@@ -57,3 +57,46 @@ html.eleven-metrics--followers-hover
   > span:first-child {
   visibility: visible;
 }
+
+/* Views, back in timelines (index.ts tags the action row with the number). X's row is three wide
+   buttons, then Grok, bookmark and share at their own width; the count used to be a fourth wide
+   one after the like button. It is the row's ::after, ordered between the two sets, so nothing is
+   inserted. Measured on X's own counts: an 18.75px icon, 13px/16px text 4px after it, in a 20px
+   row, both in X's secondary color. The icon is Eleven's own drawing. One pseudo-element draws
+   both: its background is a square of the text color, and its mask shows that square through the
+   icon and leaves the text's part alone. */
+html.eleven-metrics [role="group"][data-eleven-views] > :nth-child(n + 4) {
+  order: 2;
+}
+
+html.eleven-metrics [role="group"][data-eleven-views]::after {
+  content: attr(data-eleven-views);
+  order: 1;
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 20px;
+  /* An indent, not padding, so the slot is as wide as X's three. */
+  padding: 2px 0;
+  box-sizing: border-box;
+  text-indent: 22.75px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--eleven-secondary);
+  font:
+    13px / 16px TwitterChirp,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(currentColor 0 0) 0 0.6px / 18.75px 18.75px no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M5 20v-7M10 20V5M15 20v-9M20 20v-5'/%3E%3C/svg%3E")
+    0 0.6px / 18.75px 18.75px no-repeat,
+    linear-gradient(#000 0 0) 22.75px 0 / 100% 100% no-repeat;
+}
+
+html.eleven-metrics--views-hover [data-testid="tweet"]:not(:hover) [data-eleven-views]::after {
+  visibility: hidden;
+}

@@ -452,6 +452,15 @@ describe('extractUsers', () => {
     ]);
   });
 
+  it("reads a post's view count, which X sends as digits in a string", () => {
+    const views = (extra: object) => extractTweets([tweet('1', user('10'), {}, extra)])[0]?.views;
+    expect(views({ views: { count: '58154', state: 'EnabledWithCount' } })).toBe(58154);
+    expect(views({ views: { count: 12 } })).toBe(12);
+    expect(views({ views: { state: 'Enabled' } })).toBeUndefined();
+    expect(views({ views: { count: 'many' } })).toBeUndefined();
+    expect(views({})).toBeUndefined();
+  });
+
   it('reads where an account says it is, in either shape, and nothing from an empty one', () => {
     const where = (extra: object) => extractUsers([tweet('1', user('10', extra))])[0]?.location;
     expect(where({ location: { location: ' Austin, TX ' } })).toBe('Austin, TX');
