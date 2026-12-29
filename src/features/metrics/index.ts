@@ -92,7 +92,7 @@ export default defineFeature({
       // X no longer draws views under posts in timelines, so hiding them is what leaves X alone.
       neutral: 'hide',
       label: 'Views',
-      description: 'X stopped showing these in timelines. Show puts them back.',
+      description: 'Under posts in timelines.',
       choices: visibility,
       icon: icons.views,
     },
