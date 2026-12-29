@@ -260,7 +260,13 @@ export default defineFeature({
             returnFocusTo: fromKeyboard ? caret : undefined,
           });
         };
+        // From the keyboard there is no pointer to open at. By the post's own ⋯ button, where
+        // focus goes back to: X's row can be most of a window below the post it is about.
         const boxPoint = () => {
+          if (caret?.isConnected) {
+            const rect = caret.getBoundingClientRect();
+            return { x: rect.right, y: rect.bottom };
+          }
           const rect = item.getBoundingClientRect();
           return { x: rect.right, y: rect.top };
         };

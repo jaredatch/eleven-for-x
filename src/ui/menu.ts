@@ -17,6 +17,9 @@ export interface MenuOptions {
 const FOCUSABLE =
   'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
+/** How long after opening a menu of X's may still hand focus back to its button. */
+const HANDBACK_MS = 500;
+
 const canFocus = (el: HTMLElement | null | undefined): el is HTMLElement =>
   Boolean(
     el?.isConnected &&
@@ -70,8 +73,22 @@ export function openMenu(
   menu.style.top = `${top}px`;
 
   if (opts.focus) {
-    const first = menu.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? menu).focus();
+    const first = menu.querySelector<HTMLElement>(FOCUSABLE) ?? menu;
+    first.focus();
+    // A menu of X's that this one was opened from hands focus back to its own button a moment
+    // after it closes (27ms when measured), which is after this menu took it. Take it back for as
+    // long as that can be, and only from that button: focus the reader moves stays where they put it.
+    const opener = opts.returnFocusTo;
+    if (opener) {
+      const until = performance.now() + HANDBACK_MS;
+      document.addEventListener(
+        'focusin',
+        (event) => {
+          if (event.target === opener && performance.now() < until) first.focus();
+        },
+        { capture: true, signal },
+      );
+    }
   }
 
   const hasFocus = () => document.activeElement === host || host.contains(document.activeElement);

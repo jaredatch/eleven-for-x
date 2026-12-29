@@ -612,6 +612,41 @@ describe('Rules for one person — ⋯ menu row and Eleven menu', () => {
     },
   );
 
+  it('keeps focus in Eleven’s menu when X hands it back to the caret as its own menu closes', async () => {
+    const author = makeTweet({ authorId: '1001', handle: 'Alice' });
+    addTweets([author]);
+    start(peopleFeature, home);
+
+    const { caret, dropdown } = openMoreMenu(author, undefined, false);
+    await settled();
+    const row = dropdown.querySelector<HTMLElement>('[data-eleven-people="rules"]');
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
+
+    row?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const host = document.getElementById('eleven-menu-host');
+    const firstButton = host?.shadowRoot?.querySelector<HTMLButtonElement>('button');
+
+    // X's menu closes a moment later and focuses the button that opened it.
+    now.mockReturnValue(1027);
+    caret.focus();
+    expect(document.activeElement).toBe(host);
+    expect(host?.shadowRoot?.activeElement).toBe(firstButton);
+
+    // Later, focus on the caret is the reader's own doing and stays there.
+    now.mockReturnValue(1600);
+    caret.focus();
+    expect(document.activeElement).toBe(caret);
+
+    // A menu opened with the pointer never takes focus, from the caret or anywhere.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    now.mockReturnValue(2000);
+    row?.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 120 }));
+    now.mockReturnValue(2027);
+    caret.focus();
+    expect(document.activeElement).toBe(caret);
+    now.mockRestore();
+  });
+
   it('restores focus to the caret on scroll or external rule change, but not on outside click', async () => {
     const author = makeTweet({ authorId: '1001', handle: 'Alice' });
     addTweets([author]);
