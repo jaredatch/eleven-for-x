@@ -212,18 +212,32 @@ export default defineFeature({
     const hiding = () => ctx.options.filtered === 'hide' && !revealed.has(route?.id ?? '');
 
     /**
-     * The post the route is about, if it is mounted. Right after a navigation the last page can
-     * still be there, with the post that one was about: then there is none yet.
+     * The post the route is about, wherever it is mounted: X draws it a second time, with its
+     * replies, beside one of its photos while that is open. Right after a navigation the last
+     * page can still be there, with the post that one was about: then there is none yet.
      */
-    const focused = (): HTMLElement | undefined => {
-      const post = page.focused();
-      if (!post || route?.name !== 'status') return undefined;
-      const own = post
-        .querySelector(ownPages)
-        ?.getAttribute('href')
-        ?.match(/\/status\/(\d+)/)?.[1];
-      const id = own ?? page.idOf(post);
-      return id && id !== route.id ? undefined : post;
+    const focusedAll = (): HTMLElement[] => {
+      if (route?.name !== 'status') return [];
+      const about = route.id;
+      return page.focusedAll().filter((post) => {
+        const own = post
+          .querySelector(ownPages)
+          ?.getAttribute('href')
+          ?.match(/\/status\/(\d+)/)?.[1];
+        const id = own ?? page.idOf(post);
+        return !id || id === about;
+      });
+    };
+    /**
+     * The copy that `el` is listed with, to tell what is above the post from what is below it. A
+     * copy in another list says nothing about `el`: then there is none.
+     */
+    const listOf = (el: Element) => page.row(el)?.parentElement ?? undefined;
+    const focused = (el: Element): HTMLElement | undefined => {
+      const posts = focusedAll();
+      const list = listOf(el);
+      if (!list) return posts[0];
+      return posts.find((post) => listOf(post) === list) ?? posts.find((post) => !listOf(post));
     };
 
     const refreshView = () => {
@@ -258,15 +272,17 @@ export default defineFeature({
       } else if (hiddenCount > 0) {
         text = `${count(hiddenCount)} ${hiddenCount === 1 ? 'reply' : 'replies'} hidden · show`;
       }
-      const post = text ? focused() : undefined;
+      // On every copy of the post: the one beside an open photo goes when the photo closes, and
+      // nothing mounts then to draw the line again on the one underneath.
+      const posts = text ? focusedAll() : [];
       for (const el of document.querySelectorAll<HTMLElement>('[data-eleven-summary]')) {
-        if (el !== post) {
+        if (!posts.includes(el)) {
           delete el.dataset.elevenSummary;
           delete el.dataset.elevenFollowView;
         }
       }
-      if (post && text) {
-        post.dataset.elevenSummary = text;
+      for (const post of text ? posts : []) {
+        if (post.dataset.elevenSummary !== text) post.dataset.elevenSummary = text;
         if (viewOn) post.dataset.elevenFollowView = '';
         else delete post.dataset.elevenFollowView;
       }
@@ -346,7 +362,7 @@ export default defineFeature({
       // focused post once it is far above, so the reply chain is asked first.
       if (!below.has(id)) {
         if (el) {
-          const post = focused();
+          const post = focused(el);
           const follows =
             !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
           if (!follows && !repliesTo(reply, route.id)) {
@@ -369,7 +385,7 @@ export default defineFeature({
       if (!id || id === route.id || below.has(id)) return false;
       const reply = getTweet(id);
       if (!reply || reply.promoted) return false;
-      const post = focused();
+      const post = focused(el);
       const follows =
         !!post && !!(post.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
       if (!follows && !repliesTo(reply, route.id)) return false;

@@ -35,6 +35,12 @@ export interface XPage {
   readonly focusedPost: string;
   /** The post a post page is about: its post element, or on the new client its own element. */
   focused(): HTMLElement | null;
+  /**
+   * Every copy of it on the page, in document order. While one of the post's photos is open the
+   * old client draws the post a second time beside it, with its replies under it, in `#layers`,
+   * which comes before the page itself (seen live).
+   */
+  focusedAll(): HTMLElement[];
   /** The virtualized row an element is in: what X measures, mounts and removes. */
   row(el: Element): HTMLElement | null;
   /** The id of the post in a post element, or of the focused post given `focused()`. */
@@ -62,6 +68,10 @@ const oldPage: XPage = {
   post: sel.cell,
   focusedPost: oldFocused,
   focused: () => document.querySelector(oldFocused)?.closest<HTMLElement>(sel.cell) ?? null,
+  focusedAll: () =>
+    [...document.querySelectorAll(oldFocused)]
+      .map((article) => article.closest<HTMLElement>(sel.cell))
+      .filter((cell) => cell !== null),
   row: (el) => el.closest<HTMLElement>(sel.cell),
   idOf(el) {
     const article = el.querySelector(sel.tweet);
@@ -118,6 +128,7 @@ const newPage: XPage = {
   post: newPost,
   focusedPost: newFocused,
   focused: () => document.querySelector<HTMLElement>(newFocused),
+  focusedAll: () => [...document.querySelectorAll<HTMLElement>(newFocused)],
   row: (el) => el.closest<HTMLElement>(newRow),
   // Never from a link inside the focused post: the first one can be a quoted post's.
   idOf: (el) =>

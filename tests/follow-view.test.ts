@@ -840,6 +840,66 @@ describe('“People you follow” view on the old client', () => {
     }
   });
 
+  it('keeps the line on the post underneath while one of its photos is open and after it closes', async () => {
+    const root = tweet();
+    const friend = tweet({ following: true, replyToId: root.id });
+    const stranger = tweet({ following: false, replyToId: root.id });
+    show(cellOf(root, true), cellOf(friend), cellOf(stranger));
+    const running = start(replyTriage, pathOf(root));
+    await settled();
+    clickSummaryLine();
+    await settled();
+    const under = xPage().focused() as HTMLElement;
+    const line = 'People you follow · 1 of 2 loaded · show all';
+    expect(under.dataset.elevenSummary).toBe(line);
+
+    // X draws the post again beside its photo, with its replies, in #layers: before the page.
+    const copy = cellOf(root, true);
+    const layers = h('div', { id: 'layers' }, h('div', {}, copy, cellOf(friend), cellOf(stranger)));
+    running.go(`${pathOf(root)}/photo/1`);
+    document.body.prepend(layers);
+    await settled();
+    expect(xPage().focused()).toBe(copy);
+    for (const post of [copy, under]) {
+      expect(post.dataset.elevenSummary).toBe(line);
+      expect(post.dataset.elevenFollowView).toBe('');
+    }
+
+    // Closing the photo: the address changes first, then the copy goes. Nothing mounts.
+    running.go(pathOf(root));
+    layers.remove();
+    await settled();
+    expect(under.dataset.elevenSummary).toBe(line);
+    expect(under.dataset.elevenFollowView).toBe('');
+    expect(document.querySelectorAll('[data-eleven-summary]')).toHaveLength(1);
+  });
+
+  it('does not take what is above the post for a reply because a copy beside a photo comes first', async () => {
+    // X drew a post above this one without saying in its data that this one answers it.
+    const parent = tweet({ blueVerified: false });
+    const root = tweet();
+    const reply = tweet({ blueVerified: false, replyToId: root.id });
+    show(cellOf(parent), cellOf(root, true), cellOf(reply));
+    const running = start(replyTriage, pathOf(root), { filtered: 'collapse' });
+    await settled();
+    expect(elOf(parent).dataset.elevenCollapsed).toBeUndefined();
+    expect(elOf(reply).dataset.elevenCollapsed).toBe('reply-triage');
+
+    const layers = h('div', { id: 'layers' }, h('div', {}, cellOf(root, true), cellOf(reply)));
+    running.go(`${pathOf(root)}/photo/1`);
+    document.body.prepend(layers);
+    await settled();
+    running.data();
+    await settled();
+    expect(list.firstElementChild?.getAttribute('data-eleven-collapsed')).toBeNull();
+
+    running.go(pathOf(root));
+    layers.remove();
+    await settled();
+    expect(elOf(parent).dataset.elevenCollapsed).toBeUndefined();
+    expect(elOf(reply).dataset.elevenCollapsed).toBe('reply-triage');
+  });
+
   it('reports replyView state to the page script on toggle, navigation, sub-route, and stop', async () => {
     const scope = new AbortController();
     const sentStates: boolean[] = [];
