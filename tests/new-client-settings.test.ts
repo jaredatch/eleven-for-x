@@ -76,6 +76,17 @@ beforeEach(() => {
     }) as typeof add);
     cleanups.push(() => spy.mockRestore());
   }
+  // A timer a test leaves running (the menu link refreshes itself 600ms on) would fire after
+  // jsdom is gone, and Vitest fails the run for the error.
+  const set = globalThis.setTimeout;
+  const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+    ...args: Parameters<typeof set>
+  ) => {
+    const id = set(...args);
+    cleanups.push(() => clearTimeout(id));
+    return id;
+  }) as typeof set);
+  cleanups.push(() => timers.mockRestore());
 });
 
 afterEach(() => {
