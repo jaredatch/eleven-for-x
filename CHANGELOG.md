@@ -30,6 +30,7 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 - With Open Home on Following on, changing another Following setting switched you back to Following even after you'd picked For you.
 - Catch-up counted posts as read that you couldn't have read: ones under Eleven's open settings, and ones a filter had collapsed to a line. A post now counts once its content is showing.
+- Reply triage's line under a post ("3 replies hidden · show") went away once you opened one of the post's photos and closed it again.
 
 ## [1.2.0] - 2026-12-23
 
