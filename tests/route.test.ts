@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPostPage, parseRoute } from '../src/core/route.ts';
+import { isPostPage, isPostTimeline, parseRoute } from '../src/core/route.ts';
 
 describe('parseRoute', () => {
   it.each([
@@ -32,5 +32,41 @@ describe('isPostPage', () => {
   ])('%s → %s', (path, expected) => {
     expect(isPostPage(path)).toBe(expected);
     expect(isPostPage(parseRoute(path))).toBe(expected);
+  });
+});
+
+describe('isPostTimeline', () => {
+  it.each([
+    ['/home', true],
+    ['/home/', true],
+    ['/jack', true],
+    ['/jack/', true],
+    ['/jack/with_replies', true],
+    ['/jack/highlights', true],
+    ['/jack/likes', true],
+    ['/jack/reposts', true],
+    ['/i/lists/123', true],
+    ['/i/lists/123/', true],
+    ['/jack/lists', false],
+    ['/jack/lists/memberships', false],
+    ['/jack/followers', false],
+    ['/jack/following', false],
+    ['/jack/verified_followers', false],
+    ['/jack/media', false],
+    ['/jack/articles', false],
+    ['/i/lists/suggested', false],
+    ['/i/lists/123/members', false],
+    ['/i/lists/123/followers', false],
+    ['/i/connect_people', false],
+    ['/i/bookmarks', false],
+    ['/explore', false],
+    ['/explore/tabs/for-you', false],
+    ['/search', false],
+    ['/notifications', false],
+    ['/jack/status/20', false],
+    ['/jack/status/20/retweets', false],
+  ])('%s → %s', (path, expected) => {
+    expect(isPostTimeline(path)).toBe(expected);
+    expect(isPostTimeline(parseRoute(path))).toBe(expected);
   });
 });
