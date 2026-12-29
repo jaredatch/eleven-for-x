@@ -279,8 +279,8 @@ export function watchSortMenu(
   // Capture phase so the page script hears about the pick before X's own handler runs: when X's
   // own check is on Recent (row 2) and the reader picks Popular (row 1), X switches to its
   // in-memory Popular copy or starts a ranked request right away, which must go out unrewritten.
-  // Keyboard path (Enter on keydown, Space on keyup, matching React Native Web pressables) is
-  // unverified live.
+  // X's rows act on keydown for Enter and for Space alike and close the menu with it (seen live:
+  // by keyup the row is gone), so both are taken on keydown.
   document.addEventListener(
     'click',
     (event) => {
@@ -292,15 +292,9 @@ export function watchSortMenu(
   document.addEventListener(
     'keydown',
     (event) => {
-      if (event.key !== 'Enter' || event.repeat || hasModifier(event)) return;
-      pickFromEvent(event);
-    },
-    { capture: true, signal: ctx.signal },
-  );
-  document.addEventListener(
-    'keyup',
-    (event) => {
-      if (event.key !== ' ' || hasModifier(event)) return;
+      if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat || hasModifier(event)) {
+        return;
+      }
       pickFromEvent(event);
     },
     { capture: true, signal: ctx.signal },
