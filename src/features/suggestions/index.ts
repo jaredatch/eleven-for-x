@@ -1,10 +1,15 @@
 import { defineFeature } from '../../core/feature.ts';
-import { isPostPage, isPostTimeline, type Route } from '../../core/route.ts';
+import { isPostPage, isPostTimeline, parseRoute, type Route } from '../../core/route.ts';
 import { sel } from '../../x/selectors.ts';
 
-export type SuggestionMode = 'module' | 'discover';
+type SuggestionMode = 'module' | 'discover';
 
-export function suggestionMode(route: Route): SuggestionMode | undefined {
+/**
+ * How a page's timeline is read: for modules among posts, for "Discover more" under replies, or
+ * not at all. Pages that list something other than posts (someone's Lists, followers, search
+ * results) have headings and rows of their own, which are the page and not suggestions.
+ */
+function suggestionMode(route: Route): SuggestionMode | undefined {
   if (isPostPage(route)) return 'discover';
   if (isPostTimeline(route)) return 'module';
   return undefined;
@@ -15,10 +20,7 @@ export function suggestionMode(route: Route): SuggestionMode | undefined {
  * Topics…). On a post's page, a heading after the replies starts "Discover more", where
  * everything below is recommendations.
  */
-export function classify(
-  cell: HTMLElement,
-  mode: SuggestionMode | undefined,
-): SuggestionMode | undefined {
+function classify(cell: HTMLElement, mode: SuggestionMode | undefined) {
   if (!mode) {
     delete cell.dataset.elevenSuggestion;
     return undefined;
@@ -76,20 +78,21 @@ export default defineFeature({
     live: { type: 'toggle', default: true, label: 'Live on X and sports scores' },
   },
   run(ctx) {
-    let mode: SuggestionMode | undefined;
-    const reclassifyAll = () => {
-      clearAll();
-      if (!mode) return;
-      for (const cell of document.querySelectorAll<HTMLElement>(sel.cell)) {
-        classify(cell, mode);
+    // A timeline keeps the mode of the page it was first seen on. X changes the address when a
+    // photo or the post box opens over a page whose timeline stays where it is, and that
+    // timeline's cells, the ones still to come included, must go on being read the same way.
+    const modes = new WeakMap<Element, SuggestionMode | undefined>();
+    const modeOf = (cell: HTMLElement) => {
+      const timeline = cell.parentElement;
+      if (!timeline) return undefined;
+      if (!modes.has(timeline)) {
+        modes.set(timeline, suggestionMode(parseRoute(location.pathname)));
       }
+      return modes.get(timeline);
     };
 
-    ctx.onRoute((route) => {
-      mode = suggestionMode(route);
-      reclassifyAll();
-    });
     ctx.watch(sel.cell, (cell) => {
+      const mode = modeOf(cell);
       // A cell can arrive before or after its neighbors, so settle the ones after it too.
       let next: HTMLElement | null = cell;
       while (next) {

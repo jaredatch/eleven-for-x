@@ -1,23 +1,28 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { h, watch } from '../src/core/dom.ts';
-import { parseRoute, type Route } from '../src/core/route.ts';
-import suggestions, { classify, suggestionMode } from '../src/features/suggestions/index.ts';
+import suggestions from '../src/features/suggestions/index.ts';
 
 const cell = (...children: HTMLElement[]) =>
   h('div', { 'data-testid': 'cellInnerDiv' }, ...children);
 const post = () => cell(h('article', { 'data-testid': 'tweet' }));
-const heading = (text: string) => cell(h('h2', {}, text));
-const item = (testid = 'listCell') => cell(h('div', { 'data-testid': testid }));
+const heading = () => cell(h('h2', {}, 'Heading'));
+const item = (testid = 'UserCell') => cell(h('div', { 'data-testid': testid }));
+const tags = (...cells: HTMLElement[]) => cells.map((el) => el.dataset.elevenSuggestion);
 
+/** A timeline of X's, on the page. */
 function mount(...cells: HTMLElement[]) {
-  const list = h('div', {}, ...cells);
-  document.body.append(list);
-  return list;
+  const timeline = h('div', {}, ...cells);
+  document.body.append(timeline);
+  return timeline;
 }
 
-function start(initialPath: string) {
+const go = (path: string) => history.replaceState(null, '', path);
+
+/** MutationObserver callbacks run as microtasks. */
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve));
+
+function start() {
   const controller = new AbortController();
-  let routeListener: ((route: Route) => void) | undefined;
   const cleanup = suggestions.run?.({
     options: {
       timeline: true,
@@ -29,158 +34,120 @@ function start(initialPath: string) {
     },
     signal: controller.signal,
     watch: (selector, callback) => watch(selector, callback, controller.signal),
-    onRoute: (callback) => {
-      routeListener = callback;
-      callback(parseRoute(initialPath));
-    },
+    onRoute: () => {},
     onData: () => {},
   });
-  return {
-    navigate: (path: string) => routeListener?.(parseRoute(path)),
-    stop: () => {
-      controller.abort();
-      cleanup?.();
-    },
+  return () => {
+    controller.abort();
+    cleanup?.();
   };
 }
 
+let stop: (() => void) | undefined;
 afterEach(() => {
+  stop?.();
+  stop = undefined;
   document.body.replaceChildren();
+  go('/');
 });
 
-describe('suggestionMode', () => {
+describe('suggestions', () => {
+  it('tags a module among posts: its heading and the rows after it, up to the next post', () => {
+    go('/home');
+    const cells = [post(), heading(), item(), item(), post()];
+    mount(...cells);
+    stop = start();
+    expect(tags(...cells)).toEqual([undefined, 'module', 'module', 'module', undefined]);
+  });
+
+  it('tags everything from the heading down on a post\u2019s page, posts included', () => {
+    go('/jack/status/20');
+    const cells = [post(), post(), heading(), post(), post()];
+    mount(...cells);
+    stop = start();
+    expect(tags(...cells)).toEqual([undefined, undefined, 'discover', 'discover', 'discover']);
+  });
+
   it.each([
-    ['/home', 'module'],
-    ['/jack', 'module'],
-    ['/jack/with_replies', 'module'],
-    ['/i/lists/123', 'module'],
-    ['/jack/status/20', 'discover'],
-    ['/jack/status/20/photo/1', 'discover'],
-    ['/jack/lists', undefined],
-    ['/jack/lists/memberships', undefined],
-    ['/i/lists/suggested', undefined],
-    ['/i/lists/123/members', undefined],
-    ['/jack/followers', undefined],
-    ['/i/connect_people', undefined],
-    ['/i/bookmarks', undefined],
-    ['/explore', undefined],
-    ['/search', undefined],
-    ['/jack/status/20/retweets', undefined],
-  ])('%s → %s', (path, expected) => {
-    expect(suggestionMode(parseRoute(path))).toBe(expected);
-  });
-});
-
-describe('classify', () => {
-  it('tags heading and following non-post cells in module mode, stopping at the next post', () => {
-    const firstPost = post();
-    const head = heading('Who to follow');
-    const row = item('UserCell');
-    const nextPost = post();
-    mount(firstPost, head, row, nextPost);
-
-    expect(classify(firstPost, 'module')).toBeUndefined();
-    expect(classify(head, 'module')).toBe('module');
-    expect(classify(row, 'module')).toBe('module');
-    expect(classify(nextPost, 'module')).toBeUndefined();
-    expect(head.dataset.elevenSuggestion).toBe('module');
-    expect(row.dataset.elevenSuggestion).toBe('module');
-    expect(nextPost.dataset.elevenSuggestion).toBeUndefined();
+    '/jack/lists',
+    '/jack/lists/memberships',
+    '/i/lists/suggested',
+    '/i/lists/123/members',
+    '/jack/followers',
+    '/i/connect_people',
+    '/search',
+    '/jack/status/20/retweets',
+  ])('leaves %s as X drew it', (path) => {
+    go(path);
+    const cells = [heading(), item('listCell'), heading(), item('listCell')];
+    mount(...cells);
+    stop = start();
+    expect(tags(...cells)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
-  it('tags heading and everything below it (posts included) in discover mode', () => {
-    const reply = post();
-    const head = heading('Discover more');
-    const rec = post();
-    mount(reply, head, rec);
+  it('keeps reading a timeline the same way while a photo or the post box is open over it', async () => {
+    go('/home');
+    const cells = [post(), heading(), item(), post()];
+    const timeline = mount(...cells);
+    stop = start();
 
-    expect(classify(reply, 'discover')).toBeUndefined();
-    expect(classify(head, 'discover')).toBe('discover');
-    expect(classify(rec, 'discover')).toBe('discover');
+    for (const overlay of ['/jack/status/20/photo/1', '/compose/post']) {
+      go(overlay);
+      const late = [heading(), item(), post()];
+      timeline.append(...late);
+      await settle();
+      expect(tags(...cells)).toEqual([undefined, 'module', 'module', undefined]);
+      expect(tags(...late)).toEqual(['module', 'module', undefined]);
+    }
   });
 
-  it('clears any existing tag when mode is undefined', () => {
-    const head = heading('Your Lists');
-    head.dataset.elevenSuggestion = 'module';
+  it('reads the conversation beside an open photo as a post\u2019s page, and not the timeline under it', async () => {
+    go('/home');
+    const under = [heading(), item(), post()];
+    mount(...under);
+    stop = start();
+
+    go('/jack/status/20/photo/1');
+    const beside = [post(), heading(), post()];
+    mount(...beside);
+    await settle();
+    expect(tags(...beside)).toEqual([undefined, 'discover', 'discover']);
+    expect(tags(...under)).toEqual(['module', 'module', undefined]);
+  });
+
+  it('reads a new page\u2019s timeline for what that page is', async () => {
+    go('/jack');
+    const profile = [post(), heading(), item()];
+    mount(...profile);
+    stop = start();
+    expect(tags(...profile)).toEqual([undefined, 'module', 'module']);
+
+    go('/jack/lists');
+    const lists = [heading(), item('listCell')];
+    mount(...lists);
+    await settle();
+    expect(tags(...lists)).toEqual([undefined, undefined]);
+  });
+
+  it('keeps tags below a heading that has left the page', async () => {
+    go('/jack/status/20');
+    const head = heading();
+    const below = [post(), post()];
+    mount(post(), head, ...below);
+    stop = start();
+
+    head.remove();
+    go('/jack/status/20/photo/1');
+    go('/jack/status/20');
+    await settle();
+    expect(tags(...below)).toEqual(['discover', 'discover']);
+  });
+
+  it('takes its tags off when it stops', () => {
+    go('/home');
+    const head = heading();
     mount(head);
-
-    expect(classify(head, undefined)).toBeUndefined();
-    expect(head.dataset.elevenSuggestion).toBeUndefined();
-  });
-});
-
-describe('suggestions feature', () => {
-  it('leaves the Lists page untouched', () => {
-    const discover = heading('Discover new Lists');
-    const suggested = item('listCell');
-    const yours = heading('Your Lists');
-    const owned = item('listCell');
-    mount(discover, suggested, yours, owned);
-
-    const run = start('/jack/lists');
-    expect([discover, suggested, yours, owned].map((el) => el.dataset.elevenSuggestion)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    ]);
-    run.stop();
-  });
-
-  it('clears stale tags when navigating from a timeline to a non-timeline page', () => {
-    const head = heading('Who to follow');
-    const row = item('UserCell');
-    mount(head, row);
-
-    const run = start('/home');
-    expect(head.dataset.elevenSuggestion).toBe('module');
-    expect(row.dataset.elevenSuggestion).toBe('module');
-
-    run.navigate('/jack/lists');
-    expect(head.dataset.elevenSuggestion).toBeUndefined();
-    expect(row.dataset.elevenSuggestion).toBeUndefined();
-    run.stop();
-  });
-
-  it('classifies existing cells when navigating from Lists to Home', () => {
-    const head = heading('Who to follow');
-    const row = item('UserCell');
-    const tweet = post();
-    mount(head, row, tweet);
-
-    const run = start('/jack/lists');
-    expect(head.dataset.elevenSuggestion).toBeUndefined();
-
-    run.navigate('/home');
-    expect(head.dataset.elevenSuggestion).toBe('module');
-    expect(row.dataset.elevenSuggestion).toBe('module');
-    expect(tweet.dataset.elevenSuggestion).toBeUndefined();
-    run.stop();
-  });
-
-  it('reclassifies when navigating between a post page and Home', () => {
-    const head = heading('Heading');
-    const tweet = post();
-    mount(head, tweet);
-
-    const run = start('/jack/status/20');
-    expect(head.dataset.elevenSuggestion).toBe('discover');
-    expect(tweet.dataset.elevenSuggestion).toBe('discover');
-
-    run.navigate('/home');
-    expect(head.dataset.elevenSuggestion).toBe('module');
-    expect(tweet.dataset.elevenSuggestion).toBeUndefined();
-    run.stop();
-  });
-
-  it('clears tags when the feature stops', () => {
-    const head = heading('Who to follow');
-    mount(head);
-
-    const run = start('/home');
-    expect(head.dataset.elevenSuggestion).toBe('module');
-
-    run.stop();
-    expect(head.dataset.elevenSuggestion).toBeUndefined();
+    start()();
+    expect(tags(head)).toEqual([undefined]);
   });
 });
