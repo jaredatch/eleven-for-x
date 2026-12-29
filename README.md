@@ -102,6 +102,8 @@ X's muted words make a post vanish, with no way to see what went. Eleven folds a
 
 Add words or phrases on the Filters page, one at a time, and each gets its own row. A word matches whole words and ignores capitals, so `ai` won't catch "said". Two checkboxes on its row change that: "Match capitals" (`US`, not "us") and "Inside longer words" (`coin` also catches "bitcoin"). If you know regular expressions, an entry wrapped in slashes is read as one, like `/airdrop|giveaway/i`. Filters apply in Home, lists and the replies under a post, including posts from people you follow. Your own posts, the post you opened and search results are left alone. The list stays on this device.
 
+<p align="center"><img src="assets/screenshots/word-filters.png" width="820" alt="The Filters settings page at Word filters: Label, Collapse and Hide for matching posts, a box to add a word or phrase, and five entries, each with a Match capitals and an Inside longer words checkbox"></p>
+
 ### Reposts, per person
 
 Some people write great posts and repost everything they see. X lets you turn one person's reposts off from their profile. Eleven can fold them to a line instead, so you can still open the good ones.
@@ -126,7 +128,7 @@ In For you, posts X suggested get a small circled question mark after the timest
 
 A post's Share menu gets "Copy as Markdown" and "Save as Markdown". You get the post with its links, media, quoted post and Community Note. From a thread's page you get the author's whole thread, and from an article's page the full article. On a post's own page you also get "Copy with replies as Markdown" and "Save with replies as Markdown", which include every reply X has loaded so far in X's order, leaving out ads and replies Eleven filtered. Good for notes, or for giving a thread to an AI. On by default.
 
-<p align="center"><img src="assets/screenshots/copy-as-markdown.png" width="600" alt="A post's Share menu with Copy as Markdown and Save as Markdown at the end"></p>
+<p align="center"><img src="assets/screenshots/copy-as-markdown.png" width="600" alt="The Share menu on a post's own page, ending with four rows: Copy as Markdown, Save as Markdown, Copy with replies as Markdown and Save with replies as Markdown"></p>
 
 ### Archived links
 

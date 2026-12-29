@@ -4,6 +4,8 @@ What changed in each release of Eleven, written for people who use it. The forma
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-29
+
 ### Filters
 
 - **Word filters**: your own words and phrases. A post in Home or a list, or a reply under a post, whose text matches one folds to a line that names the match, with "show" on it. A word matches whole words and ignores capitals, and each has two checkboxes to change that: "Match capitals" and "Inside longer words". An entry wrapped in slashes is read as a regular expression. Your own posts, the post you opened and search results are never filtered. The list stays on this device and travels with Export and Import.
@@ -126,7 +128,8 @@ The first public release, for Firefox 142+ and Chrome 123+ on desktop.
 - Eleven supports X's current web client. On the rewritten client X is rolling out, it switches itself off and says so.
 - Eleven does not hide or filter ads.
 
-[Unreleased]: https://github.com/jaredatch/eleven-for-x/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/jaredatch/eleven-for-x/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.3.0
 [1.2.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.2.0
 [1.1.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.1.0
 [1.0.0]: https://github.com/jaredatch/eleven-for-x/releases/tag/v1.0.0
