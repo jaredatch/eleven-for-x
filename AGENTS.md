@@ -62,8 +62,8 @@ Maintainers: if `private/AGENTS.md` exists in your checkout, read it too before 
 - `npm run dev`: rebuild on change (static files copy on each rebuild)
 - `npm run build:dev`: one-off dev build (inline source maps)
 - `npm run build`: production build into `dist/`. `ELEVEN_OUT=<dir> npm run build` builds somewhere else (e.g. while a browser has `dist/` loaded)
-- `npm run zen`: on macOS, a dev build with a local copy of the bot feed (`release/lists/accounts-v1.json`: run `npm run lists` first) → `release/eleven-dev.xpi` → opened in Zen for a permanent install over the top (settings kept). Needs a Firefox-based browser that accepts unsigned add-ons (`xpinstall.signatures.required=false`).
-- `npm run lists`: compile the bot filter's feed to `release/lists/accounts-v1.json`. `ELEVEN_FEED=release/lists/accounts-v1.json npm run build:dev` bundles it into a dev build, to try the filter without the published feed.
+- `npm run zen`: on macOS, a dev build → `release/eleven-dev.xpi` → opened in Zen for a permanent install over the top (settings kept). Needs a Firefox-based browser that accepts unsigned add-ons (`xpinstall.signatures.required=false`).
+- `npm run lists`: compile the bot filter's feed to `release/lists/accounts-v1.json`. `ELEVEN_FEED=release/lists/accounts-v1.json npm run build:dev` bundles it into a dev build, to try the filter without the published feed (`ELEVEN_FEED=… npm run zen` does the same for the Zen install); without it a dev build downloads the published feed, as a release does.
 - `npm run icons`: redraw the icon (a white pixel-font "11" on a black square, one drawing on a 16×16 grid for every size) into `assets/icon.svg` and `src/icons/`. The glyph is in `scripts/icons.ts`.
 - `npm run firefox` / `npm run chrome`: launch a browser with `dist/` loaded
 - `npm run check`: typecheck, build, Biome, `web-ext lint`, tests
