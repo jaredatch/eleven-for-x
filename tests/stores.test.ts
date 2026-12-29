@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import {
   changelogSection,
   type Release,
+  releaseNotes,
   reviewerNotes,
   submitChrome,
   submitFirefox,
@@ -147,4 +148,16 @@ test('Chrome: a version already in review is left alone', async () => {
   );
   expect(await submitChrome(release, env, 0)).toBe('already there: PENDING_REVIEW');
   expect(asked).toHaveLength(2);
+});
+
+test('releaseNotes bolds headings and ends a long section at a whole item', () => {
+  expect(releaseNotes('### Fixed\n\n- One')).toBe('**Fixed**\n\n- One');
+  const item = `- ${'x'.repeat(398)}`;
+  const long = `### A\n\n${Array(6).fill(item).join('\n')}\n\n### B\n\n${Array(6).fill(item).join('\n')}`;
+  const notes = releaseNotes(long);
+  expect(notes.length).toBeLessThanOrEqual(3000);
+  expect(notes).toMatch(/x\n\nThe rest is in the changelog: https:\/\/\S+$/);
+  expect(notes).toContain('**B**\n\n- x');
+  const real = releaseNotes(changelogSection(readFileSync('CHANGELOG.md', 'utf8'), '1.3.0'));
+  expect(real.length).toBeLessThanOrEqual(3000);
 });

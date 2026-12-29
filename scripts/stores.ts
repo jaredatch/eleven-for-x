@@ -94,6 +94,28 @@ export function reviewerNotes(template: string, version: string, sha256: string)
   return notes;
 }
 
+const CHANGELOG_URL = 'https://github.com/jaredatch/eleven-for-x/blob/master/CHANGELOG.md';
+
+/**
+ * A version's release notes as AMO takes them: headings in bold, and no more than its 3,000
+ * characters. A longer section ends at the last whole line that fits, with a link to the rest.
+ */
+export function releaseNotes(changes: string): string {
+  const notes = changes.replace(/^#+ (.+)$/gm, '**$1**');
+  if (notes.length <= AMO_NOTES_MAX) return notes;
+  const more = `\n\nThe rest is in the changelog: ${CHANGELOG_URL}`;
+  const kept: string[] = [];
+  let length = 0;
+  for (const line of notes.split('\n')) {
+    if (length + line.length + 1 > AMO_NOTES_MAX - more.length) break;
+    kept.push(line);
+    length += line.length + 1;
+  }
+  // Never end on a heading or a blank line.
+  while (kept.length && !kept[kept.length - 1]?.startsWith('- ')) kept.pop();
+  return kept.join('\n') + more;
+}
+
 // addons.mozilla.org
 
 function amo(env: Env) {
@@ -144,7 +166,7 @@ export async function submitFirefox(release: Release, env: Env, wait = POLL_MS):
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      release_notes: { 'en-US': release.changes.replace(/^#+ (.+)$/gm, '**$1**') },
+      release_notes: { 'en-US': releaseNotes(release.changes) },
       approval_notes: release.notes,
     }),
   });
